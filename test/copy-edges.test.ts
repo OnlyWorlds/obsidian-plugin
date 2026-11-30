@@ -11,6 +11,7 @@ import type { App } from "obsidian";
 import { makeApp, setRequestUrl, __notices } from "./support/obsidian-mock";
 import type { MockVault } from "./support/obsidian-mock";
 import { DownloadWorldCommand } from "../Commands/DownloadWorldCommand";
+import { PasteWorldCommand } from "../Commands/PasteWorldCommand";
 import { markKey, noteMark } from "../vault/note-mark-core";
 
 const WID = "019e0000-0000-7000-8000-0000000005ee";
@@ -221,4 +222,56 @@ test("★ D3: a note copied then left as the person has it (it changed under eac
 	assert.equal(n, 3);
 	assert.ok(!r.notices.some((x) => x.includes("could not tell were unedited")), r.notices.join(" | "));
 	assert.ok(r.notices.some((x) => x.includes("did not write")), r.notices.join(" | "));
+});
+
+test("★ a Download after a Paste world pulls from the start, so a note the world has not changed gets its number back", async () => {
+	const s = fresh();
+	await download(s.app, s.plugin, [whole(IRE, "Ireena", 3, "Current text.")], 3);
+	assert.equal(index(s.vault)[IRE], 3);
+	// Paste an OLDER clipboard over the note: its number is 0, and the world has not changed since the pull.
+	const paste = new PasteWorldCommand(s.app, {} as never);
+	await paste.generateElementNotes(`${W}/Elements`, { Character: [{ id: IRE, name: "Ireena", description: "Older text." }] }, false);
+	assert.equal(index(s.vault)[IRE], 0);
+	// The feed from the cursor is empty: only a walk from the start brings the element again.
+	const r = await download(s.app, s.plugin, [whole(IRE, "Ireena", 3, "Current text.")], 3, []);
+	assert.equal(index(s.vault)[IRE], 3, "the note kept the pasted number: every Save of it would be refused as stale, for good. " + r.notices.join(" | "));
+	assert.match(s.vault.contentAt(IRE_NOTE) ?? "", /Current text\./);
+});
+
+test("a Download with no pasted number still walks from its cursor", async () => {
+	const s = fresh();
+	await download(s.app, s.plugin, [whole(IRE, "Ireena", 3, "Current text.")], 3);
+	await download(s.app, s.plugin, [whole(IRE, "Ireena", 3, "Current text.")], 3, [whole(IRE, "Ireena", 4, "Changed.")]);
+	assert.equal(index(s.vault)[IRE], 4, "the pull from the cursor brought the one change");
+});
+
+test("★ that Download touches only the pasted notes: a typed-into note of another element stays, and a pasted id the feed lacks loses its 0", async () => {
+	const s = fresh();
+	const both = [whole(IRE, "Ireena", 3, "Current text."), whole(KOL, "Kolyan", 4, "A priest.")];
+	await download(s.app, s.plugin, both, 4);
+	const paste = new PasteWorldCommand(s.app, {} as never);
+	const GONE = "019e0000-0000-7000-8000-0000000005c9";
+	await paste.generateElementNotes(`${W}/Elements`, { Character: [{ id: IRE, name: "Ireena", description: "Older text." }, { id: GONE, name: "Ghost", description: "Never sent." }] }, false);
+	typeInto(s.vault, KOL_NOTE, "Typed by a person.");
+	const typed = s.vault.contentAt(KOL_NOTE);
+	await download(s.app, s.plugin, both, 4, []);
+	assert.equal(index(s.vault)[IRE], 3, "the pasted note did not get the world's number");
+	assert.equal(s.vault.contentAt(KOL_NOTE), typed, "a note of another element, typed into, was replaced by a pull that was only for the pasted ones");
+	assert.equal(index(s.vault)[KOL], 4);
+	assert.ok(!(GONE in index(s.vault)), "an id the feed has no row for kept its 0: every Download would look for it again");
+});
+
+test("★ an extra walk that fails leaves the pasted 0s: no Save may go out unchecked", async () => {
+	const s = fresh();
+	await download(s.app, s.plugin, [whole(IRE, "Ireena", 3, "Current text.")], 3);
+	await new PasteWorldCommand(s.app, {} as never).generateElementNotes(`${W}/Elements`, { Character: [{ id: IRE, name: "Ireena", description: "Older text." }] }, false);
+	setRequestUrl((r) => {
+		const url = new URL(r.url);
+		const path = url.pathname.replace(/^\/api\/v2/, "").replace(/\/$/, "");
+		if (path === "/world") return { status: 200, json: { id: WID, name: "Barovia", description: "" } };
+		if (path === "/changes") return url.searchParams.get("since") ? { status: 200, json: { cursor: "c3", has_more: false, head: 3, changes: [] } } : { status: 500, json: {} };
+		return { status: 404, json: {} };
+	});
+	await new DownloadWorldCommand(s.app, { version: "t" }, s.plugin as never).downloadWithKey("ow_k_test", "1234");
+	assert.equal(index(s.vault)[IRE], 0, "the walk for the pasted ids failed and the 0 was cleared: the next Save sends no check");
 });

@@ -10,7 +10,11 @@ import { pickNoteForId, worldNoteIds, writeElementNote, type WrittenNote } from 
 import { KeptCopies, stoppedMessage } from '../vault/kept-copy';
 import { copiedMessage, leftAsTypedMessage } from '../vault/note-mark-core';
 import { isHiddenId, isStubNote, type HiddenListHost } from '../sync/hidden-on-server';
+import { PASTED_SEQ, recordChangeSeqs } from '../vault/change-seq-index';
 import { knownOfKeptText, knownOfWrite, noteStateOf } from '../sync/known-of';
+
+/** How many notes' numbers Paste world records in one write of the index. */
+const PASTE_BATCH = 25;
 
 export class PasteWorldCommand {
     app: App;
@@ -135,6 +139,15 @@ export class PasteWorldCommand {
         const copies = await KeptCopies.open(this.app, worldName, (p) => this.markSelfWrite?.(p));
         // Each element's note wherever it sits in the world, found as Download finds it.
         const worldIds = await worldNoteIds(this.app, worldName);
+        // The 0 of each note written, recorded every PASTE_BATCH notes and at the end: one write of the index per note would read and
+        // rewrite the whole index n times.
+        const pasted: Record<string, number | null> = {};
+        const flushPasted = async () => {
+            if (Object.keys(pasted).length === 0) return;
+            const entries = { ...pasted };
+            for (const id of Object.keys(pasted)) delete pasted[id];
+            await recordChangeSeqs(this.app, worldName, entries);
+        };
         const left: string[] = [];
         let stopped: { label: string; error: unknown } | null = null;
         try {
@@ -211,9 +224,18 @@ export class PasteWorldCommand {
                     }
                     if (wrote.text === null) { left.push(label); continue; }
                     copy.landed();
+                    // The clipboard's text may be older than the world's, and any number the index holds for this id was the pull's,
+                    // not the clipboard's: a Save of these bytes under it would match and write over newer text. PASTED_SEQ is behind
+                    // every element's change, so Save is refused as stale until a Download (which pulls from the start while any id
+                    // holds it) brings the world's copy. Bytes left as they were keep their number.
+                    if (wrote.text !== current) {
+                        pasted[element.id] = PASTED_SEQ;
+                        if (Object.keys(pasted).length >= PASTE_BATCH) await flushPasted();
+                    }
                 }
             }
         } finally {
+            await flushPasted();
             if (copies.copied.length > 0) new Notice(copiedMessage(copies.copied, 'Paste world'), 20000);
             if (left.length > 0) new Notice(leftAsTypedMessage(left, 'Paste world'), 20000);
         }
