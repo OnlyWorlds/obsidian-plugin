@@ -111,6 +111,16 @@
       "id": "con",
       "name": "",
       "why": "as \"con.json\" it is a Windows device name"
+    },
+    {
+      "id": "con",
+      "name": "Bob",
+      "why": "as \"con.json\" it is a Windows device name"
+    },
+    {
+      "id": "a*b-longer-id",
+      "name": "Bob",
+      "why": "as \"a*b-longer-id.json\" it holds a reserved or control character"
     }
   ],
   "written": [

@@ -17,8 +17,8 @@ import { ExportFolderCommand } from "../Commands/ExportFolderCommand";
 const DIR = path.join(__dirname, "..", "..", "test", "fixtures", "folder-writer");
 const HASH: Record<string, string> = {
 	"id-tail": "9684866e",
-	"unsafe-ids": "97638af1",
-	"case-collide": "7fec915c",
+	"unsafe-ids": "de446111",
+	"case-collide": "6458bd08",
 };
 const W = "OnlyWorlds/Worlds/W";
 const TYPE: Record<string, string> = { character: "Character", location: "Location" };
