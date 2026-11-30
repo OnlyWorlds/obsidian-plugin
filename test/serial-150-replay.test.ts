@@ -83,7 +83,7 @@ const COMPANION_PATH = "elements/character/zed--000000a1.json";
 // An element with no id is not an element here: its note is listed as the person's own and left alone, so the case's empty id
 // cannot be named; it passes when the note is listed so.
 const named = (r: { failed: { path: string; reason: string }[] }, id: string) =>
-	id === "" ? r.failed.some((f) => /no id, so it is left as your own note/.test(f.reason)) : r.failed.some((f) => `${f.path} ${f.reason}`.includes(JSON.stringify(id)) || `${f.path} ${f.reason}`.includes(id));
+	id === "" ? r.failed.some((f) => /no id, so it is left as your own note/.test(f.reason)) : r.failed.some((f) => f.reason.includes(JSON.stringify(id)));
 /**
  * A refused case runs beside one element that writes, so the export has a plan to report on (an export with nothing left
  * to write ends in a notice that names only the first refusal). Passed: no file for the case's ids, the companion written.

@@ -374,7 +374,7 @@ export class ExportFolderCommand {
 		if (elements.length === 0) {
 			const idRefused = failed.slice(idFailedBefore);
 			new Notice(idRefused.length > 0
-				? `Export aborted — no element of ${world} has an id that can name a file (${idRefused.length} left out for that). First: ${idRefused[0].path} — ${idRefused[0].reason}`
+				? `Export aborted — no element of ${world} has an id that can name a file (${idRefused.length} left out for that). First: ${idRefused[0].path} — ${idRefused[0].reason}${idFailedBefore > 0 ? ` ${idFailedBefore} other note${idFailedBefore === 1 ? ' was' : 's were'} also left out before this (a duplicate id, no id, or not in a type folder).` : ''}`
 				: `Export aborted — no readable elements in ${world}.`, 15000);
 			return null;
 		}
