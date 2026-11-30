@@ -356,9 +356,11 @@ export class ImportFolderCommand {
 			return "records/ is already in this world: the vault's copy is kept as it is, the folder's was not copied.";
 		}
 		try {
-			const files = await readRecordsTree(this.app, source);
+			const links: string[] = [];
+			const files = await readRecordsTree(this.app, source, links);
 			await writeRecordFiles(this.app, normalizePath(`OnlyWorlds/Worlds/${world}`), files);
-			return `${files.length} record file${files.length === 1 ? "" : "s"} kept in records/, byte for byte`;
+			const left = links.length > 0 ? `; ${links.length} link${links.length === 1 ? "" : "s"} to other places on the disk left out (${links.map((l) => (l === source ? "records/ itself" : l.slice(source.length + 1))).join(", ")})` : "";
+			return `${files.length} record file${files.length === 1 ? "" : "s"} kept in records/, byte for byte${left}`;
 		} catch (e) {
 			return `records/ could not be copied: ${e instanceof Error ? e.message : String(e)}`;
 		}
