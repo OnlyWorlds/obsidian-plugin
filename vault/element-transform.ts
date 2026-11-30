@@ -1487,7 +1487,8 @@ export function toV2WireKeys(element: Record<string, unknown>): Record<string, u
 	const out: Record<string, unknown> = {};
 	for (const [key, value] of Object.entries(element)) {
 		if (key === "world" || key === "world_id") continue;
-		if (GENERIC_PAIR_KEYS.has(key)) {
+		// An extension key (x_, atlas_, shadow_) is no schema link field: `x_ship_id` stays `x_ship_id`, never `x_ship` (a second key).
+		if (GENERIC_PAIR_KEYS.has(key) || isExtensionKey(key)) {
 			out[key] = value;
 		} else if (key.endsWith("_ids") || key.endsWith("_id")) {
 			// A stripped suffix names a link field. `id` and `world` are no link field: `id_id` is a text

@@ -1036,3 +1036,8 @@ test("character: the wire rename still strips v1 suffixes", () => {
 	const out = toV2WireKeys({ location_id: "l1", abilities_ids: ["a"], world: "w" });
 	assert.deepEqual(out, { location: "l1", abilities: ["a"] });
 });
+
+test("★ an extension key ending in _id or _ids keeps its name on the wire (x_ship_id is not x_ship)", () => {
+	const out = toV2WireKeys({ x_ship_id: "1", atlas_foo_ids: ["2"], shadow_bar_id: "3", x_id_id: "4", location_id: "l1" });
+	assert.deepEqual(out, { x_ship_id: "1", atlas_foo_ids: ["2"], shadow_bar_id: "3", x_id_id: "4", location: "l1" });
+});
