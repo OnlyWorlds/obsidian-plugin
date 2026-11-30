@@ -384,8 +384,11 @@ export class ExportWorldCommand {
                     const saved = await client.update(item.type, item.id, body, { ifMatch: knownSeq });
                     seqs[item.id] = changeSeqOf(saved);
                     seqs[heldKey(item.id)] = holdsGroup(item.payload) ? changeSeqOf(saved) : null;
-                    seqs[markKey(item.id)] = keptMark(item.id); // the note is not refreshed: its mark stays only where it still matches
-                    Object.assign(seqs, groupMarkClears(item.id, knownGroups));
+                    const mark = keptMark(item.id);
+                    seqs[markKey(item.id)] = mark; // the note is not refreshed: its mark stays only where it still matches
+                    // The group marks stand on the same condition: a note nobody typed into still holds each property as the last
+                    // pull or save recorded it, so the next pull can still tell an entry another client removed from one typed.
+                    if (mark === null) Object.assign(seqs, groupMarkClears(item.id, knownGroups));
                     updated++;
                     if (updated % progressEvery === 0) {
                         new Notice(`Uploading... ${updated}/${toUpdate.length}`);

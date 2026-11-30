@@ -7,7 +7,7 @@ import "./support/obsidian-shim"; // MUST stay first: routes `obsidian` to the m
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { harnessUpload } from "./support/upload-harness";
-import { markKey, noteMark } from "../vault/note-mark-core";
+import { groupMarkKey, markKey, noteMark, valueMark } from "../vault/note-mark-core";
 
 const A = "019f0000-0000-7000-8000-0000000000a1";
 const B = "019f0000-0000-7000-8000-0000000000a2";
@@ -29,6 +29,25 @@ test("★ Upload keeps the mark of a note still as the last pull or save left it
 	assert.ok(r.patches[A] && r.patches[B], "both notes are sent: " + JSON.stringify(r.calls));
 	assert.equal(r.seqIndex[markKey(A)], noteMark(akragas), "the unedited note's mark did not survive the upload: " + JSON.stringify(r.seqIndex));
 	assert.equal(markKey(B) in r.seqIndex, false, "a note typed into since kept a mark it no longer matches: " + JSON.stringify(r.seqIndex));
+});
+
+test("★ the group marks of a note stay where its note mark stays, and go with it where it goes", async () => {
+	const akragas = note(A, "Akragas", "x_mood: gloomy\n");
+	const gela = note(B, "Gela", "x_mood: gloomy\n");
+	const gm = (id: string) => groupMarkKey(id, "x_mood");
+	const r = await harnessUpload({
+		notes: { "Location/Akragas.md": akragas, "Location/Gela.md": gela },
+		changes: [up(A, 4), up(B, 5)],
+		// Akragas: nobody typed since the pull. Gela: the mark is the bytes before a person typed.
+		seqs: {
+			[A]: 4, [B]: 5, [markKey(A)]: noteMark(akragas), [markKey(B)]: noteMark(gela.replace("A city.", "A town.")),
+			[gm(A)]: valueMark("gloomy"), [gm(B)]: valueMark("gloomy"),
+		},
+		answerSeq: () => 10,
+	});
+	assert.ok(r.patches[A] && r.patches[B], JSON.stringify(r.calls));
+	assert.equal(r.seqIndex[gm(A)], valueMark("gloomy"), "the unedited note lost its group mark: " + JSON.stringify(r.seqIndex));
+	assert.equal(gm(B) in r.seqIndex, false, "a note typed into since kept a group mark: " + JSON.stringify(r.seqIndex));
 });
 
 test("★ a note typed into after the pull, holding a value the upload cannot send (another plugin's coordinates), is never marked", async () => {
