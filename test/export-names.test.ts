@@ -209,7 +209,12 @@ test("two named elements whose ids differ in case are both written: the collisio
 	assert.equal(r.failed.length, 0, JSON.stringify(r.failed));
 });
 
-test("a world whose every id is refused is not exported", async () => {
-	const r = await exportOut({ Nul: note("名", "NUL"), Star: note("Star", "a*b") });
+test("a world whose every id is refused is not exported, and the notice names a refusal for its file name", async () => {
+	const { __notices } = require("./support/obsidian-mock") as { __notices: string[] };
+	__notices.length = 0;
+	const r = await exportOut({ Aaa: "no id here\n", Nul: note("名", "NUL"), Star: note("Star", "a*b") });
 	assert.deepEqual(r.written, []);
+	const aborted = __notices.find((n) => n.startsWith("Export aborted")) ?? "";
+	assert.match(aborted, /\(2 left out for that\)/, aborted);
+	assert.match(aborted, /First: .*(Nul|Star)\.md — its file name/, aborted); // never the note that had no id
 });

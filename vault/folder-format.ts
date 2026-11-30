@@ -281,7 +281,7 @@ export function refuseFileNames(
 		for (const id of ids) {
 			const others = ids.filter((o) => o !== id).map((o) => JSON.stringify(o)).join(" and ");
 			const file = (paths.get(id) as string).split("/").pop();
-			refused.set(id, `its file name ${JSON.stringify(file)} is the same name as, or one name once folded (NFC, then simple case folding) with, the name of the element with id ${others}, so one file would hold both on a disk that ignores case; none of them is exported`);
+			refused.set(id, `its file name ${JSON.stringify(file)} is the same name as, or one name once folded (NFC, then simple case folding) with, the name of the element with id ${others}, so one file would hold them (on a disk that ignores case too); none of them is exported`);
 		}
 	}
 	return refused;

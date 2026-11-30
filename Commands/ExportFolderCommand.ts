@@ -391,6 +391,7 @@ export class ExportFolderCommand {
 			elements.map((el) => ({ type: el.type, id: String(el.payload.id), name: el.payload.name }))
 		);
 		// A final name a disk would refuse, or two that are one name once folded, is not written: by note, with its reason (§3.2).
+		const failedBefore = failed.length;
 		const unwritable = refuseFileNames(elements.map((el) => ({ type: el.type, id: String(el.payload.id) })), paths);
 		for (const el of [...elements]) {
 			const why = unwritable.get(String(el.payload.id));
@@ -401,8 +402,9 @@ export class ExportFolderCommand {
 			byPath.delete(el.path);
 		}
 		if (elements.length === 0) {
-			const first = failed.length > 0 ? ` First: ${failed[0].path} — ${failed[0].reason}` : "";
-			new Notice(`Export aborted — no element of ${world} has a file name that can be written (${failed.length} left out).${first}`, 15000);
+			const refusedNow = failed.slice(failedBefore);
+			const first = refusedNow.length > 0 ? ` First: ${refusedNow[0].path} — ${refusedNow[0].reason}` : "";
+			new Notice(`Export aborted — no element of ${world} has a file name that can be written (${refusedNow.length} left out for that).${first}`, 15000);
 			return null;
 		}
 		for (const el of elements) {

@@ -359,7 +359,7 @@ export class ImportFolderCommand {
 			const links: string[] = [];
 			const files = await readRecordsTree(this.app, source, links);
 			await writeRecordFiles(this.app, normalizePath(`OnlyWorlds/Worlds/${world}`), files);
-			const left = links.length > 0 ? `; ${links.length} link${links.length === 1 ? "" : "s"} to other places on the disk left out (${links.map((l) => l.slice(source.length + 1)).join(", ")})` : "";
+			const left = links.length > 0 ? `; ${links.length} link${links.length === 1 ? "" : "s"} to other places on the disk left out (${links.map((l) => (l === source ? "records/ itself" : l.slice(source.length + 1))).join(", ")})` : "";
 			return `${files.length} record file${files.length === 1 ? "" : "s"} kept in records/, byte for byte${left}`;
 		} catch (e) {
 			return `records/ could not be copied: ${e instanceof Error ? e.message : String(e)}`;
