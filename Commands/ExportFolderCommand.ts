@@ -137,7 +137,7 @@ export class ExportFolderCommand {
 			void (async () => {
 				let option: RecordsOption | null = null;
 				try {
-					option = recordsOption(await readRecordsTree(this.app, worldRecordsRoot(world)));
+					option = recordsOption(await readRecordsTree(this.app, worldRecordsRoot(world), []));
 				} catch {
 					option = null;
 				}
@@ -401,7 +401,8 @@ export class ExportFolderCommand {
 			byPath.delete(el.path);
 		}
 		if (elements.length === 0) {
-			new Notice(`Export aborted — no element of ${world} has a file name that can be written.`);
+			const first = failed.length > 0 ? ` First: ${failed[0].path} — ${failed[0].reason}` : "";
+			new Notice(`Export aborted — no element of ${world} has a file name that can be written (${failed.length} left out).${first}`, 15000);
 			return null;
 		}
 		for (const el of elements) {
@@ -865,7 +866,7 @@ class ExportReportModal extends Modal {
 
 		const summary = contentEl.createEl("ul");
 		summary.createEl("li", { text: `${this.writtenCount} files written (incl. world.json)` });
-		summary.createEl("li", { text: `${this.failed.length} notes skipped (each with its reason below)` });
+		summary.createEl("li", { text: `${this.failed.length} notes or links skipped (each with its reason below)` });
 		if (this.hidden > 0) {
 			summary.createEl("li", { text: `${this.hidden} note${this.hidden === 1 ? "" : "s"} hidden by the world's owner, not exported` });
 		}
@@ -889,7 +890,7 @@ class ExportReportModal extends Modal {
 		}
 
 		if (this.failed.length > 0) {
-			contentEl.createEl("h3", { text: "Skipped notes" });
+			contentEl.createEl("h3", { text: "Skipped" });
 			const list = contentEl.createEl("ul");
 			for (const f of this.failed) list.createEl("li", { text: `${f.path} — ${f.reason}` });
 		}

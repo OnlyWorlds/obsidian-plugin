@@ -44,13 +44,21 @@ export async function listTree(app: App, root: string, links?: string[]): Promis
 	const out: string[] = [];
 	const walk = async (dir: string): Promise<void> => {
 		const listed = await app.vault.adapter.list(dir);
-		for (const f of listed.files) (isSymlink(app, f) ? links?.push(normalizePath(f)) : out.push(f));
+		for (const f of listed.files) {
+			if (isSymlink(app, f)) links?.push(normalizePath(f));
+			else out.push(f);
+		}
 		for (const sub of listed.folders) {
 			if (isSymlink(app, sub)) links?.push(normalizePath(sub));
 			else await walk(sub);
 		}
 	};
 	if (!(await app.vault.adapter.exists(root))) return [];
+	// The root itself may be the link (a `records/` that points elsewhere): nothing under it is read.
+	if (isSymlink(app, normalizePath(root))) {
+		links?.push(normalizePath(root));
+		return [];
+	}
 	await walk(normalizePath(root));
 	links?.sort();
 	return out.map((p) => normalizePath(p)).sort();
@@ -64,7 +72,14 @@ export async function listTree(app: App, root: string, links?: string[]): Promis
 export async function readRecordsTree(app: App, root: string, links?: string[]): Promise<RecordFile[]> {
 	const base = normalizePath(root);
 	const files: RecordFile[] = [];
-	for (const path of await listTree(app, base, links)) {
+	const left: string[] = links ?? [];
+	const paths = await listTree(app, base, left);
+	// A manifest that is a link cannot be read as the world's own: left out it would read as "no manifest", and every private
+	// producer would travel. The records are not read at all until the link is replaced by the file itself.
+	if (left.includes(`${base}/RECORDS.json`)) {
+		throw new Error("records/RECORDS.json is a link to another place on the disk: replace it with the file itself, and nothing private is sent by guess");
+	}
+	for (const path of paths) {
 		const data = new Uint8Array(await app.vault.adapter.readBinary(path));
 		files.push({ rel: `${RECORDS_DIR}/${path.slice(base.length + 1)}`, data });
 	}

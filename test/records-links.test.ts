@@ -73,6 +73,42 @@ test("★ a file link and a folder link in records/ are left out and named, neve
 	}
 });
 
+test("★ a manifest that is a link stops the read: left out it would read as no manifest, and every private producer would travel", async (t) => {
+	const { root, base, rec } = world();
+	try {
+		fs.writeFileSync(path.join(root, "manifest.json"), JSON.stringify([{ producer: "lab", private: true }]));
+		try {
+			fs.symlinkSync(path.join(root, "manifest.json"), path.join(rec, "RECORDS.json"), "file");
+		} catch (e) {
+			t.skip(`links cannot be made here: ${(e as Error).message}`);
+			return;
+		}
+		await assert.rejects(() => readRecordsTree(diskApp(base), "records", []), /RECORDS\.json is a link/);
+	} finally {
+		fs.rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test("★ a records/ folder that is itself a link is not read, and is named", async (t) => {
+	const { root, base } = world();
+	try {
+		const real = path.join(root, "outdir");
+		fs.rmSync(path.join(base, "records"), { recursive: true, force: true });
+		try {
+			fs.symlinkSync(real, path.join(base, "records"), "junction");
+		} catch (e) {
+			t.skip(`links cannot be made here: ${(e as Error).message}`);
+			return;
+		}
+		const links: string[] = [];
+		const files = await readRecordsTree(diskApp(base), "records", links);
+		assert.deepEqual(files, []);
+		assert.deepEqual(links, ["records"]);
+	} finally {
+		fs.rmSync(root, { recursive: true, force: true });
+	}
+});
+
 test("a tree with no link reads whole, and the links list stays empty", async () => {
 	const { root, base } = world();
 	try {

@@ -146,6 +146,31 @@ const DEVICE_NAMES = new Set(["CON", "PRN", "AUX", "NUL", ...[1, 2, 3, 4, 5, 6, 
 /** The longest file name any disk we write to keeps: 255 bytes of UTF-8 (a limit of this writer, not of the spec). */
 const FILE_NAME_MAX_BYTES = 255;
 
+/** True when the text holds a high surrogate with no low one after it, or a low one with no high one before it. */
+function hasLoneSurrogate(text: string): boolean {
+	for (let i = 0; i < text.length; i++) {
+		const c = text.charCodeAt(i);
+		if (c >= 0xd800 && c <= 0xdbff) {
+			const next = text.charCodeAt(i + 1);
+			if (next >= 0xdc00 && next <= 0xdfff) i++;
+			else return true;
+		} else if (c >= 0xdc00 && c <= 0xdfff) return true;
+	}
+	return false;
+}
+
+/** Code point order (the packages' order), not UTF-16 unit order: the two differ above U+FFFF. */
+function byCodePoint(a: string, b: string): number {
+	const x = Array.from(a);
+	const y = Array.from(b);
+	const n = Math.min(x.length, y.length);
+	for (let i = 0; i < n; i++) {
+		const d = (x[i].codePointAt(0) as number) - (y[i].codePointAt(0) as number);
+		if (d !== 0) return d;
+	}
+	return x.length - y.length;
+}
+
 /**
  * Why a file name (one segment, `<slug>--<tail>.json` or `<id>.json`) would not land on every disk, or null: the
  * archive's OW-22 (a control character, one of `<>:"|?*`, a trailing dot or space, a Windows device name as the
@@ -156,6 +181,7 @@ export function fileNameWhy(name: string): string | null {
 	if (/[/\\]/.test(name)) return "it holds a path separator";
 	// eslint-disable-next-line no-control-regex -- the control characters are the point
 	if (/[<>:"|?*\u0000-\u001f\u007f-\u009f]/.test(name)) return "it holds a control character or one of < > : \" | ? *";
+	if (hasLoneSurrogate(name)) return "it holds half of a character (a lone surrogate), which a disk writes as another character";
 	if (/[. ]$/.test(name)) return "it ends in a dot or a space";
 	if (DEVICE_NAMES.has(name.split(".")[0].toUpperCase())) return "it is a Windows device name";
 	if (new TextEncoder().encode(name).length > FILE_NAME_MAX_BYTES) return `it is longer than ${FILE_NAME_MAX_BYTES} bytes`;
@@ -216,7 +242,7 @@ export function planElementPaths(
 	const out = new Map<string, string>();
 	for (const [type, list] of byType) {
 		const occupied = new Set<string>();
-		for (const el of [...list].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
+		for (const el of [...list].sort((a, b) => byCodePoint(a.id, b.id))) {
 			let rel = elementRelPath(type, el);
 			if (occupied.has(foldName(rel))) rel = elementRelPath(type, el, true);
 			occupied.add(foldName(rel));
@@ -253,9 +279,9 @@ export function refuseFileNames(
 	for (const ids of groups.values()) {
 		if (ids.length < 2) continue;
 		for (const id of ids) {
-			const others = ids.filter((o) => o !== id).map((o) => JSON.stringify(o)).join(", ");
+			const others = ids.filter((o) => o !== id).map((o) => JSON.stringify(o)).join(" and ");
 			const file = (paths.get(id) as string).split("/").pop();
-			refused.set(id, `its file name ${JSON.stringify(file)} is one name with the one of the element with id ${others} once folded (NFC, then simple case folding), so a disk that ignores case may keep one file for both; neither is exported`);
+			refused.set(id, `its file name ${JSON.stringify(file)} is the same name as, or one name once folded (NFC, then simple case folding) with, the name of the element with id ${others}, so one file would hold both on a disk that ignores case; none of them is exported`);
 		}
 	}
 	return refused;

@@ -11,7 +11,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { makeApp } from "./support/obsidian-mock";
 import { ExportFolderCommand } from "../Commands/ExportFolderCommand";
-import { fileNameWhy, foldName, idTail, planElementPaths, refuseFileNames } from "../vault/folder-format";
+import { fileNameWhy, filenameFor, foldName, idTail, planElementPaths, refuseFileNames } from "../vault/folder-format";
 
 const W = "OnlyWorlds/Worlds/W";
 const GOOD = "019e0000-0000-7000-8000-0000000000a1";
@@ -52,6 +52,12 @@ test("★ the id tail is the last eight code points, with the ruled dash rule (t
 	assert.equal(idTail("abc--defghij"), "cdefghij");
 });
 
+test("★ a short id is its own tail, dashes kept; the dash rule works only where a cut was made", () => {
+	assert.equal(filenameFor({ id: "a--b", name: "Bob" }), "bob--a--b.json");
+	assert.equal(filenameFor({ id: "-a", name: "Bob" }), "bob---a.json");
+	assert.equal(filenameFor({ id: "zzzza--bcdef", name: "Bob" }), "bob--zzabcdef.json");
+});
+
 test("the tail: a short id is whole, a UUID gives its last eight hex, and no cut leaves half a character", () => {
 	assert.equal(idTail("abc"), "abc");
 	assert.equal(idTail("12345678"), "12345678");
@@ -81,6 +87,39 @@ test("★ fileNameWhy refuses what a disk may refuse, and passes what it holds",
 	// 255 bytes is the cap, in bytes: 85 three-byte characters and ".json" is 260; 83 and ".json" is 254.
 	assert.equal(fileNameWhy(`${"名".repeat(83)}.json`), null);
 	assert.notEqual(fileNameWhy(`${"名".repeat(85)}.json`), null);
+});
+
+test("★ a lone surrogate in a name is refused: a disk writes it as one character, so two such ids would share a file", () => {
+	assert.notEqual(fileNameWhy("bob--aaaaaaa\ud800.json"), null);
+	assert.notEqual(fileNameWhy("\udc00.json"), null);
+	assert.equal(fileNameWhy("bob--aaaaaa\u{1F600}.json"), null);
+	const els = [
+		{ type: "character", id: "x\ud800", name: "" },
+		{ type: "character", id: "x\ud801", name: "" },
+	];
+	assert.deepEqual([...refuseFileNames(els, planElementPaths(els)).keys()].sort(), ["x\ud800", "x\ud801"]);
+});
+
+test("the short name goes to the lower id in code point order, as the packages order, not in UTF-16 unit order", () => {
+	const fullwidth = "Ａ-abcdefgh"; // U+FF21: below U+1F600 as a code point, above its surrogate unit
+	const emoji = "\u{1F600}-abcdefgh";
+	const paths = planElementPaths([
+		{ type: "character", id: emoji, name: "Bob" },
+		{ type: "character", id: fullwidth, name: "Bob" },
+	]);
+	// Both tails are `abcdefgh`: the lower id keeps the short name, the other takes its full id.
+	assert.equal(paths.get(fullwidth), "elements/character/bob--abcdefgh.json");
+	assert.equal(paths.get(emoji), `elements/character/bob--${emoji}.json`);
+});
+
+test("a collision of three or a plain equal name is not blamed on case alone", () => {
+	const els = [
+		{ type: "character", id: "a-bcdefghi", name: "Bob" },
+		{ type: "character", id: "bcdefghi", name: "Bob" },
+	];
+	const refused = refuseFileNames(els, planElementPaths(els));
+	assert.equal(refused.size, 2);
+	assert.match(refused.get("bcdefghi") as string, /the same name as, or one name once folded/);
 });
 
 test("foldName is NFC then simple case folding", () => {
