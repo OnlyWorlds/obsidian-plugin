@@ -165,3 +165,27 @@ test("★ a hidden stub outside the type folders is found and never written over
 	assert.equal(vault.contentAt(CAST), stub, "a pasted old copy was written over a hidden stub");
 	assert.equal(vault.contentAt(NOTE), undefined);
 });
+
+// #2454: a Save sends the index's number as If-Match. A pasted note's text is the clipboard's, possibly older than the world's, so
+// the number the note was pulled at no longer describes its bytes: a Save would send the older text under a number that still matches.
+test("★ #2454 Paste world takes the number off each note it replaces, so a Save of older text is refused, not matched", async () => {
+	const { vault, dl, paste } = await world();
+	await dl.generateElementNotes(ELEMENTS, { Character: [{ id: ID, name: "Ireena", description: "A noble." }, { id: OTHER, name: "Kolyan", description: "A priest." }] }, false);
+	vault.dotfiles.set(SEQ, JSON.stringify({ ...index(vault), [ID]: 7, [OTHER]: 9 }));
+	// Only Ireena is in the clipboard; Kolyan's note is not replaced.
+	await paste.generateElementNotes(ELEMENTS, el("Older text."), false);
+	assert.match(vault.contentAt(NOTE) ?? "", /Older text\./);
+	assert.equal(index(vault)[ID], 0, "the replaced note still carries the number its older bytes were not pulled at");
+	assert.equal(index(vault)[OTHER], 9, "a note Paste world did not replace lost its number");
+});
+
+test("#2454 a paste that leaves a note's bytes as they were keeps its number", async () => {
+	const { vault, dl, paste } = await world();
+	await dl.generateElementNotes(ELEMENTS, el("A noble."), false);
+	await paste.generateElementNotes(ELEMENTS, el("A noble."), false);
+	vault.dotfiles.set(SEQ, JSON.stringify({ ...index(vault), [ID]: 7 }));
+	const note = vault.contentAt(NOTE) ?? "";
+	await paste.generateElementNotes(ELEMENTS, el("A noble."), false);
+	assert.equal(vault.contentAt(NOTE), note, "the same paste changed the note");
+	assert.equal(index(vault)[ID], 7, "a paste that left the note's bytes as they were took its number");
+});
