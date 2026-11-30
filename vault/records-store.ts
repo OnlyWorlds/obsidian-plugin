@@ -19,27 +19,52 @@ export function worldRecordsRoot(world: string): string {
 	return normalizePath(`OnlyWorlds/Worlds/${world}/${RECORDS_DIR}`);
 }
 
-/** Every file under `root`, recursively, dot-files included, as full vault paths sorted by code unit. */
-export async function listTree(app: App, root: string): Promise<string[]> {
+/**
+ * True when the vault path is a symbolic link (desktop: `lstat` on its real path). Obsidian lists and reads through a link, so a
+ * `records/` entry that links to a file elsewhere on the disk would be copied into the world and sent on in an export. On mobile,
+ * or where the adapter has no disk path, the check cannot be made and this answers false.
+ */
+export function isSymlink(app: App, path: string): boolean {
+	const adapter = app.vault.adapter as { getFullPath?: (p: string) => string };
+	if (typeof adapter.getFullPath !== "function" || typeof require !== "function") return false;
+	try {
+		// eslint-disable-next-line @typescript-eslint/no-var-requires
+		const fs = require("fs") as typeof import("fs");
+		return fs.lstatSync(adapter.getFullPath(path)).isSymbolicLink();
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * Every file under `root`, recursively, dot-files included, as full vault paths sorted by code unit. A link (a file or a
+ * folder) is not followed: it is left out, and pushed to `links` when the caller asks for them.
+ */
+export async function listTree(app: App, root: string, links?: string[]): Promise<string[]> {
 	const out: string[] = [];
 	const walk = async (dir: string): Promise<void> => {
 		const listed = await app.vault.adapter.list(dir);
-		out.push(...listed.files);
-		for (const sub of listed.folders) await walk(sub);
+		for (const f of listed.files) (isSymlink(app, f) ? links?.push(normalizePath(f)) : out.push(f));
+		for (const sub of listed.folders) {
+			if (isSymlink(app, sub)) links?.push(normalizePath(sub));
+			else await walk(sub);
+		}
 	};
 	if (!(await app.vault.adapter.exists(root))) return [];
 	await walk(normalizePath(root));
+	links?.sort();
 	return out.map((p) => normalizePath(p)).sort();
 }
 
 /**
  * The records under `root` (a folder's or a world's `records/`), each as
- * `records/<...>` relative to root's parent, its bytes as stored.
+ * `records/<...>` relative to root's parent, its bytes as stored. A link in the tree is left out, never followed;
+ * `links` receives each one's vault path.
  */
-export async function readRecordsTree(app: App, root: string): Promise<RecordFile[]> {
+export async function readRecordsTree(app: App, root: string, links?: string[]): Promise<RecordFile[]> {
 	const base = normalizePath(root);
 	const files: RecordFile[] = [];
-	for (const path of await listTree(app, base)) {
+	for (const path of await listTree(app, base, links)) {
 		const data = new Uint8Array(await app.vault.adapter.readBinary(path));
 		files.push({ rel: `${RECORDS_DIR}/${path.slice(base.length + 1)}`, data });
 	}

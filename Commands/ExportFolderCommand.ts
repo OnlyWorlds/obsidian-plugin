@@ -24,6 +24,7 @@ import { LOCAL_WORLD_KEY_TOKEN } from "../vault/world-key-core";
 import {
 	worldFolderName,
 	planElementPaths,
+	refuseFileNames,
 	isPlainFileId,
 	escapesFolder,
 	buildFolderElementBody,
@@ -389,6 +390,20 @@ export class ExportFolderCommand {
 		const paths = planElementPaths(
 			elements.map((el) => ({ type: el.type, id: String(el.payload.id), name: el.payload.name }))
 		);
+		// A final name a disk would refuse, or two that are one name once folded, is not written: by note, with its reason (§3.2).
+		const unwritable = refuseFileNames(elements.map((el) => ({ type: el.type, id: String(el.payload.id) })), paths);
+		for (const el of [...elements]) {
+			const why = unwritable.get(String(el.payload.id));
+			if (why === undefined) continue;
+			failed.push({ path: el.path, reason: why });
+			refusedPaths.add(el.path);
+			elements.splice(elements.indexOf(el), 1);
+			byPath.delete(el.path);
+		}
+		if (elements.length === 0) {
+			new Notice(`Export aborted — no element of ${world} has a file name that can be written.`);
+			return null;
+		}
 		for (const el of elements) {
 			const bodyField = bodyFieldForCategory(el.type);
 			const payload = { ...el.payload };
@@ -423,7 +438,9 @@ export class ExportFolderCommand {
 			planned.push({ rel, content: JSON.stringify(body, null, 2) + "\n" });
 		}
 		// The world's records, as held, minus private producers unless asked.
-		const held = await readRecordsTree(this.app, worldRecordsRoot(world));
+		const links: string[] = [];
+		const held = await readRecordsTree(this.app, worldRecordsRoot(world), links);
+		for (const link of links) failed.push({ path: link, reason: "a link to another place on the disk, not a file of this world, so it is not exported" });
 		const records = held.length > 0 ? planRecords(held, opts.includePrivateRecords === true) : null;
 		if (records) planned.push(...records.files);
 		// The last wall, for every file of every kind: nothing is written that could land outside the export folder.

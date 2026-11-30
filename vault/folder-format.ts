@@ -33,6 +33,7 @@
  * KEPT VERBATIM (never destroy a reference).
  */
 import { getCategorySchema, isExtensionKey, SERVER_FIELDS, type SchemaField } from "./element-transform";
+import { nfc, simpleCaseFold } from "@onlyworlds/sdk";
 
 /**
  * The server's keys a note carries (SERVER_FIELDS), as a folder body writes
@@ -123,9 +124,47 @@ export function escapesFolder(rel: string): boolean {
 	return /^[A-Za-z]:/.test(rel) || rel.split(/[/\\]/).some((part) => part === "" || part === "." || part === "..");
 }
 
-/** 8-char id tail: strip dashes, take the last 8 chars (spec §3.2). */
+const ID_TAIL_LEN = 8;
+
+/**
+ * Id tail (spec §3.2, ruled 2026-11-30): the last eight code points of the id (never UTF-16 units: a unit count cuts a
+ * character above U+FFFF in half), or the whole id when it has eight or fewer. When that cut begins with `-` or holds
+ * `--`, the tail is cut instead from the id with every `-` removed (all of what is left when that is eight or fewer),
+ * so the `--` between slug and tail stays the one separator. Nothing is normalised.
+ */
 export function idTail(id: string): string {
-	return id.replace(/-/g, "").slice(-8);
+	const points = Array.from(id);
+	if (points.length <= ID_TAIL_LEN) return id;
+	const raw = points.slice(-ID_TAIL_LEN).join("");
+	if (!raw.startsWith("-") && !raw.includes("--")) return raw;
+	const compact = Array.from(id.split("-").join(""));
+	return (compact.length <= ID_TAIL_LEN ? compact : compact.slice(-ID_TAIL_LEN)).join("");
+}
+
+/** Windows device names (the archive's OW-22): a name whose part before its first dot is one is refused. */
+const DEVICE_NAMES = new Set(["CON", "PRN", "AUX", "NUL", ...[1, 2, 3, 4, 5, 6, 7, 8, 9].flatMap((i) => [`COM${i}`, `LPT${i}`])]);
+/** The longest file name any disk we write to keeps: 255 bytes of UTF-8 (a limit of this writer, not of the spec). */
+const FILE_NAME_MAX_BYTES = 255;
+
+/**
+ * Why a file name (one segment, `<slug>--<tail>.json` or `<id>.json`) would not land on every disk, or null: the
+ * archive's OW-22 (a control character, one of `<>:"|?*`, a trailing dot or space, a Windows device name as the
+ * base name), a path separator, or more than 255 bytes. A name that fails is not written (spec §3.2, ruled 2026-11-28).
+ */
+export function fileNameWhy(name: string): string | null {
+	if (name === "" || name === "." || name === "..") return "it is empty, . or ..";
+	if (/[/\\]/.test(name)) return "it holds a path separator";
+	// eslint-disable-next-line no-control-regex -- the control characters are the point
+	if (/[<>:"|?*\u0000-\u001f\u007f-\u009f]/.test(name)) return "it holds a control character or one of < > : \" | ? *";
+	if (/[. ]$/.test(name)) return "it ends in a dot or a space";
+	if (DEVICE_NAMES.has(name.split(".")[0].toUpperCase())) return "it is a Windows device name";
+	if (new TextEncoder().encode(name).length > FILE_NAME_MAX_BYTES) return `it is longer than ${FILE_NAME_MAX_BYTES} bytes`;
+	return null;
+}
+
+/** The folder format's one name fold (the archive's OW-18): NFC, then simple case folding, both at Unicode 15.1, never the runtime's own. */
+export function foldName(name: string): string {
+	return simpleCaseFold(nfc(name));
 }
 
 /**
@@ -159,7 +198,7 @@ export function elementRelPath(type: string, element: { id: string; name?: unkno
 /**
  * Every element's relative path for one export, with spec §3.2's writer
  * collision rule (a MUST): two elements of one type whose short names coincide
- * (compared case-insensitively, as NTFS and APFS do) would share a file and the
+ * (compared by `foldName`, so a disk that ignores case, NTFS or APFS, cannot join them) would share a file and the
  * second write would destroy the first. Ids go in ascending order; the first
  * keeps the short name and every later one falls back to the full id, so the
  * choice is the same on every run and in every writer (Atlas's open-time tidy
@@ -179,12 +218,47 @@ export function planElementPaths(
 		const occupied = new Set<string>();
 		for (const el of [...list].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
 			let rel = elementRelPath(type, el);
-			if (occupied.has(rel.toLowerCase())) rel = elementRelPath(type, el, true);
-			occupied.add(rel.toLowerCase());
+			if (occupied.has(foldName(rel))) rel = elementRelPath(type, el, true);
+			occupied.add(foldName(rel));
 			out.set(el.id, rel);
 		}
 	}
 	return out;
+}
+
+/**
+ * Elements whose planned file may not be written, id to the reason (spec §3.2, ruled 2026-11-28): a final name that
+ * fails `fileNameWhy`, and two of one type whose final names are one name under `foldName` (a disk that ignores
+ * case keeps one file for both: neither is written, and each reason names the other id). The collision rule has
+ * already run, so what is left here is a full-id name that folds onto another's.
+ */
+export function refuseFileNames(
+	elements: { type: string; id: string }[],
+	paths: Map<string, string>
+): Map<string, string> {
+	const refused = new Map<string, string>();
+	const groups = new Map<string, string[]>();
+	for (const el of elements) {
+		const rel = paths.get(el.id);
+		if (rel === undefined) continue;
+		const file = rel.slice(rel.lastIndexOf("/") + 1);
+		const why = fileNameWhy(file);
+		if (why) {
+			refused.set(el.id, `its file name ${JSON.stringify(file)} would not land on every disk (${why}), so it is not exported`);
+			continue;
+		}
+		const key = `${el.type}/${foldName(file)}`;
+		groups.set(key, [...(groups.get(key) ?? []), el.id]);
+	}
+	for (const ids of groups.values()) {
+		if (ids.length < 2) continue;
+		for (const id of ids) {
+			const others = ids.filter((o) => o !== id).map((o) => JSON.stringify(o)).join(", ");
+			const file = (paths.get(id) as string).split("/").pop();
+			refused.set(id, `its file name ${JSON.stringify(file)} is one name with the one of the element with id ${others} once folded (NFC, then simple case folding), so a disk that ignores case may keep one file for both; neither is exported`);
+		}
+	}
+	return refused;
 }
 
 // --- ow:// <-> wikilink prose translation (R3) --------------------------------
