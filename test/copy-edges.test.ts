@@ -11,6 +11,7 @@ import type { App } from "obsidian";
 import { makeApp, setRequestUrl, __notices } from "./support/obsidian-mock";
 import type { MockVault } from "./support/obsidian-mock";
 import { DownloadWorldCommand } from "../Commands/DownloadWorldCommand";
+import { PasteWorldCommand } from "../Commands/PasteWorldCommand";
 import { markKey, noteMark } from "../vault/note-mark-core";
 
 const WID = "019e0000-0000-7000-8000-0000000005ee";
@@ -221,4 +222,25 @@ test("★ D3: a note copied then left as the person has it (it changed under eac
 	assert.equal(n, 3);
 	assert.ok(!r.notices.some((x) => x.includes("could not tell were unedited")), r.notices.join(" | "));
 	assert.ok(r.notices.some((x) => x.includes("did not write")), r.notices.join(" | "));
+});
+
+test("★ #2454 a Download after a Paste world pulls from the start, so a note the world has not changed gets its number back", async () => {
+	const s = fresh();
+	await download(s.app, s.plugin, [whole(IRE, "Ireena", 3, "Current text.")], 3);
+	assert.equal(index(s.vault)[IRE], 3);
+	// Paste an OLDER clipboard over the note: its number is 0, and the world has not changed since the pull.
+	const paste = new PasteWorldCommand(s.app, {} as never);
+	await paste.generateElementNotes(`${W}/Elements`, { Character: [{ id: IRE, name: "Ireena", description: "Older text." }] }, false);
+	assert.equal(index(s.vault)[IRE], 0);
+	// The feed from the cursor is empty: only a walk from the start brings the element again.
+	const r = await download(s.app, s.plugin, [whole(IRE, "Ireena", 3, "Current text.")], 3, []);
+	assert.equal(index(s.vault)[IRE], 3, "the note kept the pasted number: every Save of it would be refused as stale, for good. " + r.notices.join(" | "));
+	assert.match(s.vault.contentAt(IRE_NOTE) ?? "", /Current text\./);
+});
+
+test("#2454 a Download with no pasted number still walks from its cursor", async () => {
+	const s = fresh();
+	await download(s.app, s.plugin, [whole(IRE, "Ireena", 3, "Current text.")], 3);
+	await download(s.app, s.plugin, [whole(IRE, "Ireena", 3, "Current text.")], 3, [whole(IRE, "Ireena", 4, "Changed.")]);
+	assert.equal(index(s.vault)[IRE], 4, "the pull from the cursor brought the one change");
 });

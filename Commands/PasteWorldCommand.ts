@@ -10,7 +10,7 @@ import { pickNoteForId, worldNoteIds, writeElementNote, type WrittenNote } from 
 import { KeptCopies, stoppedMessage } from '../vault/kept-copy';
 import { copiedMessage, leftAsTypedMessage } from '../vault/note-mark-core';
 import { isHiddenId, isStubNote, type HiddenListHost } from '../sync/hidden-on-server';
-import { readChangeSeqIndex, recordChangeSeqs } from '../vault/change-seq-index';
+import { PASTED_SEQ, recordChangeSeqs } from '../vault/change-seq-index';
 import { knownOfKeptText, knownOfWrite, noteStateOf } from '../sync/known-of';
 
 export class PasteWorldCommand {
@@ -136,9 +136,6 @@ export class PasteWorldCommand {
         const copies = await KeptCopies.open(this.app, worldName, (p) => this.markSelfWrite?.(p));
         // Each element's note wherever it sits in the world, found as Download finds it.
         const worldIds = await worldNoteIds(this.app, worldName);
-        // The numbers a Save sends as If-Match, read once: a note this replaces with other bytes loses its number (#2454).
-        const numbers = await readChangeSeqIndex(this.app, worldName);
-        const unnumbered: Record<string, number | null> = {};
         const left: string[] = [];
         let stopped: { label: string; error: unknown } | null = null;
         try {
@@ -215,14 +212,14 @@ export class PasteWorldCommand {
                     }
                     if (wrote.text === null) { left.push(label); continue; }
                     copy.landed();
-                    // The clipboard's text may be older than the world's, and the number was the pull's, not the clipboard's: a
-                    // Save of these bytes under it would match and write over newer text. 0 is behind every element's change, so the
-                    // Save is refused as stale (keel's 412) until a Download brings the world's copy. Bytes left as they were keep it.
-                    if (current !== null && wrote.text !== current && typeof numbers[element.id] === 'number') unnumbered[element.id] = 0;
+                    // The clipboard's text may be older than the world's, and any number the index holds for this id was the pull's,
+                    // not the clipboard's: a Save of these bytes under it would match and write over newer text. PASTED_SEQ is behind
+                    // every element's change, so Save is refused as stale until a Download (which pulls from the start while any id
+                    // holds it) brings the world's copy. Recorded now, before the next note, not at the end. Bytes left as they were keep their number.
+                    if (wrote.text !== current) await recordChangeSeqs(this.app, worldName, { [element.id]: PASTED_SEQ });
                 }
             }
         } finally {
-            await recordChangeSeqs(this.app, worldName, unnumbered);
             if (copies.copied.length > 0) new Notice(copiedMessage(copies.copied, 'Paste world'), 20000);
             if (left.length > 0) new Notice(leftAsTypedMessage(left, 'Paste world'), 20000);
         }

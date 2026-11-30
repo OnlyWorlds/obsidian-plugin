@@ -21,7 +21,7 @@ import { Category } from '../enums';
 import { V2ApiError, V2Change, V2Client, V2_ORIGIN } from '../client-v2';
 import { recordServerWorldId } from '../vault/world-id-marker';
 import { readFolderSidecar, writeFolderSidecar } from '../vault/folder-sidecar';
-import { asChangeSeq, changeSeqOf, UNREADABLE_FLAG, heldKey, readChangeSeqIndex, recordChangeSeqs } from '../vault/change-seq-index';
+import { asChangeSeq, changeSeqOf, holdsPastedSeq, UNREADABLE_FLAG, heldKey, readChangeSeqIndex, recordChangeSeqs } from '../vault/change-seq-index';
 import { groupKeysById, groupMarkClears, groupMarkEntries, copiedMessage, leftAsTypedMessage, notWrittenMessage, markKey, noteMark, removedGroupKeys } from '../vault/note-mark-core';
 import { inKeptFolder, KeptCopies, KeptCopyFailed, stoppedMessage } from '../vault/kept-copy';
 import type OnlyWorldsPlugin from '../main';
@@ -122,6 +122,11 @@ export class DownloadWorldCommand {
                     let stored = this.plugin?.settings.syncCursors?.[worldId];
                     if (stored && !this.vaultHasElementNotes(safeWorldFolderName(worldName))) {
                         console.log('OnlyWorlds: vault has no notes for this world — ignoring sync cursor, full download.');
+                        stored = undefined;
+                    }
+                    // A note Paste world wrote holds the number 0 until a pull brings the world's own: the feed from the cursor
+                    // holds only what changed since, so an element that did not would keep its 0 and its Saves would be refused for good.
+                    if (stored && holdsPastedSeq(await readChangeSeqIndex(this.app, await this.worldService.generateUniqueWorldName(worldName, apiKeyInput.trim())))) {
                         stored = undefined;
                     }
                     // An install from before the list (a stored cursor, no

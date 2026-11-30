@@ -48,6 +48,19 @@ export function heldKey(id: string): string {
 	return `${id}^`;
 }
 
+/**
+ * The number Paste world gives each note it writes with other bytes than it held: 0, behind every element's change_seq (keel's
+ * start at 1), so a Save is refused as stale and the person is sent to Download. A pasted text may be older than the world's, and
+ * the number the note had was the pull's, not the clipboard's. Download pulls from the start while any id holds it, so the
+ * number is replaced by the world's own even for an element that has not changed on the server since.
+ */
+export const PASTED_SEQ = 0;
+
+/** True when an id of the index holds PASTED_SEQ: a note Paste world wrote that no Download has since brought the world's number to. */
+export function holdsPastedSeq(index: ChangeSeqIndex): boolean {
+	return Object.entries(index).some(([key, seq]) => seq === PASTED_SEQ && !/[#^]$/.test(key) && key !== UNREADABLE_FLAG);
+}
+
 /** The world's index, or an empty one when absent or unreadable. */
 export async function readChangeSeqIndex(app: App, world: string): Promise<ChangeSeqIndex> {
 	const path = indexPath(world);

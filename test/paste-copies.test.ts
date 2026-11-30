@@ -189,3 +189,28 @@ test("#2454 a paste that leaves a note's bytes as they were keeps its number", a
 	assert.equal(vault.contentAt(NOTE), note, "the same paste changed the note");
 	assert.equal(index(vault)[ID], 7, "a paste that left the note's bytes as they were took its number");
 });
+
+test("★ #2454 a note Paste world makes for an id that holds a number, or none, takes the number 0 too", async () => {
+	const { vault, paste } = await world();
+	vault.dotfiles.set(SEQ, JSON.stringify({ [ID]: 7 }));
+	await paste.generateElementNotes(ELEMENTS, { Character: [{ id: ID, name: "Ireena", description: "Older." }, { id: OTHER, name: "Kolyan", description: "New here." }] }, false);
+	assert.equal(index(vault)[ID], 0, "a note made for an id that held a number kept it: the note could be saved under it");
+	assert.equal(index(vault)[OTHER], 0, "a note made for an id with no number can be saved with no check at all");
+});
+
+test("★ #2454 a paste stopped at a later note leaves the notes it wrote before at 0", async () => {
+	const { app, vault, dl, paste } = await world();
+	await dl.generateElementNotes(ELEMENTS, { Character: [{ id: ID, name: "Ireena", description: "A noble." }, { id: OTHER, name: "Kolyan", description: "A priest." }] }, false);
+	vault.dotfiles.set(SEQ, JSON.stringify({ ...index(vault), [ID]: 7, [OTHER]: 9 }));
+	typeInto(vault, OTHER_NOTE, "Typed by a person.");
+	const v = app.vault as unknown as Vaultish;
+	const create = v.create.bind(v);
+	v.create = async (p, c) => {
+		if (p.startsWith(KEPT)) throw new Error("the disk is full");
+		return create(p, c);
+	};
+	const r = await paste.generateElementNotes(ELEMENTS, { Character: [{ id: ID, name: "Ireena", description: "Pasted." }, { id: OTHER, name: "Kolyan", description: "Pasted too." }] }, false);
+	assert.match(r.stopped ?? "", /^Paste world stopped at Character "Kolyan"/);
+	assert.equal(index(vault)[ID], 0, "the note written before the stop kept its number");
+	assert.equal(index(vault)[OTHER], 9, "the note the stop left unchanged lost its number");
+});
