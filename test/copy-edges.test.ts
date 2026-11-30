@@ -224,7 +224,7 @@ test("★ D3: a note copied then left as the person has it (it changed under eac
 	assert.ok(r.notices.some((x) => x.includes("did not write")), r.notices.join(" | "));
 });
 
-test("★ #2454 a Download after a Paste world pulls from the start, so a note the world has not changed gets its number back", async () => {
+test("★ a Download after a Paste world pulls from the start, so a note the world has not changed gets its number back", async () => {
 	const s = fresh();
 	await download(s.app, s.plugin, [whole(IRE, "Ireena", 3, "Current text.")], 3);
 	assert.equal(index(s.vault)[IRE], 3);
@@ -238,14 +238,14 @@ test("★ #2454 a Download after a Paste world pulls from the start, so a note t
 	assert.match(s.vault.contentAt(IRE_NOTE) ?? "", /Current text\./);
 });
 
-test("#2454 a Download with no pasted number still walks from its cursor", async () => {
+test("a Download with no pasted number still walks from its cursor", async () => {
 	const s = fresh();
 	await download(s.app, s.plugin, [whole(IRE, "Ireena", 3, "Current text.")], 3);
 	await download(s.app, s.plugin, [whole(IRE, "Ireena", 3, "Current text.")], 3, [whole(IRE, "Ireena", 4, "Changed.")]);
 	assert.equal(index(s.vault)[IRE], 4, "the pull from the cursor brought the one change");
 });
 
-test("★ #2454 that Download touches only the pasted notes: a typed-into note of another element stays, and a pasted id the feed lacks loses its 0", async () => {
+test("★ that Download touches only the pasted notes: a typed-into note of another element stays, and a pasted id the feed lacks loses its 0", async () => {
 	const s = fresh();
 	const both = [whole(IRE, "Ireena", 3, "Current text."), whole(KOL, "Kolyan", 4, "A priest.")];
 	await download(s.app, s.plugin, both, 4);
@@ -261,7 +261,7 @@ test("★ #2454 that Download touches only the pasted notes: a typed-into note o
 	assert.ok(!(GONE in index(s.vault)), "an id the feed has no row for kept its 0: every Download would look for it again");
 });
 
-test("★ #2454 an extra walk that fails leaves the pasted 0s: no Save may go out unchecked", async () => {
+test("★ an extra walk that fails leaves the pasted 0s: no Save may go out unchecked", async () => {
 	const s = fresh();
 	await download(s.app, s.plugin, [whole(IRE, "Ireena", 3, "Current text.")], 3);
 	await new PasteWorldCommand(s.app, {} as never).generateElementNotes(`${W}/Elements`, { Character: [{ id: IRE, name: "Ireena", description: "Older text." }] }, false);

@@ -166,9 +166,9 @@ test("★ a hidden stub outside the type folders is found and never written over
 	assert.equal(vault.contentAt(NOTE), undefined);
 });
 
-// #2454: a Save sends the index's number as If-Match. A pasted note's text is the clipboard's, possibly older than the world's, so
+// a Save sends the index's number as If-Match. A pasted note's text is the clipboard's, possibly older than the world's, so
 // the number the note was pulled at no longer describes its bytes: a Save would send the older text under a number that still matches.
-test("★ #2454 Paste world takes the number off each note it replaces, so a Save of older text is refused, not matched", async () => {
+test("★ Paste world takes the number off each note it replaces, so a Save of older text is refused, not matched", async () => {
 	const { vault, dl, paste } = await world();
 	await dl.generateElementNotes(ELEMENTS, { Character: [{ id: ID, name: "Ireena", description: "A noble." }, { id: OTHER, name: "Kolyan", description: "A priest." }] }, false);
 	vault.dotfiles.set(SEQ, JSON.stringify({ ...index(vault), [ID]: 7, [OTHER]: 9 }));
@@ -179,7 +179,7 @@ test("★ #2454 Paste world takes the number off each note it replaces, so a Sav
 	assert.equal(index(vault)[OTHER], 9, "a note Paste world did not replace lost its number");
 });
 
-test("#2454 a paste that leaves a note's bytes as they were keeps its number", async () => {
+test("a paste that leaves a note's bytes as they were keeps its number", async () => {
 	const { vault, dl, paste } = await world();
 	await dl.generateElementNotes(ELEMENTS, el("A noble."), false);
 	await paste.generateElementNotes(ELEMENTS, el("A noble."), false);
@@ -190,7 +190,7 @@ test("#2454 a paste that leaves a note's bytes as they were keeps its number", a
 	assert.equal(index(vault)[ID], 7, "a paste that left the note's bytes as they were took its number");
 });
 
-test("★ #2454 a note Paste world makes for an id that holds a number, or none, takes the number 0 too", async () => {
+test("★ a note Paste world makes for an id that holds a number, or none, takes the number 0 too", async () => {
 	const { vault, paste } = await world();
 	vault.dotfiles.set(SEQ, JSON.stringify({ [ID]: 7 }));
 	await paste.generateElementNotes(ELEMENTS, { Character: [{ id: ID, name: "Ireena", description: "Older." }, { id: OTHER, name: "Kolyan", description: "New here." }] }, false);
@@ -198,7 +198,7 @@ test("★ #2454 a note Paste world makes for an id that holds a number, or none,
 	assert.equal(index(vault)[OTHER], 0, "a note made for an id with no number can be saved with no check at all");
 });
 
-test("★ #2454 a paste stopped at a later note leaves the notes it wrote before at 0", async () => {
+test("★ a paste stopped at a later note leaves the notes it wrote before at 0", async () => {
 	const { app, vault, dl, paste } = await world();
 	await dl.generateElementNotes(ELEMENTS, { Character: [{ id: ID, name: "Ireena", description: "A noble." }, { id: OTHER, name: "Kolyan", description: "A priest." }] }, false);
 	vault.dotfiles.set(SEQ, JSON.stringify({ ...index(vault), [ID]: 7, [OTHER]: 9 }));
@@ -215,7 +215,7 @@ test("★ #2454 a paste stopped at a later note leaves the notes it wrote before
 	assert.equal(index(vault)[OTHER], 9, "the note the stop left unchanged lost its number");
 });
 
-test("#2454 a paste of more notes than one batch records every 0", async () => {
+test("a paste of more notes than one batch records every 0", async () => {
 	const { vault, paste } = await world();
 	const ids = Array.from({ length: 60 }, (_, i) => `019a0000-0000-7000-8000-${String(i + 1).padStart(12, "0")}`);
 	await paste.generateElementNotes(ELEMENTS, { Character: ids.map((id, i) => ({ id, name: `Guard ${i}`, description: "x" })) }, false);
