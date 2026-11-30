@@ -214,3 +214,11 @@ test("★ #2454 a paste stopped at a later note leaves the notes it wrote before
 	assert.equal(index(vault)[ID], 0, "the note written before the stop kept its number");
 	assert.equal(index(vault)[OTHER], 9, "the note the stop left unchanged lost its number");
 });
+
+test("#2454 a paste of more notes than one batch records every 0", async () => {
+	const { vault, paste } = await world();
+	const ids = Array.from({ length: 60 }, (_, i) => `019a0000-0000-7000-8000-${String(i + 1).padStart(12, "0")}`);
+	await paste.generateElementNotes(ELEMENTS, { Character: ids.map((id, i) => ({ id, name: `Guard ${i}`, description: "x" })) }, false);
+	const zeros = ids.filter((id) => index(vault)[id] === 0).length;
+	assert.equal(zeros, 60, `${zeros} of 60 notes took the 0`);
+});

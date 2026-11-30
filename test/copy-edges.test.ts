@@ -260,3 +260,18 @@ test("★ #2454 that Download touches only the pasted notes: a typed-into note o
 	assert.equal(index(s.vault)[KOL], 4);
 	assert.ok(!(GONE in index(s.vault)), "an id the feed has no row for kept its 0: every Download would look for it again");
 });
+
+test("★ #2454 an extra walk that fails leaves the pasted 0s: no Save may go out unchecked", async () => {
+	const s = fresh();
+	await download(s.app, s.plugin, [whole(IRE, "Ireena", 3, "Current text.")], 3);
+	await new PasteWorldCommand(s.app, {} as never).generateElementNotes(`${W}/Elements`, { Character: [{ id: IRE, name: "Ireena", description: "Older text." }] }, false);
+	setRequestUrl((r) => {
+		const url = new URL(r.url);
+		const path = url.pathname.replace(/^\/api\/v2/, "").replace(/\/$/, "");
+		if (path === "/world") return { status: 200, json: { id: WID, name: "Barovia", description: "" } };
+		if (path === "/changes") return url.searchParams.get("since") ? { status: 200, json: { cursor: "c3", has_more: false, head: 3, changes: [] } } : { status: 500, json: {} };
+		return { status: 404, json: {} };
+	});
+	await new DownloadWorldCommand(s.app, { version: "t" }, s.plugin as never).downloadWithKey("ow_k_test", "1234");
+	assert.equal(index(s.vault)[IRE], 0, "the walk for the pasted ids failed and the 0 was cleared: the next Save sends no check");
+});

@@ -164,11 +164,14 @@ export class DownloadWorldCommand {
                         }
                     }
 
+                    // The pasted ids' rows were read (a walk from the start, or the extra one below): only then may a 0 that no row replaced be cleared.
+                    let pastedRowsRead = fromStart;
                     if (!fromStart && pastedIds.size > 0) {
                         try {
                             const rows = (await client.changesWalk()).changes.filter(c => pastedIds.has(c.id));
                             const have = new Set(walk.changes.map(c => c.id));
                             walk = { ...walk, changes: [...rows.filter(c => !have.has(c.id)), ...walk.changes] };
+                            pastedRowsRead = true;
                         } catch (e) {
                             console.warn('OnlyWorlds: could not read the feed for the pasted notes; the next Download tries again.', e);
                         }
@@ -351,7 +354,7 @@ export class DownloadWorldCommand {
                     const holdCursor = knownOf.left.length + knownOf.failed.length + stubbed.left.length + stubbed.failed.length > 0;
                     // A pasted id the walk brought no number for (no row: a note the feed does not name, an element never sent) loses
                     // its 0 once every note landed: Save then creates it or finds it gone, and sends no If-Match.
-                    if (pastedIds.size > 0 && !holdCursor) {
+                    if (pastedIds.size > 0 && pastedRowsRead && !holdCursor) {
                         const now = await readChangeSeqIndex(this.app, uniqueWorldName);
                         const unfinished: Record<string, number | null> = {};
                         for (const id of pastedIds) if (now[id] === 0) unfinished[id] = null;
