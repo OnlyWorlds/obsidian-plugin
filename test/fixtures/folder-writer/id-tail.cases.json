@@ -1,0 +1,51 @@
+{
+  "about": "Element ids and the path a world folder writer writes each to: the cases for the tail of the id in <name part>--<tail>.json (the name part is made as the README's \"The example world\" says). The tail is the last eight code points of the id. An id of eight code points or fewer is its own tail, as it stands, dashes kept. When the last eight code points of a longer id begin with - or hold --, the tail is cut instead from the id with every - removed: the last eight code points of what is left, or all of it when eight or fewer are left. Each case is one element of type character, written alone into an empty folder; it passes when the writer writes exactly the path given. Cases written by hand.",
+  "version": 1,
+  "written": [
+    {
+      "id": "a1234567😀",
+      "name": "Bob",
+      "path": "elements/character/bob--1234567😀.json"
+    },
+    {
+      "id": "a😀1234567",
+      "name": "Bob",
+      "path": "elements/character/bob--😀1234567.json"
+    },
+    {
+      "id": "ab-cd-ef-gh1",
+      "name": "Bob",
+      "path": "elements/character/bob--d-ef-gh1.json"
+    },
+    {
+      "id": "abcd-efghijk",
+      "name": "Bob",
+      "path": "elements/character/bob--defghijk.json"
+    },
+    {
+      "id": "abc--defghij",
+      "name": "Bob",
+      "path": "elements/character/bob--cdefghij.json"
+    },
+    {
+      "id": "a--b",
+      "name": "Bob",
+      "path": "elements/character/bob--a--b.json"
+    },
+    {
+      "id": "-a",
+      "name": "Bob",
+      "path": "elements/character/bob---a.json"
+    },
+    {
+      "id": "zzzza--bcdef",
+      "name": "Bob",
+      "path": "elements/character/bob--zzabcdef.json"
+    },
+    {
+      "id": "ab------cdef",
+      "name": "Bob",
+      "path": "elements/character/bob--abcdef.json"
+    }
+  ]
+}

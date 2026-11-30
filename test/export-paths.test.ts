@@ -54,7 +54,7 @@ test("★ an id with path characters is left out and named; nothing is written o
 	assert.deepEqual(r.written.filter((f) => !/^a\/b\/c\/w-[^/]+\/(world\.json|elements\/character\/good--000000a1\.json)$/.test(f)), [], JSON.stringify(r.written));
 	assert.equal(r.written.length, 2, JSON.stringify(r.written));
 	assert.equal(r.failed.length, 5, JSON.stringify(r.failed));
-	assert.ok(r.failed.every((f) => /cannot be part of a file name/.test(f.reason)), JSON.stringify(r.failed));
+	assert.ok(r.failed.every((f) => /would not make a file name/.test(f.reason)), JSON.stringify(r.failed));
 });
 
 test("an id that is no UUID and is one plain name is still exported", async () => {
