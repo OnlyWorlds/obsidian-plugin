@@ -56,9 +56,9 @@ export function heldKey(id: string): string {
  */
 export const PASTED_SEQ = 0;
 
-/** True when an id of the index holds PASTED_SEQ: a note Paste world wrote that no Download has since brought the world's number to. */
-export function holdsPastedSeq(index: ChangeSeqIndex): boolean {
-	return Object.entries(index).some(([key, seq]) => seq === PASTED_SEQ && !/[#^]$/.test(key) && key !== UNREADABLE_FLAG);
+/** The ids of the index that hold PASTED_SEQ: notes Paste world wrote that no Download has since brought the world's number to. */
+export function pastedSeqIds(index: ChangeSeqIndex): Set<string> {
+	return new Set(Object.entries(index).filter(([key, seq]) => seq === PASTED_SEQ && !/[#^]$/.test(key) && key !== UNREADABLE_FLAG).map(([key]) => key));
 }
 
 /** The world's index, or an empty one when absent or unreadable. */

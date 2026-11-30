@@ -244,3 +244,19 @@ test("#2454 a Download with no pasted number still walks from its cursor", async
 	await download(s.app, s.plugin, [whole(IRE, "Ireena", 3, "Current text.")], 3, [whole(IRE, "Ireena", 4, "Changed.")]);
 	assert.equal(index(s.vault)[IRE], 4, "the pull from the cursor brought the one change");
 });
+
+test("★ #2454 that Download touches only the pasted notes: a typed-into note of another element stays, and a pasted id the feed lacks loses its 0", async () => {
+	const s = fresh();
+	const both = [whole(IRE, "Ireena", 3, "Current text."), whole(KOL, "Kolyan", 4, "A priest.")];
+	await download(s.app, s.plugin, both, 4);
+	const paste = new PasteWorldCommand(s.app, {} as never);
+	const GONE = "019e0000-0000-7000-8000-0000000005c9";
+	await paste.generateElementNotes(`${W}/Elements`, { Character: [{ id: IRE, name: "Ireena", description: "Older text." }, { id: GONE, name: "Ghost", description: "Never sent." }] }, false);
+	typeInto(s.vault, KOL_NOTE, "Typed by a person.");
+	const typed = s.vault.contentAt(KOL_NOTE);
+	await download(s.app, s.plugin, both, 4, []);
+	assert.equal(index(s.vault)[IRE], 3, "the pasted note did not get the world's number");
+	assert.equal(s.vault.contentAt(KOL_NOTE), typed, "a note of another element, typed into, was replaced by a pull that was only for the pasted ones");
+	assert.equal(index(s.vault)[KOL], 4);
+	assert.ok(!(GONE in index(s.vault)), "an id the feed has no row for kept its 0: every Download would look for it again");
+});

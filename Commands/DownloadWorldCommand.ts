@@ -21,7 +21,7 @@ import { Category } from '../enums';
 import { V2ApiError, V2Change, V2Client, V2_ORIGIN } from '../client-v2';
 import { recordServerWorldId } from '../vault/world-id-marker';
 import { readFolderSidecar, writeFolderSidecar } from '../vault/folder-sidecar';
-import { asChangeSeq, changeSeqOf, holdsPastedSeq, UNREADABLE_FLAG, heldKey, readChangeSeqIndex, recordChangeSeqs } from '../vault/change-seq-index';
+import { asChangeSeq, changeSeqOf, pastedSeqIds, UNREADABLE_FLAG, heldKey, readChangeSeqIndex, recordChangeSeqs } from '../vault/change-seq-index';
 import { groupKeysById, groupMarkClears, groupMarkEntries, copiedMessage, leftAsTypedMessage, notWrittenMessage, markKey, noteMark, removedGroupKeys } from '../vault/note-mark-core';
 import { inKeptFolder, KeptCopies, KeptCopyFailed, stoppedMessage } from '../vault/kept-copy';
 import type OnlyWorldsPlugin from '../main';
@@ -124,11 +124,10 @@ export class DownloadWorldCommand {
                         console.log('OnlyWorlds: vault has no notes for this world — ignoring sync cursor, full download.');
                         stored = undefined;
                     }
-                    // A note Paste world wrote holds the number 0 until a pull brings the world's own: the feed from the cursor
-                    // holds only what changed since, so an element that did not would keep its 0 and its Saves would be refused for good.
-                    if (stored && holdsPastedSeq(await readChangeSeqIndex(this.app, await this.worldService.generateUniqueWorldName(worldName, apiKeyInput.trim())))) {
-                        stored = undefined;
-                    }
+                    // A note Paste world wrote holds the number 0 until a pull brings the world's own. The feed from the cursor
+                    // holds only what changed since, so the rows of those ids are taken from a walk from the start and added to it
+                    // (below): nothing else of that walk is applied, so a typed-into note of another element is not touched.
+                    const pastedIds = pastedSeqIds(await readChangeSeqIndex(this.app, await this.worldService.generateUniqueWorldName(worldName, apiKeyInput.trim())));
                     // An install from before the list (a stored cursor, no
                     // knownOnServer entry for this world) walks the feed from
                     // the start once, for the list alone: nothing else of that
@@ -162,6 +161,16 @@ export class DownloadWorldCommand {
                             fromStart = true;
                         } else {
                             throw e;
+                        }
+                    }
+
+                    if (!fromStart && pastedIds.size > 0) {
+                        try {
+                            const rows = (await client.changesWalk()).changes.filter(c => pastedIds.has(c.id));
+                            const have = new Set(walk.changes.map(c => c.id));
+                            walk = { ...walk, changes: [...rows.filter(c => !have.has(c.id)), ...walk.changes] };
+                        } catch (e) {
+                            console.warn('OnlyWorlds: could not read the feed for the pasted notes; the next Download tries again.', e);
                         }
                     }
 
@@ -340,6 +349,14 @@ export class DownloadWorldCommand {
                     // a write that threw). The lists are held with the cursor: the
                     // next walk of the same changes derives the same stubs from them.
                     const holdCursor = knownOf.left.length + knownOf.failed.length + stubbed.left.length + stubbed.failed.length > 0;
+                    // A pasted id the walk brought no number for (no row: a note the feed does not name, an element never sent) loses
+                    // its 0 once every note landed: Save then creates it or finds it gone, and sends no If-Match.
+                    if (pastedIds.size > 0 && !holdCursor) {
+                        const now = await readChangeSeqIndex(this.app, uniqueWorldName);
+                        const unfinished: Record<string, number | null> = {};
+                        for (const id of pastedIds) if (now[id] === 0) unfinished[id] = null;
+                        await recordChangeSeqs(this.app, uniqueWorldName, unfinished);
+                    }
                     if (this.plugin && walk.cursor && !holdCursor) {
                         this.plugin.settings.syncCursors[worldId] = { cursor: walk.cursor, head: walk.head };
                         this.plugin.settings.deletedOnServer = {
