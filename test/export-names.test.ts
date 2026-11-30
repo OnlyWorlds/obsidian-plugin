@@ -216,5 +216,5 @@ test("a world whose every id is refused is not exported, and the notice names a 
 	assert.deepEqual(r.written, []);
 	const aborted = __notices.find((n) => n.startsWith("Export aborted")) ?? "";
 	assert.match(aborted, /\(2 left out for that\)/, aborted);
-	assert.match(aborted, /First: .*(Nul|Star)\.md — its file name/, aborted); // never the note that had no id
+	assert.match(aborted, /First: .*(Nul|Star)\.md — its id "(NUL|a\*b)" would not make a file name/, aborted); // never the note that had no id
 });

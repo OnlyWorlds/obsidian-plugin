@@ -174,9 +174,10 @@ function byCodePoint(a: string, b: string): number {
 /**
  * Why a file name (one segment, `<slug>--<tail>.json` or `<id>.json`) would not land on every disk, or null: the
  * archive's OW-22 (a control character, one of `<>:"|?*`, a trailing dot or space, a Windows device name as the
- * base name), a path separator, or more than 255 bytes. A name that fails is not written (spec §3.2, ruled 2026-11-28).
+ * base name), a path separator, or more than 255 bytes (not with `checkLength` off: the id as `<id>.json` is checked by the
+ * archive's name check alone, serial 150 rule 2). A name that fails is not written (spec §3.2, ruled 2026-11-28).
  */
-export function fileNameWhy(name: string): string | null {
+export function fileNameWhy(name: string, checkLength = true): string | null {
 	if (name === "" || name === "." || name === "..") return "it is empty, . or ..";
 	if (/[/\\]/.test(name)) return "it holds a path separator";
 	// eslint-disable-next-line no-control-regex -- the control characters are the point
@@ -184,7 +185,7 @@ export function fileNameWhy(name: string): string | null {
 	if (hasLoneSurrogate(name)) return "it holds half of a character (a lone surrogate), which a disk writes as another character";
 	if (/[. ]$/.test(name)) return "it ends in a dot or a space";
 	if (DEVICE_NAMES.has(name.split(".")[0].toUpperCase())) return "it is a Windows device name";
-	if (new TextEncoder().encode(name).length > FILE_NAME_MAX_BYTES) return `it is longer than ${FILE_NAME_MAX_BYTES} bytes`;
+	if (checkLength && new TextEncoder().encode(name).length > FILE_NAME_MAX_BYTES) return `it is longer than ${FILE_NAME_MAX_BYTES} bytes`;
 	return null;
 }
 

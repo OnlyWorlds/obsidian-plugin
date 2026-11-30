@@ -25,6 +25,7 @@ import {
 	worldFolderName,
 	planElementPaths,
 	refuseFileNames,
+	fileNameWhy,
 	isPlainFileId,
 	escapesFolder,
 	buildFolderElementBody,
@@ -360,15 +361,21 @@ export class ExportFolderCommand {
 			byPath.delete(el.path);
 		}
 		// A file is named from the id (§3.2): one that could name a path is not written, by note.
+		const idFailedBefore = failed.length;
 		for (const el of [...elements]) {
-			if (isPlainFileId(String(el.payload.id))) continue;
-			failed.push({ path: el.path, reason: "its id holds characters that cannot be part of a file name, so it is not exported" });
+			const id = String(el.payload.id);
+			const idWhy = isPlainFileId(id) ? fileNameWhy(`${id}.json`, false) : "it is empty, . or .., or holds a path separator, a colon or a control character";
+			if (idWhy === null) continue;
+			failed.push({ path: el.path, reason: `its id ${JSON.stringify(id)} would not make a file name (${idWhy}), so it is not exported` });
 			refusedPaths.add(el.path);
 			elements.splice(elements.indexOf(el), 1);
 			byPath.delete(el.path);
 		}
 		if (elements.length === 0) {
-			new Notice(`Export aborted — no readable elements in ${world}.`);
+			const idRefused = failed.slice(idFailedBefore);
+			new Notice(idRefused.length > 0
+				? `Export aborted — no element of ${world} has an id that can name a file (${idRefused.length} left out for that). First: ${idRefused[0].path} — ${idRefused[0].reason}`
+				: `Export aborted — no readable elements in ${world}.`, 15000);
 			return null;
 		}
 
