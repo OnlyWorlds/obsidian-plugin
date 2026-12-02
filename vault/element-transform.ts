@@ -1345,6 +1345,13 @@ export function withDependsOn(body: string, section: string): string {
 }
 
 /**
+ * The level a salvaged heading is written at in the description: `####`, one below the `###` sections, so in Obsidian's Outline it is a child of
+ * Description and the sections after it stay top-level. At `##` it read as the parent of every later section (a real Outline, the pull of two
+ * elements, 2026-12-02), and folding it hid them. Any level but `###` stays inside its section when read, so the text reads back as it was.
+ */
+export const SALVAGED_HEADING = "####";
+
+/**
  * Turn a parsed body into the field values to upload.
  *
  * ★ Never-drop (R2): unknown sections and any preamble are appended to the body
@@ -1379,7 +1386,7 @@ export function bodyToFieldValues(
 			out[customKey] = u.text;
 			continue;
 		}
-		salvage.push(u.text ? `## ${u.heading}\n\n${u.text}` : `## ${u.heading}`);
+		salvage.push(u.text ? `${SALVAGED_HEADING} ${u.heading}\n\n${u.text}` : `${SALVAGED_HEADING} ${u.heading}`);
 	}
 	if (salvage.length) {
 		// The body field's own value leads unaltered; salvage follows it (row 16).
