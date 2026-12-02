@@ -6,7 +6,7 @@ import { App, normalizePath } from "obsidian";
  * at. A save sends it as `If-Match`, so keel refuses (412) a save from a note
  * pulled before another writer's change instead of reverting that change.
  *
- *   - Written by Download (each note it writes, at the feed row's change_seq)
+ *   - Written by Download (each note it writes, at the element's own change_seq from inside the feed row)
  *     and by every save that lands (the answer's change_seq): Save element,
  *     auto-sync, Upload world. A create whose answer carries no change_seq
  *     (Upload's /bulk) clears the id's entry, so the next save is unguarded

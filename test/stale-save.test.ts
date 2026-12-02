@@ -42,6 +42,12 @@ class Keel {
 		this.head = Math.max(this.head + 1, seq ?? 0);
 		this.els.set(id, { type: "character", id, ...fields, change_seq: seq ?? this.head });
 	}
+	/** A feed row's own place in the feed where it is not the element's number: a hide's or unhide's row (keel core/changes.py: "the element's own change_seq stays where it was"). */
+	rowSeq = new Map<string, number>();
+	/** The owner hides an element: the feed moves on to a new number for the act, the element's own does not. */
+	hide(id: string): void {
+		this.rowSeq.set(id, ++this.head);
+	}
 	/** Another writer's PATCH: no If-Match, the server moves on. */
 	otherWriter(id: string, fields: Record<string, unknown>): void {
 		const el = this.els.get(id)!;
@@ -58,7 +64,7 @@ class Keel {
 		const path = new URL(r.url).pathname.replace(/^\/api\/v2/, "").replace(/\/$/, "");
 		if (path === "/world") return { status: 200, json: { id: WID, name: "W" } };
 		if (path === "/changes") {
-			const changes = [...this.els.values()].map((e) => ({ op: "upsert", type: "character", id: e.id, change_seq: e.change_seq, updated_at: "x", element: e }));
+			const changes = [...this.els.values()].map((e) => ({ op: "upsert", type: "character", id: e.id, change_seq: this.rowSeq.get(String(e.id)) ?? e.change_seq, updated_at: "x", element: e }));
 			return { status: 200, json: { cursor: "c1", has_more: false, head: this.head, changes } };
 		}
 		const m = /^\/character\/([0-9a-f-]+)$/.exec(path);
@@ -339,6 +345,30 @@ test("a delete keel refuses with 412 keeps the note and says why", async () => {
 	assert.ok(keel.els.has(ID), "nothing deleted");
 	assert.ok(vault.files.has(path), "the note stays");
 	assert.ok(notices.some((n) => n.includes("so it was not deleted")), JSON.stringify(notices));
+});
+
+test("★ a hidden element's note is pulled at the element's own change_seq, not the hide's row number, and the owner's next save goes through", async () => {
+	const ID = "019e0000-0000-7000-8000-0000000005c1";
+	const TWIN = "019e0000-0000-7000-8000-0000000005c2";
+	const { app, vault, keel, plugin } = await setup();
+	keel.put(ID, { name: "Heir", description: "h" }, 3);
+	keel.put(TWIN, { name: "Twin", description: "t" }, 4);
+	keel.hide(ID); // the feed's row for the hide carries 5; the element's own number stays 3
+	assert.equal(keel.rowSeq.get(ID), 5);
+	await new DownloadWorldCommand(app, plugin.manifest, plugin as never).downloadWithKey("ow_k_test", "");
+	const index = seqIndex(vault);
+	assert.equal(index[ID], 3, `the element's own number, not the row's: ${JSON.stringify(index)}`);
+	assert.equal(index[TWIN], 4, "an ordinary row: the row's number is the element's");
+	const path = [...vault.files.keys()].find((p) => p.startsWith(`${W}/Elements/`) && p.endsWith("/Heir.md"))!;
+	assert.ok(path, "no note for the Heir");
+	vault.files.get(path)!.content = (vault.contentAt(path) ?? "").replace("### Description\n\nh\n", "### Description\n\nh, edited\n");
+	setRequestUrl(keel.handle);
+	__requests.length = 0;
+	const { result, notices } = await save(app, plugin, vault.files.get(path)!.file as unknown as TFile);
+	assert.deepEqual(result, { ok: true, outcome: "updated" }, JSON.stringify(notices));
+	const patch = writes().find((r) => r.method === "PATCH");
+	assert.equal(patch && ifMatchOf(patch), '"3"');
+	assert.equal(keel.els.get(ID)!.description, "h, edited");
 });
 
 test("★ Download records each written note's change_seq beside the world, and the next save sends it", async () => {
