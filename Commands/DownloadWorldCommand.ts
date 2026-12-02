@@ -680,7 +680,9 @@ export class DownloadWorldCommand {
                 await this.createFolderIfNeeded(categoryDirectory);
             }
 
-            for (const element of elements) {
+            // Twins take their names in id order, whatever order the world's list arrives in: the lowest id gets the plain name (Markdown profile, point 24).
+            // An element that already has a note keeps it (generateUniqueFileName returns an element's own note first), so only new twins are decided here.
+            for (const element of [...elements].sort((a: any, b: any) => (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0))) {
                 // First check if an element with this ID already exists, in any
                 // folder of the world: a note a person moved out of its type
                 // folder is still the element's, never made twice (the Markdown
