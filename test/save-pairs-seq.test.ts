@@ -1,5 +1,5 @@
 /**
- * #2443: a Save read the note, then waited (the PIN, the client), then read the change number it sends as If-Match. A pull that
+ * Found 2026-11-27: a Save read the note, then waited (the PIN, the client), then read the change number it sends as If-Match. A pull that
  * writes the note in that wait records a newer number; the save would pair the text it read before the pull with the pull's number,
  * pass the If-Match, and put the old text over what the pull brought. The numbers are now read before the text.
  */

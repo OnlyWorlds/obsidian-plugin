@@ -104,8 +104,8 @@ test("serial 150 replay: id-tail, unsafe-ids and case-collide through Export as 
 	const unsafe = load("unsafe-ids");
 	await written("unsafe-ids", unsafe.written.map((c: any) => ({ elements: [{ id: c.id, name: c.name }], paths: [c.path] })));
 	await refused("unsafe-ids", unsafe.refused.map((c: any) => ({ elements: [{ id: c.id, name: c.name }] })));
-	// Rule 1 (h58 #39319): the id as <id>.json is checked whatever the element's name, so a refused id stays refused with one.
-	// And Skeld's second case (#39358): the bad character sits before the tail, so the named file would be `bob--onger-id.json`.
+	// Rule 1 (the standard's ruling of 2026-11-30): the id as <id>.json is checked whatever the element's name, so a refused id stays refused with one.
+	// And the second case of 2026-11-30: the bad character sits before the tail, so the named file would be `bob--onger-id.json`.
 	const named1 = [...unsafe.refused.filter((c: any) => c.id !== "").map((c: any) => c.id as string), "a*b-longer-id"];
 	await refused("unsafe-ids with a name", named1.map((id) => ({ elements: [{ id, name: "Bob" }] })));
 	const collide = load("case-collide");
