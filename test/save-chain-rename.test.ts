@@ -1,5 +1,5 @@
 /**
- * #2443: saves of one note wait for each other (one reads the change number the one before recorded). Queued by path, a note
+ * Found 2026-11-27: saves of one note wait for each other (one reads the change number the one before recorded). Queued by path, a note
  * renamed while its first save was in flight got a second save beside it, which read the old number and was refused as stale
  * over the person's own write. Queued by the file, the second waits.
  */

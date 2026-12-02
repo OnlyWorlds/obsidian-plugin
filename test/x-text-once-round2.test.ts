@@ -1,5 +1,5 @@
 /**
- * #2362, the cold reads' findings (an Opus reader and Codex; two of the three the second found, the first found too):
+ * The 2026-11-28 x_ text change, the cold reads' findings (an Opus reader and Codex; two of the three the second found, the first found too):
  * a person's `x_color` beside a tool's `atlas_color` is read by the property copy, so it stays a property; a held heading the reader
  * would not take as a field is not re-used; a twin check that looks at every kind of property value, line endings aside, and at an
  * element id as the link it is; and Migrate writes an `x_` text key as its section.

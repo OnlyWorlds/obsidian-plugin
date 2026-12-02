@@ -147,7 +147,7 @@ test("a save that lands, or finds nothing to change, ends on synced", async () =
 	assert.ok(!h.statuses.includes("error"));
 });
 
-test("★ a note renamed while its timer waits is saved once, not once under each path (#2443)", async () => {
+test("★ a note renamed while its timer waits is saved once, not once under each path (found 2026-11-27)", async () => {
 	const h = await harness({ debounceMs: 80 });
 	schedule(h.engine, h.fileB);
 	h.vault.move(`${FOLDER}/Beta.md`, `${FOLDER}/Beta renamed.md`);

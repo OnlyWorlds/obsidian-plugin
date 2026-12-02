@@ -1,5 +1,5 @@
 /**
- * #2362: a string `x_` key is written ONCE, as its `###` section (the Markdown profile, OPEN 15 as ruled by Skeld 2026-11-28),
+ * A string `x_` key is written ONCE, as its `###` section (the Markdown profile, OPEN 15 as ruled by Skeld 2026-11-28),
  * and a note holding the key as a property AND a section is read as one when the two are equal and refused, by name, when they
  * differ. A heading a note already holds for a key is kept by a pull (`### My notes` is not made `### My Notes`).
  * The key stays a property, written once there, when its section would not read back as the same key.
