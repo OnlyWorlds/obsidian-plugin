@@ -681,7 +681,7 @@ export class DownloadWorldCommand {
             }
 
             // Twins take their names in id order, whatever order the world's list arrives in: the lowest id gets the plain name (Markdown profile, point 24).
-            // An element that already has a note keeps it (generateUniqueFileName returns an element's own note first), so only new twins are decided here.
+            // An element with an unchanged name keeps its note (existingElementPath); only a new element, or a renamed one, asks for a free name here, and a name that disk or this pull holds goes to the next candidate.
             for (const element of [...elements].sort((a: any, b: any) => (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0))) {
                 // First check if an element with this ID already exists, in any
                 // folder of the world: a note a person moved out of its type
