@@ -14,7 +14,7 @@ import type { App, TFile } from "obsidian";
 import { makeApp, __modals, __notices, type MockVault } from "./support/obsidian-mock";
 import { harnessUpload } from "./support/upload-harness";
 import { harnessSave } from "./support/save-harness";
-import { readElement } from "../vault/element-file";
+import { elementNoteType, readElement } from "../vault/element-file";
 import { W, E } from "./support/four-notes";
 import { MigrateWorldCommand } from "../Commands/MigrateWorldCommand";
 import { UpdateWorldFormatCommand } from "../Commands/UpdateWorldFormatCommand";
@@ -420,6 +420,55 @@ test("★ Upload world sends neither of two notes that hold one id when one is a
 	assert.ok(!sentIds(up).includes(D), JSON.stringify(up.bulkSent));
 	assert.ok(failures.some((f) => /"Fenced" not sent: the code fence/.test(f)), failures.join(" | "));
 	assert.equal(up.bulkTypes[C], "character", JSON.stringify(up.bulkTypes));
+});
+
+// --- 11b An id that is no lower-case UUID under Elements/ (2026-12-02): the finder lists the note, Copy and Upload leave it out and name it ---
+
+const OWN_NOTE = "---\nname: Mine\n---\n\n### Description\n\nMy own note, no id yet.\n";
+const NOT_UUID_NOTES = {
+	"Character/Checklist.md": CLEAN("checklist-7", "Checklist"),
+	"Character/Upper.md": CLEAN(A.toUpperCase(), "Upper"),
+	"Character/Clean.md": CLEAN(C, "Clean"),
+	"Character/Mine.md": OWN_NOTE,
+};
+
+test("★ the finder still lists a note under Elements/ whatever its id (Save, Download and Delete read it), and a note outside Elements/ only with a UUID", () => {
+	assert.ok(elementNoteType(`${E}/Character/Checklist.md`, { id: "checklist-7" }), "Elements/ is the plugin's own folder");
+	assert.ok(elementNoteType(`${E}/Character/Mine.md`, undefined), "a note with no id yet is the new-note road");
+	assert.equal(elementNoteType(`${W}/Character/Checklist.md`, { id: "checklist-7" }), null);
+});
+
+test("★ Copy world leaves out a note under Elements/ whose id is not a lower-case UUID (a capital UUID too) and names each; a note with no id is the person's own and is not named", async () => {
+	const r = await copyWithCache(Object.fromEntries(Object.entries(NOT_UUID_NOTES).map(([k, v]) => [`${E}/${k}`, v])), {});
+	assert.deepEqual(holds(r.data, "checklist-7"), [], "Copy: " + JSON.stringify(r.data));
+	assert.deepEqual(holds(r.data, A.toUpperCase()), [], "Copy: " + JSON.stringify(r.data));
+	assert.deepEqual(holds(r.data, C), ["Character"], "Copy: " + JSON.stringify(r.data));
+	assert.ok(r.notices.some((n) => /Character "Checklist" not copied: its id "checklist-7" is not a lower-case UUID/.test(n)), r.notices.join(" | "));
+	assert.ok(r.notices.some((n) => new RegExp(`Character "Upper" not copied: its id "${A.toUpperCase()}" is not a lower-case UUID`).test(n)), r.notices.join(" | "));
+	assert.ok(r.notices.some((n) => /Character "Upper" not copied.*Write the id in lower case\./.test(n)), "a capital UUID is told to be written in lower case: " + r.notices.join(" | "));
+	assert.ok(r.notices.some((n) => /Character "Checklist" not copied.*take the id line out\./.test(n)), "another id is told to be replaced or removed: " + r.notices.join(" | "));
+	assert.ok(!r.notices.some((n) => /Mine/.test(n)), r.notices.join(" | "));
+});
+
+test("★ Upload world sends no note under Elements/ whose id is not a lower-case UUID (a capital UUID too) and names each; a note with no id is the person's own and is not named", async () => {
+	const { up, failures } = await uploadFailures(NOT_UUID_NOTES);
+	assert.ok(!sentIds(up).includes("checklist-7") && !sentIds(up).includes(A.toUpperCase()) && !sentIds(up).includes(A), JSON.stringify(up.bulkSent));
+	assert.equal(up.bulkTypes[C], "character", JSON.stringify(up.bulkTypes));
+	assert.ok(failures.some((f) => /Character "Checklist" not sent: its id "checklist-7" is not a lower-case UUID/.test(f)), failures.join(" | "));
+	assert.ok(failures.some((f) => new RegExp(`Character "Upper" not sent: its id "${A.toUpperCase()}" is not a lower-case UUID`).test(f)), failures.join(" | "));
+	assert.ok(!failures.some((f) => /Mine/.test(f)), failures.join(" | "));
+});
+
+test("★ the old span layout under Elements/ is held to the same rule in Copy and Upload", async () => {
+	const span = (id: string) => ["## Base", FIELD("Id", id), FIELD("Name", "Old one"), FIELD("Description", "Old."), ""].join("\n");
+	const r = await copyWithCache({ [`${E}/Character/Old.md`]: span("checklist-7"), [`${E}/Character/Good.md`]: span(C) }, {});
+	assert.deepEqual(holds(r.data, "checklist-7"), [], JSON.stringify(r.data));
+	assert.deepEqual(holds(r.data, C), ["Character"], JSON.stringify(r.data));
+	assert.ok(r.notices.some((n) => /"Old one" not copied: its id "checklist-7" is not a lower-case UUID/.test(n)), r.notices.join(" | "));
+	const { up, failures } = await uploadFailures({ "Character/Old.md": span("checklist-7"), "Character/Good.md": span(C) });
+	assert.ok(!sentIds(up).includes("checklist-7"), JSON.stringify(up.bulkSent));
+	assert.equal(up.bulkTypes[C], "character", JSON.stringify(up.bulkTypes));
+	assert.ok(failures.some((f) => /"Old one" not sent: its id "checklist-7" is not a lower-case UUID/.test(f)), failures.join(" | "));
 });
 
 // --- 12 The id counted is the id each command emits; a note that cannot be read is named ------------

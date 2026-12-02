@@ -1248,6 +1248,21 @@ export function unreadableStopMessage(unreadable: TFile[], nothing: string): str
 }
 
 /**
+ * What Copy and Upload say about a note under Elements/ whose id is not a lower-case UUID (the Markdown profile,
+ * sentence 1: such an id never makes an element note, in any folder). The finder lists the note, since this
+ * plugin's own folder reads any id (Save, Download and Delete still do); the two commands that send ids to a world
+ * leave it out and name it. `null` when the id is a UUID, empty or there is none (a note with no id is the person's
+ * own). A capital UUID is named too: only a link's value takes a capital id, never a note's own. Validate world
+ * (which Copy and Upload run first) already stops a run at an id that is no UUID in any case; this is the rule for
+ * the one id it lets through, and for any road that skips it.
+ */
+export function notUuidIdRefusal(label: string, id: string | null | undefined, left: "sent" | "copied"): string | null {
+	if (typeof id !== "string" || id.trim() === "" || isElementId(id)) return null;
+	const how = isElementId(String(id).trim().toLowerCase()) ? "Write the id in lower case." : "Give the note the id the world holds for it, or take the id line out.";
+	return `${label} not ${left}: its id "${id}" is not a lower-case UUID, so it is not an element of the world. ${how}`;
+}
+
+/**
  * The key a duplicate count gives an id a command emits: the id as text, or
  * null when it has none. An old span parser can emit a link's id list, which
  * counts as its text joined by commas, as the count over the emitted elements

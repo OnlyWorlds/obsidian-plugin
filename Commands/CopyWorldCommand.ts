@@ -5,7 +5,7 @@ import { App, normalizePath, Notice, PluginManifest, TFile, TFolder } from 'obsi
 import { WorldService } from 'Scripts/WorldService';
 import { ValidateWorldCommand } from './ValidateWorldCommand';
 import { decodeHtmlEntities } from '../Scripts/htmlEntities';
-import { duplicateIds, emittedIdKey, ownConflictMessage, ownFrontmatterId, readElement, readRefusal, unreadableStopMessage, worldElementNotesFromBytes } from '../vault/element-file';
+import { duplicateIds, emittedIdKey, notUuidIdRefusal, ownConflictMessage, ownFrontmatterId, readElement, readRefusal, unreadableStopMessage, worldElementNotesFromBytes } from '../vault/element-file';
 import { isOldSpanNote } from '../vault/element-transform';
 import { isHiddenId, isStubNote, type HiddenListHost } from '../sync/hidden-on-server';
 import { parseWorldUnits } from '../vault/world-units';
@@ -218,6 +218,12 @@ export class CopyWorldCommand {
                     const oldSpanNote = isOldSpanNote(fileContent);
                     if (!oldSpanNote && file instanceof TFile) {
                         const parsed = await readElement(this.app, file, { content: fileContent });
+                        // An id that is no lower-case UUID never makes an element (sentence 1): left out and named.
+                        const notUuid = parsed && notUuidIdRefusal(`${category} "${parsed.name}"`, listedId, 'copied');
+                        if (notUuid) {
+                            refused.push(notUuid);
+                            return {};
+                        }
                         if (parsed && listedId && twins.has(listedId)) {
                             refused.push(twinRefusal(category, parsed.name, listedId));
                             return {};
@@ -252,6 +258,11 @@ export class CopyWorldCommand {
                         // Span markup with no Id line is a note showing the old format, never an element under a made-up id.
                         if (!parsedElement.id) return {};
                         const oldId = emittedIdKey(parsedElement.id);
+                        const oldNotUuid = notUuidIdRefusal(`${category} "${String(parsedElement.name ?? oldId)}"`, oldId, 'copied');
+                        if (oldNotUuid) {
+                            refused.push(oldNotUuid);
+                            return {};
+                        }
                         if (oldId && twins.has(oldId)) {
                             refused.push(twinRefusal(category, parsedElement.name, oldId));
                             return {};
