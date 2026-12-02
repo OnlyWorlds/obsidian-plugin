@@ -263,7 +263,9 @@ export class DownloadWorldCommand {
                     const seqs: Record<string, number | null> = {};
                     for (const id of knownOf.landed) {
                         const row = latest.get(id);
-                        seqs[id] = row ? asChangeSeq(row.change_seq) ?? changeSeqOf(row.element) : null;
+                        // The element's own number, from inside the row: a save's If-Match compares it, and on a hide's or an unhide's row the row's
+                        // number is the act's place in the feed while the element's own stays where it was (keel core/changes.py). The row's is the fallback.
+                        seqs[id] = row ? changeSeqOf(row.element) ?? asChangeSeq(row.change_seq) : null;
                         // the note now shows the world's group, when the element has one
                         const arriving = row?.element && typeof row.element === 'object' ? (row.element as Record<string, unknown>).x_properties : null;
                         seqs[heldKey(id)] = arriving && typeof arriving === 'object' && !Array.isArray(arriving) && Object.keys(arriving).length > 0 ? seqs[id] : null;
