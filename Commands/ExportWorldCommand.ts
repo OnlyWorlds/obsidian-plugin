@@ -10,7 +10,7 @@ import { changeSeqOf, heldKey, readChangeSeqIndex, recordChangeSeqs } from '../v
 import { groupKeysById, groupMarkClears, holdsUnsavedEdits, markKey } from '../vault/note-mark-core';
 import { staleUploadMessage } from '../sync/stale-save';
 import { LOCAL_WORLD_SYNC_MESSAGE, READ_ONLY_WORLD_MESSAGE, resolveWorldKey, splitWorldsByWrite } from '../vault/world-key';
-import { duplicateIds, emittedIdKey, ownConflictMessage, readElement, readRefusal, unreadableStopMessage, worldElementNotesFromBytes } from '../vault/element-file';
+import { duplicateIds, emittedIdKey, notUuidIdRefusal, ownConflictMessage, readElement, readRefusal, unreadableStopMessage, worldElementNotesFromBytes } from '../vault/element-file';
 import { holdsGroup, isOldSpanNote, parseRawFrontmatterScalars, splitNote, withGroupCleared } from '../vault/element-transform';
 import { parseWorldUnits, pushWorldUnits, WORLD_UNIT_FIELDS, WorldUnits } from '../vault/world-units';
 import type OnlyWorldsPlugin from '../main';
@@ -577,6 +577,12 @@ export class ExportWorldCommand {
                         // id rides OUTSIDE parsed.fields — without it the upload
                         // sweep's `if (!id) continue` silently skips every
                         // frontmatter element (gate finding, 2026-07-16).
+                        // An id that is no lower-case UUID never makes an element (sentence 1): left out and named.
+                        const notUuid = parsed && notUuidIdRefusal(`${category} "${parsed.name}"`, listedId, 'sent');
+                        if (notUuid) {
+                            run.refusedNotes.push(notUuid);
+                            return {};
+                        }
                         if (parsed && listedId && twins.has(listedId)) {
                             run.refusedNotes.push(twinRefusal(category, parsed.name, listedId));
                             return {};
@@ -602,6 +608,11 @@ export class ExportWorldCommand {
                     const old = oldSpanNote ? oldParsed.get(file) : undefined;
                     if (!old) return {};
                     const oldId = emittedIdKey(old.id);
+                    const oldNotUuid = notUuidIdRefusal(`${category} "${String(old.name ?? oldId)}"`, oldId, 'sent');
+                    if (oldNotUuid) {
+                        run.refusedNotes.push(oldNotUuid);
+                        return {};
+                    }
                     if (oldId && twins.has(oldId)) {
                         run.refusedNotes.push(twinRefusal(category, old.name, oldId));
                         return {};
