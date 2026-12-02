@@ -1253,8 +1253,9 @@ export function unreadableStopMessage(unreadable: TFile[], nothing: string): str
  * plugin's own folder reads any id (Save, Download and Delete still do); the two commands that send ids to a world
  * leave it out and name it. `null` when the id is a UUID, empty or there is none (a note with no id is the person's
  * own). A capital UUID is named too: only a link's value takes a capital id, never a note's own. Validate world
- * (which Copy and Upload run first) already stops a run at an id that is no UUID in any case; this is the rule for
- * the one id it lets through, and for any road that skips it.
+ * (which Copy and Upload run first) already stops a run at a front-matter id that is no UUID in any case; this is
+ * the rule for the ids it lets through (a capital UUID; any id of an old span note, which it only tests for empty)
+ * and for any road that skips it.
  */
 export function notUuidIdRefusal(label: string, id: string | null | undefined, left: "sent" | "copied"): string | null {
 	if (typeof id !== "string" || id.trim() === "" || isElementId(id)) return null;
