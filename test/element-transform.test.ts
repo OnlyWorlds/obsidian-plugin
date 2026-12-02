@@ -24,6 +24,7 @@ import {
 	buildElementBody,
 	parseElementBody,
 	bodyToFieldValues,
+	SALVAGED_HEADING,
 	splitNote,
 	joinNote,
 	serializeFrontmatter,
@@ -818,8 +819,20 @@ test("★ never-drop: an unknown heading keeps its prose in the body field", () 
 	const out = bodyToFieldValues(body, "character");
 	assert.match(out.description, /A knight\./);
 	// The renamed section is NOT lost — heading and prose both survive
-	assert.match(out.description, /## Backstory/);
+	assert.match(out.description, /(^|\n)#### Backstory\n/); // the level is pinned: exactly four hashes, at a line start (### Backstory also passed the old /## Backstory/)
 	assert.match(out.description, /Renamed by the user\./);
+});
+
+test("★ never-drop: the salvaged heading is one level below the sections, and what it writes reads back as the same description", () => {
+	const body = "### Description\n\nA knight.\n\n### Backstory\n\nRenamed by the user.\n\n### Reputation\n\nFeared.\n";
+	const out = bodyToFieldValues(body, "character");
+	assert.equal(out.description, "A knight.\n\n#### Backstory\n\nRenamed by the user.");
+	assert.equal(out.reputation, "Feared.");
+	// Written back into the Description section, a `####` line stays in it: no unknown section, the same description.
+	const again = parseElementBody(`### Description\n\n${out.description}\n\n### Reputation\n\nFeared.\n`, "character");
+	assert.deepEqual(again.unknown, []);
+	assert.equal(again.fields.description, out.description);
+	assert.equal(SALVAGED_HEADING, "####");
 });
 
 test("★ never-drop: preamble before the first heading survives", () => {
