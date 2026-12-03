@@ -339,6 +339,8 @@ export class ExportFolderCommand {
 				// and only what it keeps (the folder spec §4.4 rule 1).
 				const payload: Record<string, unknown> = { ...parsed.fields, id: parsed.id, name: parsed.name };
 				if (parsed.knownOf) payload.known_of = true;
+				// The hidden mark goes out as the note holds it, never from what an import carried (buildFolderElementBody).
+				if (parsed.hidden) payload.hidden = true;
 				// The server's keys the note carries go out beside its fields (3.10).
 				const server = folderServerFields(parsed.serverFields, parsed.knownOf);
 				elements.push({ type: parsed.category, payload, path: file.path, server });

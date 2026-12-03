@@ -109,6 +109,17 @@ export const SERVER_FIELDS = [
 
 const SERVER_FIELD_SET: ReadonlySet<string> = new Set(SERVER_FIELDS);
 
+/**
+ * The hidden mark: keel serves `hidden: true` on an element its owner hid, to
+ * the readers who still see it, and leaves the key out otherwise. The note of
+ * such an element carries the property `hidden: true`, which the pull writes
+ * just above the server's seven and takes away when the element arrives
+ * without it. It is the profile's key, never a person's own: never sent (on a
+ * create it would make the element hidden), never adopted into `x_properties`;
+ * the folder export writes it back as the note holds it.
+ */
+export const HIDDEN_KEY = "hidden";
+
 /** True for one of the server's seven keys (SERVER_FIELDS). */
 export function isServerField(key: string): boolean {
 	return SERVER_FIELD_SET.has(key);
@@ -187,10 +198,10 @@ export function serverFieldsOf(frontmatter: Record<string, unknown>): Record<str
 // `known_of_written` is the stub writer's record of what it wrote:
 // the plugin's bookkeeping, never a field, never sent or exported.
 // The server's seven (SERVER_FIELDS) are the server's to set: never sent,
-// never adopted as `x_created_at` (3.10).
+// never adopted as `x_created_at` (3.10). `hidden` is the hidden mark (HIDDEN_KEY).
 const NON_PAYLOAD_KEYS = new Set([
 	"id", "world", "world_id", "position", "aliases", "tags", "known_of", "known_of_written",
-	...SERVER_FIELDS,
+	...SERVER_FIELDS, HIDDEN_KEY,
 ]);
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -1834,6 +1845,7 @@ function ownNameIsTaken(
  *
  * The server's seven keys (SERVER_FIELDS) follow everything else, each one
  * the server set, under its wire name (3.10); a null one is left out, by R3.
+ * The hidden mark (HIDDEN_KEY) sits just above them, only when it is true.
  *
  * The body-derived field (description/story) is excluded — it lives in the body.
  */
@@ -1969,6 +1981,8 @@ export function apiDataToFrontmatter(
 		.forEach(({ k }) => {
 			setOwn(fm, k, content[k]);
 		});
+	// The hidden mark, only when the element carries it, just above the server's keys.
+	if (data[HIDDEN_KEY] === true) fm[HIDDEN_KEY] = true;
 	// The server's keys last, in SERVER_FIELDS order: machine fields the
 	// person reads least, and never edits (a save sends none of them).
 	for (const k of SERVER_FIELDS) {
