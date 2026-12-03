@@ -27,7 +27,7 @@ import { AutoSyncEngine } from "../sync/auto-sync";
 import { V2ApiError } from "../client-v2";
 import { readElement } from "../vault/element-file";
 import { apiDataToFrontmatter, frontmatterToPayloadFields, getCategorySchema } from "../vault/element-transform";
-import { buildFolderElementBody, parseFolderElementBody } from "../vault/folder-format";
+import { buildFolderElementBody, parseFolderElementBody, serverEmptyValue } from "../vault/folder-format";
 import { markKey, noteMark } from "../vault/note-mark-core";
 import { harnessSave } from "./support/save-harness";
 import { harnessUpload } from "./support/upload-harness";
@@ -196,6 +196,146 @@ test("★ a hidden element arrives over a note whose own hidden: text was typed 
 	const copies = keptCopies(vault);
 	assert.equal(copies.length, 1, JSON.stringify(copies));
 	assert.match(vault.contentAt(copies[0]) ?? "", /\nhidden: behind the curtain\n/);
+});
+
+// --- the mark takes the place of a person's own `hidden: text` -----------------------
+
+const T = "behind the curtain";
+/** Zelraun as keel serves it while not hidden (no `hidden` key), with `over` on top. */
+const visible = (over: Record<string, unknown> = {}) => {
+	const { hidden: _h, ...rest } = zel(over);
+	return rest;
+};
+const fmNow = (vault: MockVault) => fmOf(vault.contentAt(ZEL_NOTE) ?? "");
+const groupOf = async (app: App) => (await readElement(app, (app.vault as unknown as MockVault).getAbstractFileByPath(ZEL_NOTE) as unknown as TFile))?.fields.x_properties;
+/** Type into the note's front matter, below `height`. */
+function typeProps(vault: MockVault, lines: string): void {
+	const e = vault.files.get(ZEL_NOTE);
+	if (!e) throw new Error("no note");
+	e.content = e.content.replace("\nheight: 182\n", `\nheight: 182\n${lines}`);
+}
+/** The element as keel serves it on a read: every field of its type, the unset ones as keel's empty. */
+const served = (el: Record<string, unknown>) => ({
+	...Object.fromEntries(Object.entries(getCategorySchema("character") ?? {}).map(([k, def]) => [k, serverEmptyValue(def)])),
+	...el,
+});
+
+test("★ case 1, group absent: the world's hidden: text the note held moves into its x_properties; nothing is copied", async () => {
+	const { app, vault } = makeApp();
+	await download(app, [upsert(visible({ x_properties: { hidden: T } }))], 7);
+	assert.match(fmNow(vault), new RegExp(`\\nhidden: ${T}\\n`));
+	await download(app, [upsert(zel(), 8)], 8);
+	assert.match(fmNow(vault), /\nx_properties: \{"hidden":"behind the curtain"\}\nhidden: true\nupdated_at: /, fmNow(vault));
+	assert.deepEqual(await groupOf(app), { hidden: T });
+	assert.deepEqual(keptCopies(vault), []);
+});
+
+test("★ case 1, stable: the next pull changes nothing; a save sends nothing new, an edit alone; unhiding gives the property back", async () => {
+	const { app, vault } = makeApp();
+	await download(app, [upsert(visible({ x_properties: { hidden: T } }))], 7);
+	await download(app, [upsert(zel(), 8)], 8);
+	const after = vault.contentAt(ZEL_NOTE) ?? "";
+	// The next pull, the element as it was.
+	await download(app, [upsert(zel(), 9)], 9);
+	assert.equal(vault.contentAt(ZEL_NOTE), after, "the next pull rewrote the note");
+	assert.deepEqual(keptCopies(vault), []);
+	// The next save: the world holds the group with the text.
+	const server = { [ZEL]: served({ ...zel(), x_properties: { hidden: T } }) };
+	const same = await harnessSave({ notes: { "Character/Zelraun.md": after }, save: "Character/Zelraun.md", server });
+	assert.deepEqual(same.result, { ok: true, outcome: "unchanged" }, JSON.stringify(same.result) + same.notices.join(" | "));
+	assert.deepEqual(same.sent, [], JSON.stringify(same.sent));
+	const edited = await harnessSave({
+		notes: { "Character/Zelraun.md": after.replace("A noble.", "A noble, edited.") },
+		save: "Character/Zelraun.md",
+		server,
+		answer: { [ZEL]: { ...server[ZEL], description: "A noble, edited.", change_seq: 8 } },
+	});
+	assert.equal(edited.result.ok, true, JSON.stringify(edited.result));
+	assert.deepEqual(edited.sent, [{ description: "A noble, edited." }]);
+	// Nothing duplicated: the text once, in the group, in the saved note.
+	const saved = edited.vault.contentAt("OnlyWorlds/Worlds/W/Elements/Character/Zelraun.md") ?? "";
+	assert.equal(saved.split(T).length - 1, 1, saved);
+	// And marked: the world's render of its answer is the note, so the next pull copies nothing.
+	const seqs = JSON.parse(edited.vault.dotfiles.get("OnlyWorlds/Worlds/W/.ow-seq.json") ?? "{}") as Record<string, number>;
+	assert.equal(seqs[markKey(ZEL)], noteMark(saved), saved);
+	// Unhidden, the group arriving: the text is a property again, once, and the mark is gone.
+	await download(app, [upsert(visible({ x_properties: { hidden: T } }), 10)], 10);
+	assert.match(fmNow(vault), new RegExp(`\\nhidden: ${T}\\n`));
+	assert.ok(!/x_properties|hidden: true/.test(fmNow(vault)), fmNow(vault));
+	assert.deepEqual(keptCopies(vault), []);
+});
+
+test("★ case 1, unhidden with no group: the text stays in the note's x_properties, the mark goes, nothing is copied", async () => {
+	const { app, vault } = makeApp();
+	await download(app, [upsert(visible({ x_properties: { hidden: T } }))], 7);
+	await download(app, [upsert(zel(), 8)], 8);
+	await download(app, [upsert(visible(), 9)], 9);
+	assert.ok(!/hidden: true/.test(fmNow(vault)), fmNow(vault));
+	assert.deepEqual(await groupOf(app), { hidden: T });
+	assert.deepEqual(keptCopies(vault), []);
+});
+
+test("★ case 2, group without hidden: a hidden: text typed into the note moves into its x_properties (and the edited note is copied)", async () => {
+	const { app, vault } = makeApp();
+	await download(app, [upsert(visible())], 7);
+	typeProps(vault, `hidden: ${T}\n`);
+	await download(app, [upsert(zel({ x_properties: { mood: "dark" } }), 8)], 8);
+	assert.match(fmNow(vault), /\nmood: dark\n/);
+	assert.deepEqual(await groupOf(app), { hidden: T, mood: "dark" });
+	assert.equal(keptCopies(vault).length, 1);
+});
+
+test("case 2, group without hidden: the world's own entry, removed by the world, leaves the note as any removed entry does", async () => {
+	const { app, vault } = makeApp();
+	await download(app, [upsert(visible({ x_properties: { hidden: T, mood: "dark" } }))], 7);
+	await download(app, [upsert(zel({ x_properties: { mood: "dark" } }), 8)], 8);
+	assert.ok(!fmNow(vault).includes(T), fmNow(vault));
+	assert.deepEqual(await groupOf(app), { mood: "dark" });
+	assert.deepEqual(keptCopies(vault), []);
+});
+
+test("case 3, group with the same value: the text is in x_properties once, nothing is copied", async () => {
+	const { app, vault } = makeApp();
+	await download(app, [upsert(visible({ x_properties: { hidden: T } }))], 7);
+	await download(app, [upsert(zel({ x_properties: { hidden: T } }), 8)], 8);
+	assert.equal(fmNow(vault).split(T).length - 1, 1, fmNow(vault));
+	assert.deepEqual(await groupOf(app), { hidden: T });
+	assert.deepEqual(keptCopies(vault), []);
+});
+
+test("case 4, group with another value: the world's new value replaces its old one; a text typed and not saved is in the Kept edits copy", async () => {
+	// The world changed its own entry: the note held the world's last value, as an unhidden pull replaces it.
+	const a = makeApp();
+	await download(a.app, [upsert(visible({ x_properties: { hidden: T } }))], 7);
+	await download(a.app, [upsert(zel({ x_properties: { hidden: "in the cellar" } }), 8)], 8);
+	assert.deepEqual(await groupOf(a.app), { hidden: "in the cellar" });
+	assert.deepEqual(keptCopies(a.vault), []);
+	// The person typed the text: the note differs from what the last pull wrote, so the pull copies it first.
+	const b = makeApp();
+	await download(b.app, [upsert(visible())], 7);
+	typeProps(b.vault, `hidden: ${T}\n`);
+	await download(b.app, [upsert(zel({ x_properties: { hidden: "in the cellar" } }), 8)], 8);
+	assert.deepEqual(await groupOf(b.app), { hidden: "in the cellar" });
+	const copies = keptCopies(b.vault);
+	assert.equal(copies.length, 1);
+	assert.match(b.vault.contentAt(copies[0]) ?? "", new RegExp(`\\nhidden: ${T}\\n`));
+});
+
+test("★ case 5, the note's own x_properties: the text joins it; one that already holds hidden keeps its own, the text in the Kept edits copy", async () => {
+	const a = makeApp();
+	await download(a.app, [upsert(visible())], 7);
+	typeProps(a.vault, `hidden: ${T}\nx_properties:\n  mood: dark\n`);
+	await download(a.app, [upsert(zel(), 8)], 8);
+	assert.deepEqual(await groupOf(a.app), { mood: "dark", hidden: T });
+	assert.match(fmNow(a.vault), /\nhidden: true\n/);
+	const b = makeApp();
+	await download(b.app, [upsert(visible())], 7);
+	typeProps(b.vault, `hidden: ${T}\nx_properties:\n  hidden: mine\n`);
+	await download(b.app, [upsert(zel(), 8)], 8);
+	assert.deepEqual(await groupOf(b.app), { hidden: "mine" });
+	const copies = keptCopies(b.vault);
+	assert.equal(copies.length, 1);
+	assert.match(b.vault.contentAt(copies[0]) ?? "", new RegExp(`\\nhidden: ${T}\\n`));
 });
 
 // --- every send path --------------------------------------------------------------

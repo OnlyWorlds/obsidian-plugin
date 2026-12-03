@@ -848,6 +848,15 @@ export async function writeElementNote(
 			};
 		}
 	}
+	// The hidden mark takes the place of a `hidden` of the person's own (text, a number: no boolean): that value moves into
+	// the note's own group, which the next save sends whole, unless the group (arriving or kept) already holds a `hidden`
+	// entry. One the world's group removed (dropKeys) leaves as any other property does.
+	const ownHidden = existingFm[HIDDEN_KEY];
+	if (hasOwn(existingFm, HIDDEN_KEY) && !isHiddenMarkValue(ownHidden) && isHiddenMarkValue(merged[HIDDEN_KEY]) && !opts.dropKeys?.includes(HIDDEN_KEY)) {
+		const group = merged[OWN_PROPERTIES_KEY];
+		const held = group && typeof group === "object" && !Array.isArray(group) ? (group as Record<string, unknown>) : group == null ? {} : null;
+		if (held && !hasOwn(held, HIDDEN_KEY)) merged[OWN_PROPERTIES_KEY] = { ...held, [HIDDEN_KEY]: ownHidden };
+	}
 	// The server's keys close the block, after a person's own keys too (`tags`, a note's `type`): where a save's refresh puts
 	// them (withServerFieldLines), so the render of a saved note is the note and not the same lines in another order. The
 	// hidden mark sits just above them; a person's own `hidden` stays where it is.
