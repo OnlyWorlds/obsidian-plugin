@@ -109,13 +109,93 @@ test("★ the pull writes the mark after a person's own keys, where a save's ref
 	assert.ok(fmOf(vault.contentAt(ZEL_NOTE) ?? "").endsWith("tags:\n  - court\nhidden: true\nupdated_at: \"2026-12-01T10:00:00Z\"\nchange_seq: 8\nchanged_via: key"), vault.contentAt(ZEL_NOTE));
 });
 
-test("★ an x_properties entry named hidden is the person's own: it stays in the group, never becomes the mark", () => {
-	const fm = apiDataToFrontmatter({ id: IRE, name: "Ireena", x_properties: { hidden: "behind the curtain", mood: "dark" } }, "character", IRE);
-	assert.ok(!("hidden" in fm), JSON.stringify(fm));
-	assert.deepEqual(fm.x_properties, { hidden: "behind the curtain" });
-	assert.equal(fm.mood, "dark");
-	// And the group goes back whole.
-	assert.deepEqual(frontmatterToPayloadFields(fm, "character"), { name: "Ireena", x_properties: { hidden: "behind the curtain", mood: "dark" } });
+test("★ an x_properties entry named hidden: text is written as a property; a boolean one, or one on a hidden element, stays in the group", () => {
+	// Not the mark: a property of the person's own, as every other entry.
+	const text = apiDataToFrontmatter({ id: IRE, name: "Ireena", x_properties: { hidden: "behind the curtain", mood: "dark" } }, "character", IRE);
+	assert.equal(text.hidden, "behind the curtain");
+	assert.ok(!("x_properties" in text), JSON.stringify(text));
+	// A boolean would read as the mark: it stays in the group.
+	const flag = apiDataToFrontmatter({ id: IRE, name: "Ireena", x_properties: { hidden: true, mood: "dark" } }, "character", IRE);
+	assert.ok(!("hidden" in flag), JSON.stringify(flag));
+	assert.deepEqual(flag.x_properties, { hidden: true });
+	// A hidden element: the mark takes the property's place, the entry stays in the group.
+	const both = apiDataToFrontmatter({ id: ZEL, name: "Zelraun", hidden: true, x_properties: { hidden: "behind the curtain", mood: "dark" } }, "character", ZEL);
+	assert.equal(both.hidden, true);
+	assert.deepEqual(both.x_properties, { hidden: "behind the curtain" });
+	// Each group goes back whole.
+	assert.deepEqual(frontmatterToPayloadFields(text, "character"), { name: "Ireena", x_properties: { hidden: "behind the curtain", mood: "dark" } });
+	assert.deepEqual(frontmatterToPayloadFields(flag, "character"), { name: "Ireena", x_properties: { hidden: true, mood: "dark" } });
+	assert.deepEqual(frontmatterToPayloadFields(both, "character"), { name: "Zelraun", x_properties: { hidden: "behind the curtain", mood: "dark" } });
+});
+
+// --- a person's own `hidden` (not a boolean): as at 3.24.8 ---------------------------------
+
+test("★ only a boolean under hidden is the mark: a person's hidden: text is sent in x_properties, true and false are not sent", () => {
+	assert.deepEqual(frontmatterToPayloadFields({ id: IRE, name: "Ireena", hidden: "behind the curtain" }, "character"), { name: "Ireena", x_properties: { hidden: "behind the curtain" } });
+	assert.deepEqual(frontmatterToPayloadFields({ id: IRE, name: "Ireena", hidden: 3 }, "character"), { name: "Ireena", x_properties: { hidden: 3 } });
+	assert.deepEqual(frontmatterToPayloadFields({ id: IRE, name: "Ireena", hidden: true }, "character"), { name: "Ireena" });
+	assert.deepEqual(frontmatterToPayloadFields({ id: IRE, name: "Ireena", hidden: false }, "character"), { name: "Ireena" });
+});
+
+const IRE_OWN = `---\nname: Ireena\nid: ${IRE}\nhidden: behind the curtain\ntags:\n  - court\n---\n\n### Description\n\nA noble, edited.\n`;
+
+test("★ Save sends a person's own hidden: text inside x_properties, as before", async () => {
+	const r = await harnessSave({
+		notes: { "Character/Ireena.md": IRE_OWN },
+		save: "Character/Ireena.md",
+		server: { [IRE]: { name: "Ireena", description: "A noble." } },
+	});
+	assert.equal(r.result.ok, true, JSON.stringify(r.result));
+	assert.deepEqual(r.sent, [{ description: "A noble, edited.", x_properties: { hidden: "behind the curtain" } }]);
+});
+
+test("★ a pull of an unhidden element keeps a person's own hidden: text where it stands", async () => {
+	const { app, vault } = makeApp();
+	const path = "OnlyWorlds/Worlds/Barovia/Elements/Character/Ireena.md";
+	const ire = (seq: number) => ({ type: "character", id: IRE, name: "Ireena", description: "A noble.", change_seq: seq });
+	await download(app, [upsert(ire(3))], 3);
+	const e = vault.files.get(path);
+	if (!e) throw new Error("no note");
+	e.content = e.content.replace("\nchange_seq: 3\n", "\nhidden: behind the curtain\ntags:\n  - court\nchange_seq: 3\n");
+	await download(app, [upsert(ire(4))], 4);
+	assert.ok(fmOf(vault.contentAt(path) ?? "").endsWith("rivals: []\nhidden: behind the curtain\ntags:\n  - court\nchange_seq: 4"), vault.contentAt(path));
+});
+
+test("★ the folder export writes a person's own hidden: text in x_properties, never as the mark", async () => {
+	const { app, vault } = makeApp();
+	await vault.seed("OnlyWorlds/Worlds/Barovia/World.md", "- **API Key:** ow_k_test\n");
+	await vault.seed("OnlyWorlds/Worlds/Barovia/Elements/Character/Ireena.md", IRE_OWN);
+	const ire = (await exported(app, "Barovia")).find((b) => b.id === IRE);
+	assert.ok(ire && !("hidden" in ire), JSON.stringify(ire));
+	assert.deepEqual(ire.x_properties, { hidden: "behind the curtain" });
+});
+
+test("★ a hidden element arrives over a note whose own hidden: text the world's group holds: the text stays, in x_properties", async () => {
+	const { app, vault } = makeApp();
+	const group = { x_properties: { hidden: "behind the curtain" } };
+	await download(app, [upsert(zel({ hidden: undefined, ...group }))], 7);
+	assert.match(vault.contentAt(ZEL_NOTE) ?? "", /\nhidden: behind the curtain\n/);
+	await download(app, [upsert(zel(group), 8)], 8);
+	const content = vault.contentAt(ZEL_NOTE) ?? "";
+	assert.match(fmOf(content), /\nx_properties: \{"hidden":"behind the curtain"\}\n/, content);
+	assert.match(fmOf(content), /\nhidden: true\n/, content);
+	assert.deepEqual(keptCopies(vault), [], "the pull's own note was copied");
+	const parsed = await readElement(app, vault.getAbstractFileByPath(ZEL_NOTE) as unknown as TFile);
+	assert.deepEqual(parsed?.fields.x_properties, { hidden: "behind the curtain" }, "the next save would not send the text back");
+});
+
+test("★ a hidden element arrives over a note whose own hidden: text was typed and never saved: the text is in the Kept edits copy", async () => {
+	const { app, vault } = makeApp();
+	const { hidden: _h, ...visible } = zel();
+	await download(app, [upsert(visible)], 7);
+	const e = vault.files.get(ZEL_NOTE);
+	if (!e) throw new Error("no note");
+	e.content = e.content.replace("\nheight: 182\n", "\nheight: 182\nhidden: behind the curtain\n");
+	await download(app, [upsert(zel(), 8)], 8);
+	assert.match(fmOf(vault.contentAt(ZEL_NOTE) ?? ""), /\nhidden: true\n/);
+	const copies = keptCopies(vault);
+	assert.equal(copies.length, 1, JSON.stringify(copies));
+	assert.match(vault.contentAt(copies[0]) ?? "", /\nhidden: behind the curtain\n/);
 });
 
 // --- every send path --------------------------------------------------------------

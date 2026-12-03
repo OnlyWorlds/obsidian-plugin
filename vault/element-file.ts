@@ -30,6 +30,7 @@ import {
 	bodyTextFields,
 	SERVER_FIELDS,
 	HIDDEN_KEY,
+	isHiddenMarkValue,
 	OWN_PROPERTIES_KEY,
 	hasOwn,
 	serverFieldsOf,
@@ -803,8 +804,10 @@ export async function writeElementNote(
 	// `known_of` and its record are the writer's alone: set on a stub, gone on a whole write.
 	// The server's seven are the arriving element's (3.10): one the server
 	// now serves null (a former member's `changed_by` after the owner's
-	// edit) leaves the note, never kept from the last pull. So does the hidden mark of an element that arrives unhidden.
-	const ownedKeys = new Set<string>(["id", "name", KNOWN_OF_KEY, KNOWN_OF_WRITTEN_KEY, ...SERVER_FIELDS, HIDDEN_KEY]);
+	// edit) leaves the note, never kept from the last pull. So does the hidden mark of an element that arrives unhidden; a
+	// `hidden` that is no boolean is a person's own property and stays, as any other.
+	const ownedKeys = new Set<string>(["id", "name", KNOWN_OF_KEY, KNOWN_OF_WRITTEN_KEY, ...SERVER_FIELDS]);
+	if (isHiddenMarkValue(existingFm[HIDDEN_KEY])) ownedKeys.add(HIDDEN_KEY);
 	// The note's own `x_properties` (entries the pull kept there, or typed by hand) is the server's to replace only when the
 	// element arrives with a group; with none it stays, and the next save sends it.
 	if (OWN_PROPERTIES_KEY in data) ownedKeys.add(OWN_PROPERTIES_KEY);
@@ -847,9 +850,10 @@ export async function writeElementNote(
 	}
 	// The server's keys close the block, after a person's own keys too (`tags`, a note's `type`): where a save's refresh puts
 	// them (withServerFieldLines), so the render of a saved note is the note and not the same lines in another order. The
-	// hidden mark sits just above them.
+	// hidden mark sits just above them; a person's own `hidden` stays where it is.
 	for (const k of [HIDDEN_KEY, ...SERVER_FIELDS]) {
 		if (!hasOwn(merged, k)) continue;
+		if (k === HIDDEN_KEY && !isHiddenMarkValue(merged[k])) continue;
 		const held = merged[k];
 		delete merged[k];
 		merged[k] = held;
