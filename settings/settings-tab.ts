@@ -1,7 +1,8 @@
 import { App, Notice, PluginSettingTab, Setting } from "obsidian";
 import { Category } from '../enums';
 import type OnlyWorldsPlugin from "../main";
-import { TOKEN_STORAGE_NOTE, signIn, signOut, signedInLabel } from "../account/account-api";
+import { keptWhere } from "./secret-keeper";
+import { tokenStorageNote, signIn, signOut, signedInLabel } from "../account/account-api";
 
 export class OnlyWorldsSettingTab extends PluginSettingTab {
 	plugin: OnlyWorldsPlugin;
@@ -22,7 +23,8 @@ export class OnlyWorldsSettingTab extends PluginSettingTab {
 		new Setting(containerEl)
 			.setName("API key")
 			.setDesc(
-				"A write key or a read key from the world's Access page on onlyworlds.com, under Keys, or a classic 10-digit key. Stored locally."
+				"A write key or a read key from the world's Access page on onlyworlds.com, under Keys, or a classic 10-digit key. " +
+					keptWhere(this.plugin, "apiKey")
 			)
 			.addText((text) => {
 				text.inputEl.type = "password";
@@ -38,8 +40,9 @@ export class OnlyWorldsSettingTab extends PluginSettingTab {
 		new Setting(containerEl)
 			.setName("API PIN")
 			.setDesc(
-				"Your 4-digit OnlyWorlds PIN. Stored locally. " +
-					"Leave empty to be prompted once per session instead."
+				"Your 4-digit OnlyWorlds PIN. " +
+					keptWhere(this.plugin, "apiPin") +
+					" Leave empty to be prompted once per session instead."
 			)
 			.addText((text) => {
 				text.inputEl.type = "password";
@@ -191,7 +194,7 @@ export class OnlyWorldsSettingTab extends PluginSettingTab {
 				.setDesc(
 					"Download world offers your onlyworlds.com worlds, and Join a world with a link joins with this account. " +
 						"Signing out keeps the worlds in this vault and their keys. " +
-						TOKEN_STORAGE_NOTE
+						tokenStorageNote(this.plugin)
 				)
 				.addButton((b) =>
 					b.setButtonText("Sign out").onClick(async () => {

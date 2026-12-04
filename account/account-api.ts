@@ -229,14 +229,23 @@ export async function signIn(store: AccountStore, token: string): Promise<string
 }
 
 /**
- * Where the token lives, said under it in settings.
- * Obsidian's SecretStorage (app.secretStorage) arrived in 1.11.4 and this
- * plugin's minAppVersion is 1.4.0, so the token stays in plugin data, and the
- * user is told so, and sign-out revokes it.
+ * Where the token lives, said under it in settings. Obsidian's secret store (app.secretStorage) arrived in
+ * 1.11.4 and this plugin's minAppVersion is 1.4.0: where the store is there the token lives in it, out of the
+ * vault's files (settings/secret-keeper.ts); on an older Obsidian it stays in plugin data, and the user is told
+ * so. Sign-out revokes it either way.
  */
 export const TOKEN_STORAGE_NOTE =
-	"The token is stored in this vault's plugin data (data.json), which Obsidian Sync and git carry with the vault. " +
+	"The token is stored in this vault's plugin data (data.json), which Obsidian Sync and git carry with the vault, " +
+	"and anything that reads the vault can read it; Obsidian 1.11.4 or later keeps it in its secret store instead. " +
 	"Signing out revokes it on onlyworlds.com.";
+export const TOKEN_IN_STORE_NOTE =
+	"The token is kept in Obsidian's secret store on this device, not in the vault's files, so Sync, git and a tool pointed at the vault do not carry it. " +
+	"Signing out revokes it on onlyworlds.com.";
+
+/** The sentence for the store as this Obsidian has it (a store that refused the token leaves it in data.json). */
+export function tokenStorageNote(store: { secretKeeper?: { keeps(field: "accountToken"): boolean } | null }): string {
+	return store.secretKeeper?.keeps("accountToken") ? TOKEN_IN_STORE_NOTE : TOKEN_STORAGE_NOTE;
+}
 
 /**
  * Forget the token, then revoke it on onlyworlds.com (best effort: GET

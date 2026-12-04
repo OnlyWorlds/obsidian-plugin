@@ -36,12 +36,15 @@ import { openSignIn, registerAccountCommands } from './account/sign-in';
 import { registerWaymarkCommands } from './Commands/WaymarkCommands';
 import { handleSchemeReturn, makeBrowserEnv } from './account/browser-env';
 import { SIGN_IN_ACTION, type BrowserSignInEnv } from './account/browser-sign-in';
+import { SecretKeeper, diskForm, movedNotice, openSettings } from './settings/secret-keeper';
 
 export default class OnlyWorldsPlugin extends Plugin {
     noteLinker: NoteLinker;
     nameChanger: NameChanger;
     worldService: WorldService;
     settings: OnlyWorldsPluginSettings;
+    /** Present when this Obsidian has a secret store: the token, key and PIN live there, not in data.json. */
+    secretKeeper: SecretKeeper | null = null;
     pinCache: PinCache;
     statusBar: SyncStatusBar | null = null;
     ribbon: SyncRibbon | null = null;
@@ -406,11 +409,15 @@ export default class OnlyWorldsPlugin extends Plugin {
   }
 
   async loadSettings(): Promise<void> {
-      this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
+      const open = openSettings(this.app, Object.assign({}, DEFAULT_SETTINGS, await this.loadData()));
+      this.settings = open.settings;
+      this.secretKeeper = open.keeper;
+      if (open.save) await this.saveSettings();
+      if (open.report.moved.length) new Notice(movedNotice(open.report.moved), 20000);
   }
 
   async saveSettings(): Promise<void> {
-      await this.saveData(this.settings);
+      await this.saveData(diskForm(this.settings, this.secretKeeper));
   }
 
   /**

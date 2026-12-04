@@ -141,8 +141,8 @@ Updating the plugin does not change your notes, and it reads every format it has
 
 | Setting | Default | What it does |
 |---|---|---|
-| API key | empty | Fallback key for a world whose `World.md` has none. Stored in the vault's plugin data. |
-| API PIN | empty | Your 4-digit PIN, stored in the vault's plugin data. Leave empty to be asked once per session. |
+| API key | empty | Fallback key for a world whose `World.md` has none. Kept in Obsidian's secret store (see What is stored). |
+| API PIN | empty | Your 4-digit PIN, kept the same way. Leave empty to be asked once per session. |
 | Default world | empty | The world commands act on. Empty: the first world alphabetically. |
 | Default new element category | Character | Pre-selected in Create element. |
 | Individual element creation commands | off | Offers a `Create new <Type>` command per element type in the command palette; it appears and disappears as you flip the toggle. |
@@ -180,7 +180,7 @@ The plugin makes a network request only when you run a command that needs one, o
 - **A local-only world** sends nothing to onlyworlds.com. Every other command works in your vault alone.
 - **Sign in with your browser** opens onlyworlds.com in your default browser. On desktop the plugin listens on `127.0.0.1`, on a port your system picks, for that one return; it answers nothing else and closes after the answer, after five minutes, or when you cancel. On a phone, or when no port can be opened, the browser comes back through an `obsidian://` link.
 - **Links** the plugin opens (About, Create account, Account settings, Open this note on onlyworlds.com) all go to onlyworlds.com.
-- **What is stored:** your account token, your API key and, if you type it in settings, your PIN sit in the vault's plugin data (`data.json`), which Obsidian Sync and git carry with the vault. A PIN you type when asked is kept in memory for the session only. A world's key sits in its `World.md`. Signing out forgets the account token and revokes it on onlyworlds.com; when it cannot, it says so and you revoke it there. The world keys in `World.md` stay.
+- **What is stored:** your account token, your API key and, if you type it in settings, your PIN are kept in Obsidian's secret store (Obsidian 1.11.4 or later), on this device and out of the vault's files, so Sync, git and an AI or any tool pointed at the vault folder do not get them. A vault that held them in `data.json` moves them across the first time it starts on a new enough Obsidian, with a notice; on another device, sign in again. On an older Obsidian they stay in the vault's plugin data (`data.json`), which Sync and git carry and anything that reads the vault can read, and settings says so. A PIN you type when asked is kept in memory for the session only. **A world's key sits in its `World.md`, in plain text: anything that reads the vault can read it, and a write key lets it change that world.** Share or point an AI at a vault with that in mind. Signing out forgets the account token and revokes it on onlyworlds.com; when it cannot, it says so and you revoke it there. The world keys in `World.md` stay.
 - **What the plugin adds:** no analytics, no advertising and no tracking.
 - **What onlyworlds.com keeps** about requests is on its [privacy page](https://www.onlyworlds.com/privacy).
 
