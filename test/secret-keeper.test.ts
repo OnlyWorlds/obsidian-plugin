@@ -22,7 +22,7 @@ import {
 	secretId,
 	type SecretBackend,
 } from "../settings/secret-keeper";
-import { TOKEN_IN_STORE_NOTE, TOKEN_STORAGE_NOTE, tokenStorageNote } from "../account/account-api";
+import { TOKEN_IN_STORE_NOTE, TOKEN_REFUSED_NOTE, TOKEN_STORAGE_NOTE, tokenStorageNote } from "../account/account-api";
 
 const KEY = "ow_k_7f3a9c21d4e85b60";
 const PIN = "4821";
@@ -172,7 +172,7 @@ test("★ a store that throws leaves the keys in data.json, says which, and a la
 	const disk = diskForm(open.settings, open.keeper);
 	assert.equal(disk.apiKey, KEY, "never lost");
 	assert.equal(disk.accountToken, TOKEN);
-	assert.equal(tokenStorageNote({ secretKeeper: open.keeper }), TOKEN_STORAGE_NOTE, "and the words say it is in the file");
+	assert.equal(tokenStorageNote({ secretKeeper: open.keeper }), TOKEN_REFUSED_NOTE, "and the words say the store did not take it, not that the person should upgrade");
 	assert.match(keptWhere({ secretKeeper: open.keeper }, "apiKey"), /did not take it/);
 	broken = false;
 	const healed = diskForm(open.settings, open.keeper);
@@ -374,4 +374,59 @@ test("a keeper holds every field until the store refuses one, and refuses it on 
 	assert.equal(k.toDisk({ ...v, apiKey: "ow_k_changed0000000000" }).apiKey, "ow_k_changed0000000000");
 	assert.equal(k.keeps("apiKey"), false);
 	assert.equal(k.keeps("apiPin"), true);
+});
+
+test("★ a refused write clears the value the store held before it, so the old token cannot win at the next start", () => {
+	const inner = new FakeStore();
+	let broken = false;
+	const backend: SecretBackend = {
+		getSecret: (id) => inner.getSecret(id),
+		setSecret: (id, v) => {
+			if (broken) throw new Error("keychain locked");
+			inner.setSecret(id, v);
+		},
+		deleteSecret: (id) => inner.deleteSecret(id),
+	};
+	const d = device(backend);
+	const open = openSettings(d.app, plain());
+	diskForm(open.settings, open.keeper);
+	broken = true; // the person signs in again with a new token while the store will not write
+	open.settings.accountToken = "ow_a_new00000000000000";
+	const disk = diskForm(open.settings, open.keeper);
+	assert.equal(disk.accountToken, "ow_a_new00000000000000", "kept in the file, as before");
+	assert.equal(inner.getSecret(secretId(open.keeper!.scope, "accountToken")), null, "and the revoked old token is not left in the store");
+	broken = false;
+	const next = openSettings(d.app, { ...disk });
+	assert.equal(next.settings.accountToken, "ow_a_new00000000000000", "so the next start takes the new one, not the old");
+	assert.deepEqual(next.report.moved.includes("accountToken"), true);
+});
+
+test("a store that takes a write and reads back something else is cleared too, not left holding what it had", () => {
+	const inner = new FakeStore();
+	let lie = false;
+	const backend: SecretBackend = {
+		getSecret: (id) => (lie ? "something else" : inner.getSecret(id)),
+		setSecret: (id, v) => inner.setSecret(id, v),
+		deleteSecret: (id) => inner.deleteSecret(id),
+	};
+	const d = device(backend);
+	const open = openSettings(d.app, plain());
+	diskForm(open.settings, open.keeper);
+	lie = true;
+	open.settings.apiKey = "ow_k_changed0000000000";
+	diskForm(open.settings, open.keeper);
+	assert.equal(inner.getSecret(secretId(open.keeper!.scope, "apiKey")), null);
+});
+
+test("a local storage that does not keep the scope gives no keeper (it would sign the person out at every start)", () => {
+	const dropping = { secretStorage: new FakeStore(), loadLocalStorage: () => null, saveLocalStorage: () => undefined };
+	assert.equal(scopeOf(dropping), null);
+	const open = openSettings(dropping, plain());
+	assert.equal(open.keeper, null);
+	assert.equal(diskForm(open.settings, open.keeper).apiKey, KEY, "the keys stay in data.json as before");
+});
+
+test("refusedNotice names only real secrets and counts them: a token refused with its name reads as one thing", () => {
+	assert.match(refusedNotice(["accountToken", "accountUsername"]), /did not take your account token, so it stays/);
+	assert.match(refusedNotice(["apiKey", "apiPin", "accountUsername"]), /API key, PIN, so they stay/);
 });

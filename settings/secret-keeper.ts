@@ -19,7 +19,9 @@
  *
  * When data.json holds a plain value beside a different one in the store, the store's wins: every save of this plugin
  * writes the file blank, so a plain value beside a stored one is a restored or older file (a git checkout of the vault,
- * a backup), not a newer one. The file is scrubbed either way.
+ * a backup, a rolled-back plugin), not a newer one. The one way this plugin leaves a plain value beside a stored one is a
+ * save the store refused, and then the old stored value is cleared at once (best effort), so it cannot outlive the
+ * refusal. The file is scrubbed either way.
  */
 
 /** `accountUsername` is not secret: it rides with the token so a synced file never pairs one device's token with another's name. */
@@ -116,12 +118,26 @@ export class SecretKeeper {
 			if (value === "" && typeof this.backend.deleteSecret === "function") this.backend.deleteSecret(id);
 			else this.backend.setSecret(id, value);
 			const back = this.backend.getSecret(id);
-			if ((back ?? "") !== value) return false;
+			if ((back ?? "") !== value) {
+				this.clearQuietly(id);
+				return false;
+			}
 		} catch {
+			this.clearQuietly(id);
 			return false;
 		}
 		this.given[field] = value;
 		return true;
+	}
+
+	/** After a refused write: the value the store held before must not outlive it (a stale token or key would win at the next start). */
+	private clearQuietly(id: string): void {
+		try {
+			if (typeof this.backend.deleteSecret === "function") this.backend.deleteSecret(id);
+			else this.backend.setSecret(id, "");
+		} catch {
+			/* a store that refuses writes may refuse this too */
+		}
 	}
 
 	/**
@@ -229,7 +245,7 @@ export function movedNotice(moved: SecretField[]): string {
 	return (
 		`OnlyWorlds moved your ${list(moved)} out of this vault's files into Obsidian's secret store, so a tool pointed at the vault cannot read it from there. ` +
 		`The store belongs to this device: on another device (and in a vault copied or re-added here) sign in and enter it again. Copies the vault held before (a backup, git history, Sync's version history) still hold the old values: ` +
-		`if the vault was shared, make a new API key, or sign out and sign in for a new token.`
+		`if the vault was shared, make a new API key and sign out and sign in again for a new token.`
 	);
 }
 

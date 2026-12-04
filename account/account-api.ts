@@ -242,9 +242,14 @@ export const TOKEN_IN_STORE_NOTE =
 	"The token is kept in Obsidian's secret store on this device, not in the vault's files, so Sync, git and a tool pointed at the vault do not carry it. " +
 	"Signing out revokes it on onlyworlds.com.";
 
-/** The sentence for the store as this Obsidian has it (a store that refused the token leaves it in data.json). */
+export const TOKEN_REFUSED_NOTE =
+	"Obsidian's secret store did not take the token, so it is in this vault's plugin data (data.json), which Sync and git carry and anything that reads the vault can read. " +
+	"Signing out revokes it on onlyworlds.com.";
+
+/** The sentence for the store as this Obsidian has it: in it, refused by it (the token stays in data.json), or none (an older Obsidian). */
 export function tokenStorageNote(store: { secretKeeper?: { keeps(field: "accountToken"): boolean } | null }): string {
-	return store.secretKeeper?.keeps("accountToken") ? TOKEN_IN_STORE_NOTE : TOKEN_STORAGE_NOTE;
+	if (!store.secretKeeper) return TOKEN_STORAGE_NOTE;
+	return store.secretKeeper.keeps("accountToken") ? TOKEN_IN_STORE_NOTE : TOKEN_REFUSED_NOTE;
 }
 
 /**
