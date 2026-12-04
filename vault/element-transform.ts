@@ -1705,7 +1705,7 @@ export function frontmatterToPayloadFields(
 
 	for (const [key, value] of Object.entries(frontmatter)) {
 		if (NON_PAYLOAD_KEYS.has(key)) continue;
-		if (key === HIDDEN_KEY && isHiddenMarkValue(value)) continue; // the hidden mark: never sent
+		if (key === HIDDEN_KEY && (isHiddenMarkValue(value) || value === null || value === undefined)) continue; // the hidden mark, or the key with no value (`hidden:`): never sent
 		if (key === bodyField) continue; // body owns this field; skip the fm copy
 		if (isApiDroppedField(category, key)) continue; // a scaffold the API refuses: never sent, never adopted
 		// A Date here was a string in the note that YAML read as a timestamp

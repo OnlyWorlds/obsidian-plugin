@@ -137,6 +137,15 @@ test("★ only a boolean under hidden is the mark: a person's hidden: text is se
 	assert.deepEqual(frontmatterToPayloadFields({ id: IRE, name: "Ireena", hidden: false }, "character"), { name: "Ireena" });
 });
 
+test("★ a bare `hidden:` (the key with no value) is no mark and no property: no writer sends it, in either shape", () => {
+	// Skeld's sentence (h69, 4 Dec): false, or the key with no value, reads as no mark, and a writer writes neither.
+	for (const empty of [null, undefined]) {
+		assert.deepEqual(frontmatterToPayloadFields({ id: IRE, name: "Ireena", hidden: empty }, "character"), { name: "Ireena" }, `hidden: ${String(empty)}`);
+	}
+	// with a person's own x_properties beside it: the group is theirs, the bare key adds nothing to it
+	assert.deepEqual(frontmatterToPayloadFields({ id: IRE, name: "Ireena", hidden: null, x_properties: { mood: "dark" } }, "character"), { name: "Ireena", x_properties: { mood: "dark" } });
+});
+
 const IRE_OWN = `---\nname: Ireena\nid: ${IRE}\nhidden: behind the curtain\ntags:\n  - court\n---\n\n### Description\n\nA noble, edited.\n`;
 
 test("★ Save sends a person's own hidden: text inside x_properties, as before", async () => {
