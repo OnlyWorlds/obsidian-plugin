@@ -121,12 +121,6 @@ export interface OnlyWorldsPluginSettings {
 	 */
 	canvasIncomingLinks: boolean;
 
-	/**
-	 * Where Obsidian's secret store holds the secrets (settings/secret-keeper.ts), apiKey, apiPin, accountToken and
-	 * accountUsername are blank in data.json, and this lists which of the first three the store holds: not secret, and
-	 * what lets a device the file reached by Sync (whose own store has none) say so.
-	 */
-	secretsKept: string[];
 }
 
 export const DEFAULT_SETTINGS: OnlyWorldsPluginSettings = {
@@ -158,5 +152,4 @@ export const DEFAULT_SETTINGS: OnlyWorldsPluginSettings = {
 	pendingRenames: {},
 	basesIntroShown: false,
 	canvasIncomingLinks: true,
-	secretsKept: [],
 };

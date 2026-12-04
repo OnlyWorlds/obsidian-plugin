@@ -36,7 +36,7 @@ import { openSignIn, registerAccountCommands } from './account/sign-in';
 import { registerWaymarkCommands } from './Commands/WaymarkCommands';
 import { handleSchemeReturn, makeBrowserEnv } from './account/browser-env';
 import { SIGN_IN_ACTION, type BrowserSignInEnv } from './account/browser-sign-in';
-import { SecretKeeper, diskForm, missingNotice, movedNotice, openSettings, refusedNotice, type KeeperReport } from './settings/secret-keeper';
+import { SecretKeeper, diskForm, movedNotice, needsScrub, openSettings, refusedNotice, type KeeperReport } from './settings/secret-keeper';
 
 export default class OnlyWorldsPlugin extends Plugin {
     noteLinker: NoteLinker;
@@ -416,15 +416,16 @@ export default class OnlyWorldsPlugin extends Plugin {
   }
 
   /**
-   * Obsidian says data.json changed under us (Sync brought another device's file): read it again the way a start does,
-   * into the settings object everything already holds, so plain text that arrived is moved into the store and scrubbed
-   * from the file now, not at the next restart.
+   * Obsidian says data.json changed under us (Sync or git brought a file): only the secrets are read from it. Plain text
+   * that arrived (an older Obsidian's save) is moved into the store and scrubbed from the file now, not at the next
+   * restart; every other setting stays as this session holds it, and the next save writes them.
    */
   async onExternalSettingsChange(): Promise<void> {
-      const open = openSettings(this.app, Object.assign({}, DEFAULT_SETTINGS, await this.loadData()));
-      Object.assign(this.settings, open.settings);
-      this.secretKeeper = open.keeper;
-      await this.afterOpen(open.save, open.report);
+      if (!this.secretKeeper) return;
+      const data = ((await this.loadData()) ?? {}) as Partial<OnlyWorldsPluginSettings>;
+      const { values, report } = this.secretKeeper.fromDisk(data);
+      Object.assign(this.settings, values);
+      await this.afterOpen(needsScrub(report), report);
   }
 
   /** What a start (or a Sync's new file) owes after the secrets were read: the file written without them, and the notices. A failed write is said in the console; the move is tried again at the next start. */
@@ -438,8 +439,7 @@ export default class OnlyWorldsPlugin extends Plugin {
       }
       const moved = report.moved.filter((f) => f !== 'accountUsername');
       if (moved.length) new Notice(movedNotice(moved), 25000);
-      if (report.refused.length) new Notice(refusedNotice(report.refused), 25000);
-      if (report.missing.length) new Notice(missingNotice(report.missing), 25000);
+      if (report.refused.some((f) => f !== 'accountUsername')) new Notice(refusedNotice(report.refused), 25000);
   }
 
   async saveSettings(): Promise<void> {

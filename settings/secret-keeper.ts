@@ -10,13 +10,16 @@
  * A value leaves data.json only after the store read it back whole in the same session, and a store that refuses,
  * throws or reads back something else leaves that value in data.json, so the plugin behaves as it did. (A read-back
  * proves this session's write, not that the store's backend keeps it across a restart: a person whose store drops it
- * is signed out, and `secretsKept` below is what lets the next start say so.)
+ * is signed out and enters it again.)
  *
- * The store belongs to the whole Obsidian app and to this device, and Sync does not carry it. Its ids carry a scope
- * that is kept in this vault's own local storage (`app.loadLocalStorage`), never in data.json: a vault synced to
- * another device, or copied, gets a scope of its own there, so one device's scope is never changed by another's file.
- * data.json keeps one non-secret thing about the secrets, `secretsKept`: the names of the fields held in a store, so
- * a device that finds one of them empty can tell the person to enter it there.
+ * The store belongs to the whole Obsidian app and to this device, and Sync does not carry it: a vault that arrives on
+ * another device (or is copied, or re-added under a new vault id) simply has no secrets there, and the person signs in
+ * and enters the key and PIN. Its ids carry a scope kept in this vault's own local storage (`app.loadLocalStorage`),
+ * never in data.json, so one device's scope is never changed by another's file.
+ *
+ * When data.json holds a plain value beside a different one in the store, the store's wins: every save of this plugin
+ * writes the file blank, so a plain value beside a stored one is a restored or older file (a git checkout of the vault,
+ * a backup), not a newer one. The file is scrubbed either way.
  */
 
 /** `accountUsername` is not secret: it rides with the token so a synced file never pairs one device's token with another's name. */
@@ -32,10 +35,6 @@ export interface SecretBackend {
 
 export type SecretValues = Record<SecretField, string>;
 
-/** What data.json holds beside the three (blank when a store keeps them). */
-export interface KeptSettings extends SecretValues {
-	secretsKept: string[];
-}
 
 /** The store, when this Obsidian has one that answers like one; null otherwise. */
 export function secretBackendOf(app: unknown): SecretBackend | null {
@@ -69,7 +68,7 @@ export function scopeOf(app: unknown): string | null {
 		if (typeof have === "string" && /^[0-9a-f]{12}$/.test(have)) return have;
 		const made = newScope();
 		a.saveLocalStorage(SCOPE_KEY, made);
-		return made;
+		return a.loadLocalStorage(SCOPE_KEY) === made ? made : null; // a local storage that did not keep it would sign the person out at every start
 	} catch {
 		return null;
 	}
@@ -84,8 +83,6 @@ export interface KeeperReport {
 	kept: SecretField[];
 	/** Fields the store would not take (threw, or read back different): still in data.json, as before. */
 	refused: SecretField[];
-	/** Fields data.json says a store held, that this device's store does not have (Sync brought the file; the secrets stayed on the other device). */
-	missing: SecretField[];
 }
 
 /**
@@ -134,7 +131,7 @@ export class SecretKeeper {
 	 */
 	fromDisk(data: Partial<SecretValues>): { values: SecretValues; report: KeeperReport } {
 		const values = { apiKey: "", apiPin: "", accountToken: "", accountUsername: "" } as SecretValues;
-		const report: KeeperReport = { moved: [], scrubbed: [], kept: [], refused: [], missing: [] };
+		const report: KeeperReport = { moved: [], scrubbed: [], kept: [], refused: [] };
 		for (const f of SECRET_FIELDS) {
 			const raw = data[f];
 			const plain = typeof raw === "string" ? raw : "";
@@ -185,16 +182,21 @@ export class SecretKeeper {
 	}
 }
 
+/** True when a report says data.json held plain text that is now in the store (or already was), so the file should be written blank now. */
+export function needsScrub(r: KeeperReport): boolean {
+	return r.moved.length + r.scrubbed.length + r.kept.length > 0;
+}
+
 /**
  * The settings as the plugin holds them after start: `loaded` is what data.json gave (with defaults); where this
- * Obsidian has a store, the three secrets come from it (and a vault's first start moves plain ones across).
- * `save` is true when data.json should be written now (values moved, or a field that was kept elsewhere is missing here).
+ * Obsidian has a store, the secrets come from it (and a vault's first start moves plain ones across).
+ * `save` is true when data.json should be written now (needsScrub).
  */
-export function openSettings<T extends KeptSettings>(
+export function openSettings<T extends SecretValues>(
 	app: unknown,
 	loaded: T
 ): { settings: T; keeper: SecretKeeper | null; report: KeeperReport; save: boolean } {
-	const none: KeeperReport = { moved: [], scrubbed: [], kept: [], refused: [], missing: [] };
+	const none: KeeperReport = { moved: [], scrubbed: [], kept: [], refused: [] };
 	const backend = secretBackendOf(app);
 	const scope = backend ? scopeOf(app) : null;
 	if (!backend || !scope) return { settings: loaded, keeper: null, report: none, save: false };
@@ -202,17 +204,14 @@ export function openSettings<T extends KeptSettings>(
 	const keeper = new SecretKeeper(backend, scope);
 	const read = keeper.fromDisk(settings);
 	Object.assign(settings, read.values);
-	const kept = Array.isArray(loaded.secretsKept) ? loaded.secretsKept : [];
-	const missing = SECRET_FIELDS.filter((f) => f !== "accountUsername" && kept.includes(f) && !settings[f]);
-	const r = read.report;
-	return { settings, keeper, report: { ...r, missing }, save: r.moved.length + r.scrubbed.length + r.kept.length + missing.length > 0 };
+	return { settings, keeper, report: read.report, save: needsScrub(read.report) };
 }
 
-/** What data.json should hold for these settings: the secrets blank where the store keeps them, and which ones it keeps. */
-export function diskForm<T extends KeptSettings>(settings: T, keeper: SecretKeeper | null): T {
+/** What data.json should hold for these settings: the secrets blank where the store keeps them. */
+export function diskForm<T extends SecretValues>(settings: T, keeper: SecretKeeper | null): T {
 	if (!keeper) return settings;
 	const held = keeper.toDisk({ apiKey: settings.apiKey, apiPin: settings.apiPin, accountToken: settings.accountToken, accountUsername: settings.accountUsername });
-	return { ...settings, ...held, secretsKept: SECRET_FIELDS.filter((f) => f !== "accountUsername" && keeper.keeps(f) && !!settings[f]) };
+	return { ...settings, ...held };
 }
 
 /** The sentence under a secret field in settings: where this Obsidian keeps it. */
@@ -229,20 +228,13 @@ const list = (fields: SecretField[]) => fields.filter((f) => f !== "accountUsern
 export function movedNotice(moved: SecretField[]): string {
 	return (
 		`OnlyWorlds moved your ${list(moved)} out of this vault's files into Obsidian's secret store, so a tool pointed at the vault cannot read it from there. ` +
-		`The store belongs to this device: on another device, enter it again. Copies the vault held before (a backup, git history, Sync's version history) still hold the old values: ` +
+		`The store belongs to this device: on another device (and in a vault copied or re-added here) sign in and enter it again. Copies the vault held before (a backup, git history, Sync's version history) still hold the old values: ` +
 		`if the vault was shared, make a new API key, or sign out and sign in for a new token.`
 	);
 }
 
 /** A store that would not take a value: said at start, so the settings words are not the only place. */
 export function refusedNotice(refused: SecretField[]): string {
-	return `Obsidian's secret store did not take your ${list(refused)}, so ${refused.length > 1 ? "they stay" : "it stays"} in this vault's plugin data (data.json), where anything that reads the vault can read ${refused.length > 1 ? "them" : "it"}.`;
-}
-
-/** The words for a device whose file says a store held a secret this device's store does not have (shown once; the file is then rewritten without it). */
-export function missingNotice(missing: SecretField[]): string {
-	return (
-		`The ${list(missing)} for this vault ${missing.length > 1 ? "are" : "is"} kept in Obsidian's secret store on another device, and this device's store does not have ${missing.length > 1 ? "them" : "it"}. ` +
-		`Sign in or enter ${missing.length > 1 ? "them" : "it"} in OnlyWorlds settings here.`
-	);
+	const these = refused.filter((f) => f !== "accountUsername");
+	return `Obsidian's secret store did not take your ${list(these)}, so ${these.length > 1 ? "they stay" : "it stays"} in this vault's plugin data (data.json), where anything that reads the vault can read ${these.length > 1 ? "them" : "it"}.`;
 }

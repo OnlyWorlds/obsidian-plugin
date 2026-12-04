@@ -13,7 +13,6 @@ import {
 	SecretKeeper,
 	diskForm,
 	keptWhere,
-	missingNotice,
 	movedNotice,
 	newScope,
 	openSettings,
@@ -64,7 +63,7 @@ function device(store: unknown = new FakeStore()) {
 const otherVault = (d: ReturnType<typeof device>) => device(d.store);
 
 function plain(over: Record<string, unknown> = {}) {
-	return { apiKey: KEY, apiPin: PIN, accountToken: TOKEN, accountUsername: "ada", secretsKept: [] as string[], defaultWorld: "Hyperion", ...over };
+	return { apiKey: KEY, apiPin: PIN, accountToken: TOKEN, accountUsername: "ada", defaultWorld: "Hyperion", ...over };
 }
 function blank(over: Record<string, unknown> = {}) {
 	return { ...plain({ apiKey: "", apiPin: "", accountToken: "", accountUsername: "" }), ...over };
@@ -85,7 +84,6 @@ test("★ a vault with its keys in plain text moves them to the store on first s
 	const onDisk = diskForm(open.settings, open.keeper);
 	for (const secret of [KEY, PIN, TOKEN]) assert.equal(bytes(onDisk).includes(secret), false, "a secret is still in data.json");
 	assert.equal(onDisk.accountUsername, "", "the name rides with the token");
-	assert.deepEqual(onDisk.secretsKept, ["apiKey", "apiPin", "accountToken"]);
 	assert.equal(onDisk.defaultWorld, "Hyperion", "the rest is untouched");
 	// the scope is this vault's, on this device, and not in the file
 	const scope = scopeOf(d.app) as string;
@@ -106,7 +104,6 @@ test("★ the next start reads them back from the store, data.json blank: signed
 	assert.equal(second.settings.accountUsername, "ada");
 	assert.equal(second.save, false, "a plain restart writes nothing");
 	assert.deepEqual(second.report.moved, []);
-	assert.deepEqual(second.report.missing, []);
 	diskForm(second.settings, second.keeper);
 	assert.equal((d.store as FakeStore).calls, before, "a save with nothing changed gives the store nothing");
 });
@@ -132,7 +129,7 @@ test("a key typed later goes to the store, not the file; a second, different key
 	assert.equal((d.store as FakeStore).map.get(id), "ow_k_second0000000000");
 });
 
-test("★ signing out takes the token and the name out of the store, drops it from the kept list, and the next start is signed out", () => {
+test("★ signing out takes the token and the name out of the store, and the next start is signed out", () => {
 	const d = device();
 	const open = openSettings(d.app, plain());
 	open.settings.accountToken = "";
@@ -140,11 +137,9 @@ test("★ signing out takes the token and the name out of the store, drops it fr
 	const disk = diskForm(open.settings, open.keeper);
 	const store = d.store as FakeStore;
 	assert.equal(store.getSecret(secretId(open.keeper!.scope, "accountToken")), null, "taken out, not left as an empty entry");
-	assert.deepEqual(disk.secretsKept, ["apiKey", "apiPin"]);
 	const again = openSettings(d.app, { ...disk });
 	assert.equal(again.settings.accountToken, "");
 	assert.equal(again.settings.apiKey, KEY, "the others stay");
-	assert.deepEqual(again.report.missing, [], "a field signed out on purpose is not a missing one");
 });
 
 test("a store with no deleteSecret forgets a value as the empty string", () => {
@@ -156,7 +151,7 @@ test("a store with no deleteSecret forgets a value as the empty string", () => {
 	open.settings.accountToken = "";
 	diskForm(open.settings, open.keeper);
 	assert.equal(store.getSecret(secretId(open.keeper!.scope, "accountToken")), "");
-	assert.equal(openSettings(d.app, blank({ secretsKept: ["apiKey"] })).settings.accountToken, "");
+	assert.equal(openSettings(d.app, blank()).settings.accountToken, "");
 });
 
 test("★ a store that throws leaves the keys in data.json, says which, and a later save with a working store moves them", () => {
@@ -177,7 +172,6 @@ test("★ a store that throws leaves the keys in data.json, says which, and a la
 	const disk = diskForm(open.settings, open.keeper);
 	assert.equal(disk.apiKey, KEY, "never lost");
 	assert.equal(disk.accountToken, TOKEN);
-	assert.deepEqual(disk.secretsKept, [], "what the store does not hold is not listed as kept");
 	assert.equal(tokenStorageNote({ secretKeeper: open.keeper }), TOKEN_STORAGE_NOTE, "and the words say it is in the file");
 	assert.match(keptWhere({ secretKeeper: open.keeper }, "apiKey"), /did not take it/);
 	broken = false;
@@ -210,7 +204,6 @@ test("one field refused, the rest kept: only the refused one stays in the file",
 	assert.equal(disk.apiKey, "");
 	assert.equal(disk.accountToken, "");
 	assert.equal(disk.apiPin, PIN);
-	assert.deepEqual(disk.secretsKept, ["apiKey", "accountToken"]);
 });
 
 test("★ a store whose read throws at start reads as empty, and no later save of what was not changed touches the store (a read failure never wipes it)", () => {
@@ -259,22 +252,18 @@ test("★ two vaults on one device never see each other's keys; a copy of a vaul
 	const copy = openSettings(otherVault(a).app, { ...diskA });
 	assert.equal(copy.settings.apiKey, "");
 	assert.equal(copy.settings.accountToken, "");
-	assert.deepEqual(copy.report.missing, ["apiKey", "apiPin", "accountToken"], "and says so");
 });
 
-test("★ Sync: a file written on one device opened on another says what is missing there, once, and never pairs one device's token with another's name", () => {
+test("★ Sync: a file written on one device opened on another has no secrets there and no name without its token; the first device keeps its own pair", () => {
 	const laptop = device();
 	const l = openSettings(laptop.app, plain());
 	const fileFromLaptop = diskForm(l.settings, l.keeper);
 	const phone = device();
 	const p = openSettings(phone.app, { ...fileFromLaptop });
 	assert.equal(p.settings.accountToken, "");
+	assert.equal(p.settings.apiKey, "");
 	assert.equal(p.settings.accountUsername, "", "no name without its token");
-	assert.deepEqual(p.report.missing, ["apiKey", "apiPin", "accountToken"]);
-	assert.equal(p.save, true);
-	const written = diskForm(p.settings, p.keeper);
-	assert.deepEqual(written.secretsKept, [], "the file is rewritten without them, so the notice comes once");
-	assert.deepEqual(openSettings(phone.app, { ...written }).report.missing, []);
+	assert.equal(p.save, false, "nothing to write: the phone is simply signed out");
 	// the phone signs in as bob and its file reaches the laptop: the laptop keeps ada with her own token
 	p.settings.accountToken = "ow_a_bob00000000000000";
 	p.settings.accountUsername = "bob";
@@ -282,6 +271,20 @@ test("★ Sync: a file written on one device opened on another says what is miss
 	const back = openSettings(laptop.app, { ...fileFromPhone });
 	assert.equal(back.settings.accountToken, TOKEN);
 	assert.equal(back.settings.accountUsername, "ada");
+	assert.equal(back.settings.apiKey, KEY);
+});
+
+test("★ a file that changes under a running plugin: plain text that arrived is moved and scrubbed from the secrets alone (fromDisk), a newer typed value stays", () => {
+	const d = device();
+	const open = openSettings(d.app, plain());
+	open.settings.apiKey = "ow_k_typed00000000000";
+	diskForm(open.settings, open.keeper);
+	// an older Obsidian's save arrives: the old key and a new PIN in plain text
+	const { values, report } = open.keeper!.fromDisk({ apiKey: KEY, apiPin: "9999", accountToken: "", accountUsername: "" });
+	assert.equal(values.accountToken, TOKEN, "a field the file holds blank is read from the store");
+	assert.equal(values.apiKey, "ow_k_typed00000000000", "the store's newer key wins over the file's older one");
+	assert.equal(values.apiPin, PIN, "a different plain PIN beside one the store holds: the store's wins too");
+	assert.deepEqual(report.kept.sort(), ["apiKey", "apiPin"]);
 });
 
 test("★ plain text beside a value the store already holds: the store's wins and the file is scrubbed; the same value is scrubbed without a notice", () => {
@@ -291,7 +294,7 @@ test("★ plain text beside a value the store already holds: the store's wins an
 	// an older data.json (Sync, a git restore) with the key as it was, while the store holds a newer one
 	first.settings.apiKey = "ow_k_newer00000000000";
 	diskForm(first.settings, first.keeper);
-	const stale = blank({ apiKey: KEY, accountToken: TOKEN, secretsKept: [] });
+	const stale = blank({ apiKey: KEY, accountToken: TOKEN });
 	const again = openSettings(d.app, stale);
 	assert.deepEqual(again.report.kept, ["apiKey"]);
 	assert.deepEqual(again.report.scrubbed, ["accountToken"]);
@@ -305,12 +308,11 @@ test("★ plain text beside a value the store already holds: the store's wins an
 test("an Obsidian with no secret store, a half one, or no local storage changes nothing: the keys stay in data.json, no keeper", () => {
 	const ls = { loadLocalStorage: () => null, saveLocalStorage: () => undefined };
 	for (const app of [{ ...ls }, { ...ls, secretStorage: undefined }, { ...ls, secretStorage: {} }, { ...ls, secretStorage: { getSecret: () => null } }, { secretStorage: new FakeStore() }, null, undefined]) {
-		const open = openSettings(app, plain({ secretsKept: ["apiKey"] }));
+		const open = openSettings(app, plain());
 		assert.equal(open.keeper, null);
 		assert.equal(open.save, false);
 		assert.equal(diskForm(open.settings, open.keeper).apiKey, KEY);
 		assert.equal(diskForm(open.settings, open.keeper).accountToken, TOKEN);
-		assert.deepEqual(diskForm(open.settings, open.keeper).secretsKept, ["apiKey"], "an older Obsidian does not touch the list");
 	}
 	assert.equal(secretBackendOf({ secretStorage: {} }), null);
 });
@@ -336,13 +338,12 @@ test("secret ids are valid for the store; a scope is stable in a vault's local s
 	assert.match(scopeOf(d.app) as string, /^[0-9a-f]{12}$/, "a damaged value is replaced");
 });
 
-test("the words: what moved, that the store is this device's and old copies remain; what is missing here; what a store refused; where each field is kept", () => {
+test("the words: what moved, that the store is this device's and old copies remain; what a store refused; where each field is kept", () => {
 	const moved = movedNotice(["apiKey", "accountToken", "accountUsername"]);
 	assert.match(moved, /API key, account token out of/);
-	assert.match(moved, /on another device, enter it again/);
+	assert.match(moved, /on another device .* sign in and enter it again/);
 	assert.match(moved, /git history/);
 	assert.doesNotMatch(moved, /account name/);
-	assert.match(missingNotice(["apiKey", "accountToken"]), /API key, account token for this vault are kept in Obsidian's secret store on another device/);
 	assert.match(refusedNotice(["apiPin"]), /did not take your PIN/);
 	const d = device();
 	const open = openSettings(d.app, plain());
