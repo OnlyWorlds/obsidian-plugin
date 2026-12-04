@@ -26,6 +26,7 @@ import { WorldService } from "../Scripts/WorldService";
 import { AutoSyncEngine } from "../sync/auto-sync";
 import { V2ApiError } from "../client-v2";
 import { readElement } from "../vault/element-file";
+import { readFolderSidecar, writeFolderSidecar } from "../vault/folder-sidecar";
 import { apiDataToFrontmatter, frontmatterToPayloadFields, getCategorySchema } from "../vault/element-transform";
 import { buildFolderElementBody, parseFolderElementBody, serverEmptyValue } from "../vault/folder-format";
 import { markKey, noteMark } from "../vault/note-mark-core";
@@ -506,12 +507,45 @@ test("★ a folder -> vault -> folder round trip keeps hidden: true in the note 
 	assert.ok(ire && !("hidden" in ire), JSON.stringify(ire));
 });
 
-test("★ the import keeps the mark with the element, not in the carried copy; a carried mark (an older import's) is not written", () => {
+test("★ the import keeps the mark with the element; an older import's carried mark goes out as received", () => {
 	const { payload, carried } = parseFolderElementBody({ id: ZEL, type: "character", name: "Zelraun", hidden: true, change_seq: 7 }, "");
 	assert.equal(payload.hidden, true);
 	assert.deepEqual(carried, { change_seq: 7 });
-	// The note no longer holds the mark (a pull unhid it): what an older import carried does not bring it back.
+	// An older import carried it and the note never held it: it goes out, so an upgrade never un-hides an element.
 	const body = buildFolderElementBody("character", { id: ZEL, name: "Zelraun" }, { hidden: true, change_seq: 7 });
-	assert.ok(!("hidden" in body), JSON.stringify(body));
+	assert.equal(body.hidden, true);
 	assert.equal(body.change_seq, 7);
+});
+
+/** A folder an older import made: the note holds no mark, the sidecar's copy of the element carries `hidden: true`. */
+async function olderImport(): Promise<{ app: App; vault: MockVault }> {
+	const { app, vault } = makeApp();
+	await vault.seed("in/b/world.json", JSON.stringify({ id: WID, name: "Barovia" }));
+	await vault.seed("in/b/elements/character/zelraun.json", JSON.stringify({ id: ZEL, type: "character", name: "Zelraun", description: "A noble.", change_seq: 7 }));
+	await vault.seed("in/b/elements/character/ireena.json", JSON.stringify({ id: IRE, type: "character", name: "Ireena", description: "", change_seq: 3 }));
+	await (new ImportFolderCommand(app) as unknown as { importFolder(d: string): Promise<void> }).importFolder("in/b");
+	const sidecar = await readFolderSidecar(app, "Barovia");
+	sidecar.elements = { ...(sidecar.elements ?? {}), [ZEL]: { ...(sidecar.elements?.[ZEL] ?? {}), hidden: true } };
+	await writeFolderSidecar(app, "Barovia", sidecar);
+	assert.ok(!/\nhidden:/.test(vault.contentAt(ZEL_NOTE) ?? ""), "the older import's note holds a mark");
+	return { app, vault };
+}
+
+test("★ an older import's note that says nothing about hidden exports the carried mark; one that holds the mark says it once; a note that says false is not hidden", async () => {
+	const { app, vault } = await olderImport();
+	// Nothing said: the carried mark goes out, and on no other element.
+	const silent = await exported(app, "Barovia");
+	assert.equal(silent.find((b) => b.id === ZEL)?.hidden, true, JSON.stringify(silent));
+	assert.ok(!("hidden" in (silent.find((b) => b.id === IRE) ?? {})));
+	// The pull's own line (the world still hides it): once, not twice.
+	const e = vault.files.get(ZEL_NOTE);
+	if (!e) throw new Error("no note");
+	const plain = e.content;
+	e.content = plain.replace(/^---\n/, "---\nhidden: true\n");
+	const said = await exported(app, "Barovia");
+	assert.equal(said.find((b) => b.id === ZEL)?.hidden, true);
+	// The note says it is not hidden: a hidden: false line is the person's or the pull's word, and the carried copy does not override it.
+	e.content = plain.replace(/^---\n/, "---\nhidden: false\n");
+	const unhidden = await exported(app, "Barovia");
+	assert.ok(!("hidden" in (unhidden.find((b) => b.id === ZEL) ?? {})), JSON.stringify(unhidden.find((b) => b.id === ZEL)));
 });

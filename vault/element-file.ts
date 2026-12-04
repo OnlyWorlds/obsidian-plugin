@@ -132,8 +132,8 @@ export interface ParsedElement {
 	 * sent; the folder export writes them back (3.10).
 	 */
 	serverFields: Record<string, unknown>;
-	/** The note carries the hidden mark, `hidden: true` (HIDDEN_KEY): never in `fields`, so never sent; the folder export writes it back. */
-	hidden?: true;
+	/** A boolean under `hidden` (HIDDEN_KEY): true is the mark, false says the note is not hidden. Never in `fields`, so never sent; the folder export writes the mark back. */
+	hidden?: boolean;
 	/**
 	 * The note's `### Depends on` section holds lines a person wrote (any
 	 * line but the generated ones): the section is not sent, so the CALLER
@@ -470,7 +470,7 @@ export async function readElement(
 			...(ownConflicts.length ? { ownConflicts: [...new Set(ownConflicts)] } : {}),
 			knownOf,
 			serverFields: serverFieldsOf(fm),
-			...(fm[HIDDEN_KEY] === true ? { hidden: true as const } : {}),
+			...(typeof fm[HIDDEN_KEY] === "boolean" ? { hidden: fm[HIDDEN_KEY] as boolean } : {}),
 			...(dependsOnKept ? { dependsOnKept: true as const } : {}),
 		};
 	}

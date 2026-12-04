@@ -396,8 +396,6 @@ export function buildFolderElementBody(
 	}
 	for (const [k, v] of Object.entries(carried)) {
 		if (k === "type" || k in body) continue; // the note's own value wins
-		// The hidden mark is the note's to say: a carried one (kept by an import before the note held the mark) is not written.
-		if (k === HIDDEN_KEY && v === true) continue;
 		body[k] = v;
 	}
 	if (!order) return body;
