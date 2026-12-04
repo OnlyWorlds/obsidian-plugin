@@ -1,6 +1,6 @@
 {
   "name": "onlyworlds-obsidian-plugin",
-  "version": "3.24.8",
+  "version": "3.25.0",
   "description": "Obsidian plugin for the OnlyWorlds worldbuilding framework",
   "main": "main.js",
   "type": "module",

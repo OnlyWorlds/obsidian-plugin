@@ -36,12 +36,15 @@ import { openSignIn, registerAccountCommands } from './account/sign-in';
 import { registerWaymarkCommands } from './Commands/WaymarkCommands';
 import { handleSchemeReturn, makeBrowserEnv } from './account/browser-env';
 import { SIGN_IN_ACTION, type BrowserSignInEnv } from './account/browser-sign-in';
+import { SECRET_FIELDS, SecretKeeper, diskForm, movedNotice, needsScrub, openSettings, refusedNotice, type KeeperReport, type SecretValues } from './settings/secret-keeper';
 
 export default class OnlyWorldsPlugin extends Plugin {
     noteLinker: NoteLinker;
     nameChanger: NameChanger;
     worldService: WorldService;
     settings: OnlyWorldsPluginSettings;
+    /** Present when this Obsidian has a secret store: the token, key and PIN live there, not in data.json. */
+    secretKeeper: SecretKeeper | null = null;
     pinCache: PinCache;
     statusBar: SyncStatusBar | null = null;
     ribbon: SyncRibbon | null = null;
@@ -406,11 +409,45 @@ export default class OnlyWorldsPlugin extends Plugin {
   }
 
   async loadSettings(): Promise<void> {
-      this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
+      const open = openSettings(this.app, Object.assign({}, DEFAULT_SETTINGS, await this.loadData()));
+      this.settings = open.settings;
+      this.secretKeeper = open.keeper;
+      await this.afterOpen(open.save ? () => this.saveSettings() : null, open.report);
+  }
+
+  /**
+   * Obsidian says data.json changed under us (Sync or git brought a file): only the secrets are read from it. Plain text
+   * that arrived (an older Obsidian's save) is moved into the store and scrubbed from the arriving file now, not at the
+   * next restart. Every other setting stays as this session holds it in memory, and the file keeps the arriving
+   * settings until the next real save; a secret the store refused stands as this session holds it.
+   */
+  async onExternalSettingsChange(): Promise<void> {
+      const keeper = this.secretKeeper;
+      if (!keeper) return;
+      const data = ((await this.loadData()) ?? {}) as Partial<OnlyWorldsPluginSettings>;
+      const { values, report } = keeper.fromDisk(data);
+      const mine: SecretValues = { apiKey: this.settings.apiKey, apiPin: this.settings.apiPin, accountToken: this.settings.accountToken, accountUsername: this.settings.accountUsername };
+      for (const f of SECRET_FIELDS) if (keeper.keeps(f)) mine[f] = values[f];
+      Object.assign(this.settings, mine);
+      await this.afterOpen(needsScrub(report) ? () => this.saveData({ ...data, ...keeper.toDisk(mine) }) : null, report);
+  }
+
+  /** What a start (or a Sync's new file) owes after the secrets were read: the file written without them, and the notices. A failed write is said in the console; the move is tried again at the next start. */
+  private async afterOpen(write: (() => Promise<void>) | null, report: KeeperReport): Promise<void> {
+      if (write) {
+          try {
+              await write();
+          } catch (error) {
+              console.error("OnlyWorlds: moving the keys into Obsidian's secret store could not be saved; tried again next start.", error);
+          }
+      }
+      const moved = report.moved.filter((f) => f !== 'accountUsername');
+      if (moved.length) new Notice(movedNotice(moved), 25000);
+      if (report.refused.some((f) => f !== 'accountUsername')) new Notice(refusedNotice(report.refused), 25000);
   }
 
   async saveSettings(): Promise<void> {
-      await this.saveData(this.settings);
+      await this.saveData(diskForm(this.settings, this.secretKeeper));
   }
 
   /**
