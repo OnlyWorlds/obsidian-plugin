@@ -275,7 +275,7 @@ export class ExportFolderCommand {
 		// note path -> ref index for wikilink resolution: a `[[link]]` names the
 		// note Obsidian resolves it to, never an element by name alone, so two
 		// same-name twins keep their own ids (round C, 3).
-		const elements: { type: string; payload: Record<string, unknown>; path: string; server: Record<string, unknown> }[] = [];
+		const elements: { type: string; payload: Record<string, unknown>; path: string; server: Record<string, unknown>; notHidden?: true }[] = [];
 		const failed: { path: string; reason: string }[] = [];
 		const byPath = new Map<string, ElementRef>();
 		// This world's notes by file name (lower case), for a link Obsidian
@@ -339,9 +339,12 @@ export class ExportFolderCommand {
 				// and only what it keeps (the folder spec §4.4 rule 1).
 				const payload: Record<string, unknown> = { ...parsed.fields, id: parsed.id, name: parsed.name };
 				if (parsed.knownOf) payload.known_of = true;
+				// The hidden mark goes out as the note holds it. A note with no boolean under `hidden` says nothing: what an older import
+				// carried goes out (buildFolderElementBody), so an upgrade never un-hides an element. A note that says false is not hidden.
+				if (parsed.hidden === true) payload.hidden = true;
 				// The server's keys the note carries go out beside its fields (3.10).
 				const server = folderServerFields(parsed.serverFields, parsed.knownOf);
-				elements.push({ type: parsed.category, payload, path: file.path, server });
+				elements.push({ type: parsed.category, payload, path: file.path, server, ...(parsed.hidden === false ? { notHidden: true as const } : {}) });
 				const ref = { id: parsed.id, name: parsed.name, type: parsed.category };
 				byPath.set(file.path, ref);
 				const key = file.basename.toLowerCase();
@@ -441,7 +444,7 @@ export class ExportFolderCommand {
 			const body = buildFolderElementBody(
 				el.type,
 				payload,
-				{ ...(carriedById[String(el.payload.id)] ?? {}), ...el.server },
+				{ ...(carriedById[String(el.payload.id)] ?? {}), ...(el.notHidden ? { hidden: undefined } : {}), ...el.server },
 				orderById[String(el.payload.id)]
 			);
 			const rel = paths.get(String(el.payload.id)) as string;

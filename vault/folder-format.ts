@@ -32,7 +32,7 @@
  * `[[name]]`. On import the reverse; an ow:// whose uuid does not resolve is
  * KEPT VERBATIM (never destroy a reference).
  */
-import { getCategorySchema, isExtensionKey, SERVER_FIELDS, type SchemaField } from "./element-transform";
+import { getCategorySchema, isExtensionKey, HIDDEN_KEY, SERVER_FIELDS, type SchemaField } from "./element-transform";
 import { nfc, simpleCaseFold } from "@onlyworlds/sdk";
 
 /**
@@ -74,6 +74,11 @@ export const SPATIAL_TYPES = new Set(["map", "pin", "zone", "marker"]);
  *
  * An unknown type (no schema) carries nothing here: the note passes every key
  * of an unknown type through as it is.
+ *
+ * The hidden mark, `hidden: true`, is no carried key: it stays with the
+ * element, so the note carries it (HIDDEN_KEY) and the export writes it from
+ * there. Only an older import's carried copy (a note that never held the mark)
+ * is still written by the export, unless the note says `hidden: false`.
  */
 export function splitCarriedFields(
 	type: string,
@@ -84,7 +89,7 @@ export function splitCarriedFields(
 	const kept: Record<string, unknown> = {};
 	const carried: Record<string, unknown> = {};
 	for (const [k, v] of Object.entries(payload)) {
-		if (k === "id" || k === "name" || isExtensionKey(k) || k in schema) kept[k] = v;
+		if (k === "id" || k === "name" || isExtensionKey(k) || k in schema || (k === HIDDEN_KEY && v === true)) kept[k] = v;
 		else carried[k] = v;
 	}
 	return { payload: kept, carried };

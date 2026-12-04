@@ -29,6 +29,8 @@ import {
 	likelyLinkField,
 	bodyTextFields,
 	SERVER_FIELDS,
+	HIDDEN_KEY,
+	isHiddenMarkValue,
 	OWN_PROPERTIES_KEY,
 	hasOwn,
 	serverFieldsOf,
@@ -130,6 +132,8 @@ export interface ParsedElement {
 	 * sent; the folder export writes them back (3.10).
 	 */
 	serverFields: Record<string, unknown>;
+	/** A boolean under `hidden` (HIDDEN_KEY): true is the mark, false says the note is not hidden. Never in `fields`, so never sent; the folder export writes the mark back. */
+	hidden?: boolean;
 	/**
 	 * The note's `### Depends on` section holds lines a person wrote (any
 	 * line but the generated ones): the section is not sent, so the CALLER
@@ -466,6 +470,7 @@ export async function readElement(
 			...(ownConflicts.length ? { ownConflicts: [...new Set(ownConflicts)] } : {}),
 			knownOf,
 			serverFields: serverFieldsOf(fm),
+			...(typeof fm[HIDDEN_KEY] === "boolean" ? { hidden: fm[HIDDEN_KEY] as boolean } : {}),
 			...(dependsOnKept ? { dependsOnKept: true as const } : {}),
 		};
 	}
@@ -799,8 +804,10 @@ export async function writeElementNote(
 	// `known_of` and its record are the writer's alone: set on a stub, gone on a whole write.
 	// The server's seven are the arriving element's (3.10): one the server
 	// now serves null (a former member's `changed_by` after the owner's
-	// edit) leaves the note, never kept from the last pull.
+	// edit) leaves the note, never kept from the last pull. So does the hidden mark of an element that arrives unhidden; a
+	// `hidden` that is no boolean is a person's own property and stays, as any other.
 	const ownedKeys = new Set<string>(["id", "name", KNOWN_OF_KEY, KNOWN_OF_WRITTEN_KEY, ...SERVER_FIELDS]);
+	if (isHiddenMarkValue(existingFm[HIDDEN_KEY])) ownedKeys.add(HIDDEN_KEY);
 	// The note's own `x_properties` (entries the pull kept there, or typed by hand) is the server's to replace only when the
 	// element arrives with a group; with none it stays, and the next save sends it.
 	if (OWN_PROPERTIES_KEY in data) ownedKeys.add(OWN_PROPERTIES_KEY);
@@ -841,10 +848,21 @@ export async function writeElementNote(
 			};
 		}
 	}
+	// The hidden mark takes the place of a `hidden` of the person's own (text, a number: no boolean): that value moves into
+	// the note's own group, which the next save sends whole, unless the group (arriving or kept) already holds a `hidden`
+	// entry. One the world's group removed (dropKeys) leaves as any other property does.
+	const ownHidden = existingFm[HIDDEN_KEY];
+	if (hasOwn(existingFm, HIDDEN_KEY) && ownHidden != null && !isHiddenMarkValue(ownHidden) && isHiddenMarkValue(merged[HIDDEN_KEY]) && !opts.dropKeys?.includes(HIDDEN_KEY)) {
+		const group = merged[OWN_PROPERTIES_KEY];
+		const held = group && typeof group === "object" && !Array.isArray(group) ? (group as Record<string, unknown>) : group == null ? {} : null;
+		if (held && !hasOwn(held, HIDDEN_KEY)) merged[OWN_PROPERTIES_KEY] = { ...held, [HIDDEN_KEY]: ownHidden };
+	}
 	// The server's keys close the block, after a person's own keys too (`tags`, a note's `type`): where a save's refresh puts
-	// them (withServerFieldLines), so the render of a saved note is the note and not the same lines in another order.
-	for (const k of SERVER_FIELDS) {
+	// them (withServerFieldLines), so the render of a saved note is the note and not the same lines in another order. The
+	// hidden mark sits just above them; a person's own `hidden` stays where it is.
+	for (const k of [HIDDEN_KEY, ...SERVER_FIELDS]) {
 		if (!hasOwn(merged, k)) continue;
+		if (k === HIDDEN_KEY && !isHiddenMarkValue(merged[k])) continue;
 		const held = merged[k];
 		delete merged[k];
 		merged[k] = held;
