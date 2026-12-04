@@ -1941,7 +1941,8 @@ export function apiDataToFrontmatter(
 			// property it would be gone at the next save, and the group with it.
 			const repeatsType = k === "type" && typeof v === "string" && normalizeCategory(v) === normalizeCategory(category);
 			// An entry named `hidden` that would read as the mark (a boolean), or whose place the mark takes (a hidden element), stays in the group.
-			const markTaken = k === HIDDEN_KEY && (isHiddenMarkValue(v) || data[HIDDEN_KEY] === true);
+			// A null one counts too: the reader leaves a bare `hidden:` out, so written as a property it would be gone at the next save.
+			const markTaken = k === HIDDEN_KEY && (isHiddenMarkValue(v) || v === null || data[HIDDEN_KEY] === true);
 			if (repeatsType || markTaken || isApiDroppedField(category, k) || ownNameIsTaken(k, schema, bodyField, content)) setOwn(kept, k, v);
 			else setOwn(content, k, v);
 		}

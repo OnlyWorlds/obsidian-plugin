@@ -193,6 +193,32 @@ test("★ a hidden element arrives over a note whose own hidden: text the world'
 	assert.deepEqual(parsed?.fields.x_properties, { hidden: "behind the curtain" }, "the next save would not send the text back");
 });
 
+test("★ a hidden element arrives over a note with a bare `hidden:` line: the mark takes its place and no empty entry is moved into x_properties", async () => {
+	const { app, vault } = makeApp();
+	await download(app, [upsert(zel({ hidden: undefined }))], 7);
+	const e = vault.files.get(ZEL_NOTE);
+	if (!e) throw new Error("no note");
+	e.content = e.content.replace("height: 182\n", "height: 182\nhidden:\n");
+	await download(app, [upsert(zel({ change_seq: 8 }), 8)], 8);
+	const content = vault.contentAt(ZEL_NOTE) ?? "";
+	assert.match(fmOf(content), /\nhidden: true\n/, content);
+	assert.ok(!/x_properties/.test(fmOf(content)), `an empty hidden was moved into the group:\n${content}`);
+	const parsed = await readElement(app, vault.getAbstractFileByPath(ZEL_NOTE) as unknown as TFile);
+	noHidden(parsed?.fields, "the next save's fields");
+});
+
+test("★ a world group entry hidden: null stays in the group (a bare hidden: line is never sent, so written as one the next save would drop it)", () => {
+	const plain = apiDataToFrontmatter({ id: IRE, name: "Ireena", x_properties: { hidden: null, mood: "dark" } }, "character", IRE);
+	assert.ok(!("hidden" in plain), JSON.stringify(plain));
+	assert.deepEqual(plain.x_properties, { hidden: null });
+	assert.deepEqual(frontmatterToPayloadFields(plain, "character"), { name: "Ireena", x_properties: { hidden: null, mood: "dark" } });
+	// Over a hidden element too, the mark takes the top-level place and the null entry stays in the group.
+	const both = apiDataToFrontmatter({ id: ZEL, name: "Zelraun", hidden: true, x_properties: { hidden: null, mood: "dark" } }, "character", ZEL);
+	assert.equal(both.hidden, true);
+	assert.deepEqual(both.x_properties, { hidden: null });
+	assert.deepEqual(frontmatterToPayloadFields(both, "character"), { name: "Zelraun", x_properties: { hidden: null, mood: "dark" } });
+});
+
 test("★ a hidden element arrives over a note whose own hidden: text was typed and never saved: the text is in the Kept edits copy", async () => {
 	const { app, vault } = makeApp();
 	const { hidden: _h, ...visible } = zel();
