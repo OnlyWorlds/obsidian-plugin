@@ -36,7 +36,7 @@ import { openSignIn, registerAccountCommands } from './account/sign-in';
 import { registerWaymarkCommands } from './Commands/WaymarkCommands';
 import { handleSchemeReturn, makeBrowserEnv } from './account/browser-env';
 import { SIGN_IN_ACTION, type BrowserSignInEnv } from './account/browser-sign-in';
-import { SecretKeeper, diskForm, movedNotice, openSettings } from './settings/secret-keeper';
+import { SecretKeeper, diskForm, missingNotice, movedNotice, openSettings, refusedNotice, type KeeperReport } from './settings/secret-keeper';
 
 export default class OnlyWorldsPlugin extends Plugin {
     noteLinker: NoteLinker;
@@ -412,8 +412,34 @@ export default class OnlyWorldsPlugin extends Plugin {
       const open = openSettings(this.app, Object.assign({}, DEFAULT_SETTINGS, await this.loadData()));
       this.settings = open.settings;
       this.secretKeeper = open.keeper;
-      if (open.save) await this.saveSettings();
-      if (open.report.moved.length) new Notice(movedNotice(open.report.moved), 20000);
+      await this.afterOpen(open.save, open.report);
+  }
+
+  /**
+   * Obsidian says data.json changed under us (Sync brought another device's file): read it again the way a start does,
+   * into the settings object everything already holds, so plain text that arrived is moved into the store and scrubbed
+   * from the file now, not at the next restart.
+   */
+  async onExternalSettingsChange(): Promise<void> {
+      const open = openSettings(this.app, Object.assign({}, DEFAULT_SETTINGS, await this.loadData()));
+      Object.assign(this.settings, open.settings);
+      this.secretKeeper = open.keeper;
+      await this.afterOpen(open.save, open.report);
+  }
+
+  /** What a start (or a Sync's new file) owes after the secrets were read: the file written without them, and the notices. A failed write is said in the console; the move is tried again at the next start. */
+  private async afterOpen(save: boolean, report: KeeperReport): Promise<void> {
+      if (save) {
+          try {
+              await this.saveSettings();
+          } catch (error) {
+              console.error("OnlyWorlds: moving the keys into Obsidian's secret store could not be saved; tried again next start.", error);
+          }
+      }
+      const moved = report.moved.filter((f) => f !== 'accountUsername');
+      if (moved.length) new Notice(movedNotice(moved), 25000);
+      if (report.refused.length) new Notice(refusedNotice(report.refused), 25000);
+      if (report.missing.length) new Notice(missingNotice(report.missing), 25000);
   }
 
   async saveSettings(): Promise<void> {

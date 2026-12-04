@@ -1,7 +1,9 @@
 /**
  * Keys out of the vault's files (#2633, ruled 2026-12-04): where Obsidian has a secret store, the account token, the
- * API key and a typed PIN live there and data.json holds them blank; where it has none, nothing changes. The store is
- * a fake with the real one's shape: app-wide, no delete, ids lowercase letters, digits and dashes.
+ * API key, a typed PIN (and the account name that rides with the token) live there and data.json holds them blank;
+ * where it has none, nothing changes. The store is a fake with the real one's shape: app-wide and per device, ids
+ * lowercase letters, digits and dashes. A vault's scope lives in that vault's own local storage on that device, never
+ * in data.json.
  */
 import "./support/obsidian-shim"; // MUST stay first: routes `obsidian` to the mock
 import { test } from "node:test";
@@ -11,13 +13,15 @@ import {
 	SecretKeeper,
 	diskForm,
 	keptWhere,
+	missingNotice,
 	movedNotice,
 	newScope,
 	openSettings,
+	refusedNotice,
+	scopeOf,
 	secretBackendOf,
 	secretId,
 	type SecretBackend,
-	type SecretValues,
 } from "../settings/secret-keeper";
 import { TOKEN_IN_STORE_NOTE, TOKEN_STORAGE_NOTE, tokenStorageNote } from "../account/account-api";
 
@@ -25,227 +29,348 @@ const KEY = "ow_k_7f3a9c21d4e85b60";
 const PIN = "4821";
 const TOKEN = "ow_a_91ce0b77aa31f2c4d85e";
 
-/** Obsidian's SecretStorage as far as the plugin sees it: one map for the whole app, ids checked, no delete. */
+/** Obsidian's SecretStorage as far as the plugin sees it: one map per device, ids checked. */
 class FakeStore implements SecretBackend {
 	map = new Map<string, string>();
-	sets = 0;
+	calls = 0;
 	getSecret(id: string): string | null {
 		return this.map.has(id) ? (this.map.get(id) as string) : null;
 	}
 	setSecret(id: string, secret: string): void {
 		if (!/^[a-z0-9-]+$/.test(id)) throw new Error("bad id " + id);
-		this.sets++;
+		this.calls++;
 		this.map.set(id, secret);
+	}
+	deleteSecret(id: string): void {
+		this.calls++;
+		this.map.delete(id);
 	}
 }
 
-function plain(over: Partial<SecretValues> = {}) {
-	return { apiKey: KEY, apiPin: PIN, accountToken: TOKEN, secretScope: "", accountUsername: "ada", defaultWorld: "Hyperion", ...over };
+/** A device: its store and one vault's local storage (a copied or synced vault is another vault there). */
+function device(store: unknown = new FakeStore()) {
+	const ls = new Map<string, unknown>();
+	return {
+		store,
+		ls,
+		app: {
+			secretStorage: store,
+			loadLocalStorage: (k: string) => (ls.has(k) ? ls.get(k) : null),
+			saveLocalStorage: (k: string, d: unknown) => void (d === null ? ls.delete(k) : ls.set(k, d)),
+		},
+	};
+}
+/** The same device's store seen from another vault (a copy opened on the same computer). */
+const otherVault = (d: ReturnType<typeof device>) => device(d.store);
+
+function plain(over: Record<string, unknown> = {}) {
+	return { apiKey: KEY, apiPin: PIN, accountToken: TOKEN, accountUsername: "ada", secretsKept: [] as string[], defaultWorld: "Hyperion", ...over };
 }
 function blank(over: Record<string, unknown> = {}) {
-	return { ...plain({ apiKey: "", apiPin: "", accountToken: "" }), ...over };
+	return { ...plain({ apiKey: "", apiPin: "", accountToken: "", accountUsername: "" }), ...over };
 }
-const appOf = (store: unknown) => ({ secretStorage: store });
 const bytes = (o: unknown) => JSON.stringify(o);
+const names = (store: FakeStore) => [...store.map.keys()];
 
-test("★ a vault with its keys in plain text moves all three to the store on first start, and data.json then holds none of them", () => {
-	const store = new FakeStore();
-	const open = openSettings(appOf(store), plain());
-	assert.deepEqual(open.report.moved, ["apiKey", "apiPin", "accountToken"]);
+test("★ a vault with its keys in plain text moves them to the store on first start, and data.json then holds none of them", () => {
+	const d = device();
+	const open = openSettings(d.app, plain());
+	assert.deepEqual(open.report.moved, ["apiKey", "apiPin", "accountToken", "accountUsername"]);
 	assert.equal(open.save, true);
 	assert.ok(open.keeper);
 	// the plugin keeps reading its settings in memory
 	assert.equal(open.settings.apiKey, KEY);
 	assert.equal(open.settings.accountToken, TOKEN);
+	assert.equal(open.settings.accountUsername, "ada");
 	const onDisk = diskForm(open.settings, open.keeper);
 	for (const secret of [KEY, PIN, TOKEN]) assert.equal(bytes(onDisk).includes(secret), false, "a secret is still in data.json");
-	// the rest of the settings is untouched
-	assert.equal(onDisk.defaultWorld, "Hyperion");
-	assert.equal(onDisk.accountUsername, "ada");
-	assert.match(onDisk.secretScope, /^[0-9a-f]{12}$/);
-	// and the store holds them under this vault's ids
-	for (const f of SECRET_FIELDS) assert.ok([...store.map.keys()].includes(secretId(open.settings.secretScope, f)));
+	assert.equal(onDisk.accountUsername, "", "the name rides with the token");
+	assert.deepEqual(onDisk.secretsKept, ["apiKey", "apiPin", "accountToken"]);
+	assert.equal(onDisk.defaultWorld, "Hyperion", "the rest is untouched");
+	// the scope is this vault's, on this device, and not in the file
+	const scope = scopeOf(d.app) as string;
+	assert.match(scope, /^[0-9a-f]{12}$/);
+	assert.equal(bytes(onDisk).includes(scope), false);
+	for (const f of SECRET_FIELDS) assert.ok(names(d.store as FakeStore).includes(secretId(scope, f)));
 });
 
 test("★ the next start reads them back from the store, data.json blank: signed in, and nothing is written", () => {
-	const store = new FakeStore();
-	const first = openSettings(appOf(store), plain());
+	const d = device();
+	const first = openSettings(d.app, plain());
 	const disk = diskForm(first.settings, first.keeper);
-	const before = store.sets;
-	const second = openSettings(appOf(store), { ...disk });
+	const before = (d.store as FakeStore).calls;
+	const second = openSettings(d.app, { ...disk });
 	assert.equal(second.settings.apiKey, KEY);
 	assert.equal(second.settings.apiPin, PIN);
 	assert.equal(second.settings.accountToken, TOKEN);
+	assert.equal(second.settings.accountUsername, "ada");
 	assert.equal(second.save, false, "a plain restart writes nothing");
 	assert.deepEqual(second.report.moved, []);
+	assert.deepEqual(second.report.missing, []);
 	diskForm(second.settings, second.keeper);
-	assert.equal(store.sets, before, "a save with nothing changed gives the store nothing");
+	assert.equal((d.store as FakeStore).calls, before, "a save with nothing changed gives the store nothing");
 });
 
-test("a fresh vault on a new Obsidian gets a scope, no notice, and a save that writes the scope", () => {
-	const store = new FakeStore();
-	const open = openSettings(appOf(store), blank());
+test("a fresh vault on a new Obsidian: no notice and no write; its scope is made in the vault's local storage", () => {
+	const d = device();
+	const open = openSettings(d.app, blank());
+	assert.equal(open.save, false);
 	assert.equal(open.report.moved.length, 0);
-	assert.equal(open.save, true);
-	assert.match(open.settings.secretScope, /^[0-9a-f]{12}$/);
-	assert.equal(store.sets, 0);
+	assert.match(String(d.ls.get("onlyworlds-secret-scope")), /^[0-9a-f]{12}$/);
+	assert.equal((d.store as FakeStore).calls, 0);
 });
 
 test("a key typed later goes to the store, not the file; a second, different key replaces the first", () => {
-	const store = new FakeStore();
-	const open = openSettings(appOf(store), blank());
+	const d = device();
+	const open = openSettings(d.app, blank());
 	open.settings.apiKey = KEY;
 	assert.equal(diskForm(open.settings, open.keeper).apiKey, "");
-	assert.equal(store.map.get(secretId(open.settings.secretScope, "apiKey")), KEY);
+	const id = secretId(open.keeper!.scope, "apiKey");
+	assert.equal((d.store as FakeStore).map.get(id), KEY);
 	open.settings.apiKey = "ow_k_second0000000000";
 	assert.equal(diskForm(open.settings, open.keeper).apiKey, "");
-	assert.equal(store.map.get(secretId(open.settings.secretScope, "apiKey")), "ow_k_second0000000000");
+	assert.equal((d.store as FakeStore).map.get(id), "ow_k_second0000000000");
 });
 
-test("signing out forgets the token in the store (no delete there: the empty string), and the next start is signed out", () => {
-	const store = new FakeStore();
-	const open = openSettings(appOf(store), plain());
+test("★ signing out takes the token and the name out of the store, drops it from the kept list, and the next start is signed out", () => {
+	const d = device();
+	const open = openSettings(d.app, plain());
 	open.settings.accountToken = "";
+	open.settings.accountUsername = "";
 	const disk = diskForm(open.settings, open.keeper);
-	assert.equal(store.map.get(secretId(open.settings.secretScope, "accountToken")), "");
-	const again = openSettings(appOf(store), { ...disk });
+	const store = d.store as FakeStore;
+	assert.equal(store.getSecret(secretId(open.keeper!.scope, "accountToken")), null, "taken out, not left as an empty entry");
+	assert.deepEqual(disk.secretsKept, ["apiKey", "apiPin"]);
+	const again = openSettings(d.app, { ...disk });
 	assert.equal(again.settings.accountToken, "");
 	assert.equal(again.settings.apiKey, KEY, "the others stay");
+	assert.deepEqual(again.report.missing, [], "a field signed out on purpose is not a missing one");
+});
+
+test("a store with no deleteSecret forgets a value as the empty string", () => {
+	const store = new FakeStore();
+	delete (store as { deleteSecret?: unknown }).deleteSecret;
+	Object.defineProperty(store, "deleteSecret", { value: undefined });
+	const d = device(store);
+	const open = openSettings(d.app, plain());
+	open.settings.accountToken = "";
+	diskForm(open.settings, open.keeper);
+	assert.equal(store.getSecret(secretId(open.keeper!.scope, "accountToken")), "");
+	assert.equal(openSettings(d.app, blank({ secretsKept: ["apiKey"] })).settings.accountToken, "");
 });
 
 test("★ a store that throws leaves the keys in data.json, says which, and a later save with a working store moves them", () => {
-	const store = new FakeStore();
+	const inner = new FakeStore();
 	let broken = true;
 	const backend: SecretBackend = {
-		getSecret: (id) => store.getSecret(id),
+		getSecret: (id) => inner.getSecret(id),
 		setSecret: (id, v) => {
 			if (broken) throw new Error("keychain locked");
-			store.setSecret(id, v);
+			inner.setSecret(id, v);
 		},
 	};
-	const open = openSettings(appOf(backend), plain());
-	assert.deepEqual(open.report.refused, ["apiKey", "apiPin", "accountToken"]);
+	const d = device(backend);
+	const open = openSettings(d.app, plain());
+	assert.deepEqual(open.report.refused, ["apiKey", "apiPin", "accountToken", "accountUsername"]);
 	assert.deepEqual(open.report.moved, []);
 	assert.equal(open.keeper!.allKept, false);
 	const disk = diskForm(open.settings, open.keeper);
 	assert.equal(disk.apiKey, KEY, "never lost");
 	assert.equal(disk.accountToken, TOKEN);
+	assert.deepEqual(disk.secretsKept, [], "what the store does not hold is not listed as kept");
 	assert.equal(tokenStorageNote({ secretKeeper: open.keeper }), TOKEN_STORAGE_NOTE, "and the words say it is in the file");
+	assert.match(keptWhere({ secretKeeper: open.keeper }, "apiKey"), /did not take it/);
 	broken = false;
 	const healed = diskForm(open.settings, open.keeper);
 	assert.equal(healed.apiKey, "");
-	assert.equal(store.map.get(secretId(open.settings.secretScope, "apiKey")), KEY);
+	assert.equal(inner.map.get(secretId(open.keeper!.scope, "apiKey")), KEY);
 	assert.equal(open.keeper!.allKept, true);
 });
 
 test("★ a store that takes the write and reads back something else is refused like a throw (a lying store)", () => {
 	const lying: SecretBackend = { getSecret: () => null, setSecret: () => undefined };
-	const open = openSettings(appOf(lying), plain());
+	const open = openSettings(device(lying).app, plain());
 	assert.deepEqual(open.report.moved, []);
-	assert.equal(open.report.refused.length, 3);
+	assert.equal(open.report.refused.length, 4);
 	assert.equal(diskForm(open.settings, open.keeper).accountToken, TOKEN);
-	assert.equal(open.save, true, "the scope is still written");
 });
 
-test("one field refused, two kept: only the refused one stays in the file", () => {
-	const store = new FakeStore();
+test("one field refused, the rest kept: only the refused one stays in the file", () => {
+	const inner = new FakeStore();
 	const backend: SecretBackend = {
-		getSecret: (id) => store.getSecret(id),
+		getSecret: (id) => inner.getSecret(id),
 		setSecret: (id, v) => {
 			if (id.endsWith("api-pin")) throw new Error("no");
-			store.setSecret(id, v);
+			inner.setSecret(id, v);
 		},
 	};
-	const open = openSettings(appOf(backend), plain());
-	assert.deepEqual(open.report.moved, ["apiKey", "accountToken"]);
+	const open = openSettings(device(backend).app, plain());
 	assert.deepEqual(open.report.refused, ["apiPin"]);
 	const disk = diskForm(open.settings, open.keeper);
 	assert.equal(disk.apiKey, "");
 	assert.equal(disk.accountToken, "");
 	assert.equal(disk.apiPin, PIN);
+	assert.deepEqual(disk.secretsKept, ["apiKey", "accountToken"]);
 });
 
-test("a store whose read throws at start is read as empty: signed out, nothing thrown", () => {
+test("★ a store whose read throws at start reads as empty, and no later save of what was not changed touches the store (a read failure never wipes it)", () => {
+	const inner = new FakeStore();
+	const first = device(inner);
+	const moved = openSettings(first.app, plain());
+	const disk = diskForm(moved.settings, moved.keeper);
+	let reading = false;
+	let writes = 0;
 	const backend: SecretBackend = {
-		getSecret: () => {
-			throw new Error("locked");
+		getSecret: (id) => {
+			if (reading) throw new Error("locked");
+			return inner.getSecret(id);
 		},
-		setSecret: () => undefined,
+		setSecret: (id, v) => {
+			writes++;
+			inner.setSecret(id, v);
+		},
+		deleteSecret: (id) => {
+			writes++;
+			inner.deleteSecret(id);
+		},
 	};
-	const open = openSettings(appOf(backend), blank({ secretScope: "abc123abc123" }));
+	const d = device(backend);
+	d.ls.set("onlyworlds-secret-scope", first.ls.get("onlyworlds-secret-scope"));
+	reading = true;
+	const open = openSettings(d.app, { ...disk });
 	assert.equal(open.settings.accountToken, "");
+	diskForm(open.settings, open.keeper); // an unrelated save
+	assert.equal(writes, 0, "nothing was given to the store for a value nobody changed");
+	reading = false;
+	assert.equal(inner.getSecret(secretId(first.ls.get("onlyworlds-secret-scope") as string, "accountToken")), TOKEN);
 });
 
-test("two vaults share one store and never see each other's keys; one vault's scope is stable across starts", () => {
-	const store = new FakeStore();
-	const a = openSettings(appOf(store), plain());
-	const b = openSettings(appOf(store), plain({ apiKey: "ow_k_other000000000000", accountToken: "ow_a_other0000000000000" }));
-	assert.notEqual(a.settings.secretScope, b.settings.secretScope);
-	const diskA = diskForm(a.settings, a.keeper);
-	const diskB = diskForm(b.settings, b.keeper);
-	const aAgain = openSettings(appOf(store), { ...diskA });
-	const bAgain = openSettings(appOf(store), { ...diskB });
+test("★ two vaults on one device never see each other's keys; a copy of a vault opened on the same device starts with none of the original's", () => {
+	const a = device();
+	const first = openSettings(a.app, plain());
+	const diskA = diskForm(first.settings, first.keeper);
+	const b = otherVault(a);
+	const second = openSettings(b.app, plain({ apiKey: "ow_k_other000000000000", accountToken: "ow_a_other0000000000000", accountUsername: "bob" }));
+	assert.notEqual(second.keeper!.scope, first.keeper!.scope);
+	const aAgain = openSettings(a.app, { ...diskA });
 	assert.equal(aAgain.settings.apiKey, KEY);
-	assert.equal(bAgain.settings.apiKey, "ow_k_other000000000000");
-	assert.equal(aAgain.settings.secretScope, a.settings.secretScope);
+	assert.equal(aAgain.settings.accountUsername, "ada");
+	// the copy: the original's blank data.json, in a vault this device has not met
+	const copy = openSettings(otherVault(a).app, { ...diskA });
+	assert.equal(copy.settings.apiKey, "");
+	assert.equal(copy.settings.accountToken, "");
+	assert.deepEqual(copy.report.missing, ["apiKey", "apiPin", "accountToken"], "and says so");
 });
 
-test("a data.json that Sync brought from an old Obsidian (plain again) moves in again, and the plain value wins over a stale store", () => {
-	const store = new FakeStore();
-	const first = openSettings(appOf(store), plain());
+test("★ Sync: a file written on one device opened on another says what is missing there, once, and never pairs one device's token with another's name", () => {
+	const laptop = device();
+	const l = openSettings(laptop.app, plain());
+	const fileFromLaptop = diskForm(l.settings, l.keeper);
+	const phone = device();
+	const p = openSettings(phone.app, { ...fileFromLaptop });
+	assert.equal(p.settings.accountToken, "");
+	assert.equal(p.settings.accountUsername, "", "no name without its token");
+	assert.deepEqual(p.report.missing, ["apiKey", "apiPin", "accountToken"]);
+	assert.equal(p.save, true);
+	const written = diskForm(p.settings, p.keeper);
+	assert.deepEqual(written.secretsKept, [], "the file is rewritten without them, so the notice comes once");
+	assert.deepEqual(openSettings(phone.app, { ...written }).report.missing, []);
+	// the phone signs in as bob and its file reaches the laptop: the laptop keeps ada with her own token
+	p.settings.accountToken = "ow_a_bob00000000000000";
+	p.settings.accountUsername = "bob";
+	const fileFromPhone = diskForm(p.settings, p.keeper);
+	const back = openSettings(laptop.app, { ...fileFromPhone });
+	assert.equal(back.settings.accountToken, TOKEN);
+	assert.equal(back.settings.accountUsername, "ada");
+});
+
+test("★ plain text beside a value the store already holds: the store's wins and the file is scrubbed; the same value is scrubbed without a notice", () => {
+	const d = device();
+	const first = openSettings(d.app, plain());
 	diskForm(first.settings, first.keeper);
-	const synced = { ...first.settings, apiKey: "ow_k_newer00000000000", apiPin: "", accountToken: "" };
-	const again = openSettings(appOf(store), synced);
-	assert.deepEqual(again.report.moved, ["apiKey"]);
-	assert.equal(again.settings.apiKey, "ow_k_newer00000000000");
-	assert.equal(again.settings.accountToken, TOKEN, "the others still come from the store");
+	// an older data.json (Sync, a git restore) with the key as it was, while the store holds a newer one
+	first.settings.apiKey = "ow_k_newer00000000000";
+	diskForm(first.settings, first.keeper);
+	const stale = blank({ apiKey: KEY, accountToken: TOKEN, secretsKept: [] });
+	const again = openSettings(d.app, stale);
+	assert.deepEqual(again.report.kept, ["apiKey"]);
+	assert.deepEqual(again.report.scrubbed, ["accountToken"]);
+	assert.deepEqual(again.report.moved, [], "nothing new to say");
+	assert.equal(again.settings.apiKey, "ow_k_newer00000000000", "the newer typed value is not overwritten");
+	assert.equal(again.save, true, "and the file is rewritten without the plain text");
 	assert.equal(diskForm(again.settings, again.keeper).apiKey, "");
+	assert.equal(bytes(diskForm(again.settings, again.keeper)).includes(KEY), false);
 });
 
-test("★ an Obsidian with no secret store, or a half one, changes nothing: the keys stay in data.json, no scope, no keeper", () => {
-	for (const app of [{}, appOf(undefined), appOf({}), appOf({ getSecret: () => null }), null, undefined]) {
-		assert.equal(secretBackendOf(app), null);
-		const open = openSettings(app, plain());
+test("an Obsidian with no secret store, a half one, or no local storage changes nothing: the keys stay in data.json, no keeper", () => {
+	const ls = { loadLocalStorage: () => null, saveLocalStorage: () => undefined };
+	for (const app of [{ ...ls }, { ...ls, secretStorage: undefined }, { ...ls, secretStorage: {} }, { ...ls, secretStorage: { getSecret: () => null } }, { secretStorage: new FakeStore() }, null, undefined]) {
+		const open = openSettings(app, plain({ secretsKept: ["apiKey"] }));
 		assert.equal(open.keeper, null);
 		assert.equal(open.save, false);
-		assert.equal(open.settings.secretScope, "", "no scope written where there is no store");
 		assert.equal(diskForm(open.settings, open.keeper).apiKey, KEY);
 		assert.equal(diskForm(open.settings, open.keeper).accountToken, TOKEN);
+		assert.deepEqual(diskForm(open.settings, open.keeper).secretsKept, ["apiKey"], "an older Obsidian does not touch the list");
 	}
+	assert.equal(secretBackendOf({ secretStorage: {} }), null);
 });
 
 test("a downgrade after the move: the file holds them blank, the old Obsidian reads them as not set, nothing throws", () => {
-	const store = new FakeStore();
-	const first = openSettings(appOf(store), plain());
+	const d = device();
+	const first = openSettings(d.app, plain());
 	const disk = diskForm(first.settings, first.keeper);
 	const old = openSettings({}, { ...disk });
 	assert.equal(old.settings.accountToken, "");
 	assert.equal(old.settings.apiKey, "");
-	assert.equal(old.settings.secretScope, first.settings.secretScope, "the scope is kept for the day the store comes back");
 });
 
-test("secret ids are valid for the real store: lowercase letters, digits and dashes, one per field and scope", () => {
+test("secret ids are valid for the store; a scope is stable in a vault's local storage and differs between vaults", () => {
 	const scope = newScope();
 	const ids = SECRET_FIELDS.map((f) => secretId(scope, f));
 	for (const id of ids) assert.match(id, /^[a-z0-9-]+$/);
-	assert.equal(new Set(ids).size, 3);
-	assert.notEqual(newScope(), newScope());
+	assert.equal(new Set(ids).size, 4);
+	const d = device();
+	assert.equal(scopeOf(d.app), scopeOf(d.app));
+	assert.notEqual(scopeOf(d.app), scopeOf(device().app));
+	d.ls.set("onlyworlds-secret-scope", "not a scope");
+	assert.match(scopeOf(d.app) as string, /^[0-9a-f]{12}$/, "a damaged value is replaced");
 });
 
-test("the words: the notice names what moved and that the store is this device's; settings and the sign-in dialog say where each is", () => {
-	const text = movedNotice(["apiKey", "accountToken"]);
-	assert.match(text, /API key, account token/);
-	assert.match(text, /another device/);
-	const store = new FakeStore();
-	const open = openSettings(appOf(store), plain());
+test("the words: what moved, that the store is this device's and old copies remain; what is missing here; what a store refused; where each field is kept", () => {
+	const moved = movedNotice(["apiKey", "accountToken", "accountUsername"]);
+	assert.match(moved, /API key, account token out of/);
+	assert.match(moved, /on another device, enter it again/);
+	assert.match(moved, /git history/);
+	assert.doesNotMatch(moved, /account name/);
+	assert.match(missingNotice(["apiKey", "accountToken"]), /API key, account token for this vault are kept in Obsidian's secret store on another device/);
+	assert.match(refusedNotice(["apiPin"]), /did not take your PIN/);
+	const d = device();
+	const open = openSettings(d.app, plain());
 	assert.equal(tokenStorageNote({ secretKeeper: open.keeper }), TOKEN_IN_STORE_NOTE);
 	assert.match(keptWhere({ secretKeeper: open.keeper }, "apiKey"), /secret store on this device/);
 	assert.match(keptWhere({ secretKeeper: null }, "apiKey"), /1\.11\.4/);
 	assert.equal(tokenStorageNote({ secretKeeper: null }), TOKEN_STORAGE_NOTE);
 });
 
-test("a keeper built on its own: keeps() is true for every field until the store refuses one", () => {
-	const k = new SecretKeeper(new FakeStore(), "abcabcabcabc");
+test("a keeper holds every field until the store refuses one, and refuses it on the write that fails", () => {
+	const inner = new FakeStore();
+	let refuse = false;
+	const k = new SecretKeeper(
+		{
+			getSecret: (id) => inner.getSecret(id),
+			setSecret: (id, v) => {
+				if (refuse) throw new Error("no");
+				inner.setSecret(id, v);
+			},
+		},
+		"abcabcabcabc"
+	);
 	assert.ok(SECRET_FIELDS.every((f) => k.keeps(f)));
 	assert.equal(k.allKept, true);
+	const v = { apiKey: KEY, apiPin: "", accountToken: "", accountUsername: "" };
+	assert.equal(k.toDisk(v).apiKey, "");
+	refuse = true;
+	assert.equal(k.toDisk({ ...v, apiKey: "ow_k_changed0000000000" }).apiKey, "ow_k_changed0000000000");
+	assert.equal(k.keeps("apiKey"), false);
+	assert.equal(k.keeps("apiPin"), true);
 });
