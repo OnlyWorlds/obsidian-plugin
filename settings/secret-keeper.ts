@@ -20,8 +20,8 @@
  * When data.json holds a plain value beside a different one in the store, the store's wins: every save of this plugin
  * writes the file blank, so a plain value beside a stored one is a restored or older file (a git checkout of the vault,
  * a backup, a rolled-back plugin), not a newer one. The one way this plugin leaves a plain value beside a stored one is a
- * save the store refused, and then the old stored value is cleared at once (best effort), so it cannot outlive the
- * refusal. The file is scrubbed either way.
+ * save the store refused, and then the old stored value is cleared at once (best effort: a store that refuses the
+ * delete as well keeps it, and the person enters the value again). The file is scrubbed either way.
  */
 
 /** `accountUsername` is not secret: it rides with the token so a synced file never pairs one device's token with another's name. */
@@ -111,7 +111,7 @@ export class SecretKeeper {
 		return this.onDisk.size === 0;
 	}
 
-	private put(field: SecretField, value: string): boolean {
+	private put(field: SecretField, value: string, clearOnFail = false): boolean {
 		const id = secretId(this.scope, field);
 		try {
 			// A forgotten value is taken out of the store where the store can (an empty entry would sit in its list), else it is the empty string.
@@ -119,11 +119,11 @@ export class SecretKeeper {
 			else this.backend.setSecret(id, value);
 			const back = this.backend.getSecret(id);
 			if ((back ?? "") !== value) {
-				this.clearQuietly(id);
+				if (clearOnFail) this.clearQuietly(id);
 				return false;
 			}
 		} catch {
-			this.clearQuietly(id);
+			if (clearOnFail) this.clearQuietly(id);
 			return false;
 		}
 		this.given[field] = value;
@@ -167,8 +167,10 @@ export class SecretKeeper {
 				report.scrubbed.push(f);
 			} else if (plain) {
 				values[f] = plain;
-				if (this.put(f, plain)) report.moved.push(f);
-				else {
+				if (this.put(f, plain)) {
+					this.onDisk.delete(f);
+					report.moved.push(f);
+				} else {
 					this.onDisk.add(f);
 					report.refused.push(f);
 				}
@@ -189,7 +191,7 @@ export class SecretKeeper {
 		for (const f of SECRET_FIELDS) {
 			const v = values[f] ?? "";
 			if (this.given[f] !== v || this.onDisk.has(f)) {
-				if (this.put(f, v)) this.onDisk.delete(f);
+				if (this.put(f, v, true)) this.onDisk.delete(f);
 				else this.onDisk.add(f);
 			}
 			if (!this.onDisk.has(f)) out[f] = "";
@@ -242,10 +244,11 @@ const list = (fields: SecretField[]) => fields.filter((f) => f !== "accountUsern
 
 /** The words for a first move, shown once (it can only happen when data.json had a value in plain text). */
 export function movedNotice(moved: SecretField[]): string {
+	const renew = [moved.includes("apiKey") ? "make a new API key" : "", moved.includes("accountToken") ? "sign out and sign in again for a new token" : ""].filter(Boolean).join(" and ");
 	return (
-		`OnlyWorlds moved your ${list(moved)} out of this vault's files into Obsidian's secret store, so a tool pointed at the vault cannot read it from there. ` +
-		`The store belongs to this device: on another device (and in a vault copied or re-added here) sign in and enter it again. Copies the vault held before (a backup, git history, Sync's version history) still hold the old values: ` +
-		`if the vault was shared, make a new API key and sign out and sign in again for a new token.`
+		`OnlyWorlds moved your ${list(moved)} out of this vault's files into Obsidian's secret store, so a tool pointed at the vault cannot read ${moved.length > 1 ? "them" : "it"} from there. ` +
+		`The store belongs to this device: on another device (and in a vault copied or re-added here) sign in and enter ${moved.length > 1 ? "them" : "it"} again. Copies the vault held before (a backup, git history, Sync's version history) still hold the old values` +
+		(renew ? `: if the vault was shared, ${renew}.` : ".")
 	);
 }
 

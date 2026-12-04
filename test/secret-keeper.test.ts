@@ -341,9 +341,11 @@ test("secret ids are valid for the store; a scope is stable in a vault's local s
 test("the words: what moved, that the store is this device's and old copies remain; what a store refused; where each field is kept", () => {
 	const moved = movedNotice(["apiKey", "accountToken", "accountUsername"]);
 	assert.match(moved, /API key, account token out of/);
-	assert.match(moved, /on another device .* sign in and enter it again/);
+	assert.match(moved, /on another device .* sign in and enter them again/);
 	assert.match(moved, /git history/);
 	assert.doesNotMatch(moved, /account name/);
+	assert.match(moved, /make a new API key and sign out and sign in again for a new token/);
+	assert.doesNotMatch(movedNotice(["apiPin"]), /new API key|new token/, "a PIN alone needs no renewing advice");
 	assert.match(refusedNotice(["apiPin"]), /did not take your PIN/);
 	const d = device();
 	const open = openSettings(d.app, plain());
@@ -429,4 +431,49 @@ test("a local storage that does not keep the scope gives no keeper (it would sig
 test("refusedNotice names only real secrets and counts them: a token refused with its name reads as one thing", () => {
 	assert.match(refusedNotice(["accountToken", "accountUsername"]), /did not take your account token, so it stays/);
 	assert.match(refusedNotice(["apiKey", "apiPin", "accountUsername"]), /API key, PIN, so they stay/);
+});
+
+test("at start a refused move never clears what the store held (only a save's refusal does): a failed read plus an old plain file leaves the stored value", () => {
+	const inner = new FakeStore();
+	const first = device(inner);
+	const opened = openSettings(first.app, plain());
+	diskForm(opened.settings, opened.keeper);
+	let readFails = true;
+	const backend: SecretBackend = {
+		getSecret: (id) => {
+			if (readFails) throw new Error("locked");
+			return inner.getSecret(id);
+		},
+		setSecret: () => {
+			throw new Error("locked");
+		},
+		deleteSecret: (id) => inner.deleteSecret(id),
+	};
+	const d = device(backend);
+	d.ls.set("onlyworlds-secret-scope", first.ls.get("onlyworlds-secret-scope"));
+	const open = openSettings(d.app, blank({ accountToken: "ow_a_oldfromgit00000000" }));
+	assert.deepEqual(open.report.refused, ["accountToken"]);
+	readFails = false;
+	assert.equal(inner.getSecret(secretId(first.ls.get("onlyworlds-secret-scope") as string, "accountToken")), TOKEN, "the good stored token survived the start");
+});
+
+test("a field the store refused earlier and takes later (an external file with it in plain text) is marked kept again", () => {
+	const inner = new FakeStore();
+	let broken = true;
+	const backend: SecretBackend = {
+		getSecret: (id) => inner.getSecret(id),
+		setSecret: (id, v) => {
+			if (broken) throw new Error("no");
+			inner.setSecret(id, v);
+		},
+	};
+	const d = device(backend);
+	const open = openSettings(d.app, blank());
+	open.settings.apiKey = KEY;
+	diskForm(open.settings, open.keeper);
+	assert.equal(open.keeper!.keeps("apiKey"), false);
+	broken = false;
+	const { report } = open.keeper!.fromDisk({ apiKey: "ow_k_arrived000000000000", apiPin: "", accountToken: "", accountUsername: "" });
+	assert.deepEqual(report.moved, ["apiKey"]);
+	assert.equal(open.keeper!.keeps("apiKey"), true);
 });
