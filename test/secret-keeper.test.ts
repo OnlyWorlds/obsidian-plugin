@@ -1,5 +1,5 @@
 /**
- * Keys out of the vault's files (#2633, ruled 2026-12-04): where Obsidian has a secret store, the account token, the
+ * Keys out of the vault's files (3.25.0): where Obsidian has a secret store, the account token, the
  * API key, a typed PIN (and the account name that rides with the token) live there and data.json holds them blank;
  * where it has none, nothing changes. The store is a fake with the real one's shape: app-wide and per device, ids
  * lowercase letters, digits and dashes. A vault's scope lives in that vault's own local storage on that device, never

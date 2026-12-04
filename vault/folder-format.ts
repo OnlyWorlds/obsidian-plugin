@@ -77,7 +77,8 @@ export const SPATIAL_TYPES = new Set(["map", "pin", "zone", "marker"]);
  *
  * The hidden mark, `hidden: true`, is no carried key: it stays with the
  * element, so the note carries it (HIDDEN_KEY) and the export writes it from
- * there.
+ * there. Only an older import's carried copy (a note that never held the mark)
+ * is still written by the export, unless the note says `hidden: false`.
  */
 export function splitCarriedFields(
 	type: string,

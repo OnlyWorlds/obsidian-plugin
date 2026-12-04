@@ -7,7 +7,8 @@
  * - No send path sends it from a note: not Save (update, create, the create-first /bulk), not auto-sync, not Upload
  *   (PATCH and /bulk), not Copy's data; nor does it ride inside `x_properties`.
  * - The folder export writes it from the note; Import puts it in the note, not the carried copy, so a round trip
- *   keeps it and never adds it.
+ *   keeps it and never adds it. An older import's carried copy (its note never held the mark) is still written, unless
+ *   the note says `hidden: false` (which the next pull removes again: the pull writes only `true`).
  * - A note the pull wrote with the mark is no edit: the next pull copies nothing, and a save of it is marked.
  *
  * Not here: sync/hidden-on-server.ts (elements hidden FROM this reader, stubbed), which this does not change.
@@ -544,7 +545,7 @@ test("★ an older import's note that says nothing about hidden exports the carr
 	e.content = plain.replace(/^---\n/, "---\nhidden: true\n");
 	const said = await exported(app, "Barovia");
 	assert.equal(said.find((b) => b.id === ZEL)?.hidden, true);
-	// The note says it is not hidden: a hidden: false line is the person's or the pull's word, and the carried copy does not override it.
+	// The note says it is not hidden (a line typed; the pull never writes false and removes it at the next Download): the carried copy does not override it.
 	e.content = plain.replace(/^---\n/, "---\nhidden: false\n");
 	const unhidden = await exported(app, "Barovia");
 	assert.ok(!("hidden" in (unhidden.find((b) => b.id === ZEL) ?? {})), JSON.stringify(unhidden.find((b) => b.id === ZEL)));
