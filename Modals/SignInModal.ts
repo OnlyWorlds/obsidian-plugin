@@ -1,6 +1,6 @@
 import { App, Modal, Notice } from 'obsidian';
 import { applyMobileModal, suppressAutofocus } from './mobile';
-import { TOKEN_STORAGE_NOTE, signIn, signedInLabel } from '../account/account-api';
+import { tokenStorageNote, signIn, signedInLabel } from '../account/account-api';
 import { SIGN_IN_WAITING, beginBrowserSignIn, completeFromUrl, waitForSchemeReturn, type BrowserSignInEnv } from '../account/browser-sign-in';
 
 /** Account settings on onlyworlds.com; a signed-out visitor goes through the login page and back. */
@@ -20,6 +20,8 @@ export function openInBrowser(url: string): void {
 export interface SignInStore {
     settings: { accountToken: string; accountUsername: string };
     saveSettings(): Promise<void>;
+    /** Present when this Obsidian keeps the token in its secret store: the dialog says so. */
+    secretKeeper?: { keeps(field: 'accountToken'): boolean } | null;
     /** Present when the vault can sign in through the browser; a store without it shows the paste field alone. */
     browserEnv?(): BrowserSignInEnv | null;
 }
@@ -60,7 +62,7 @@ export class SignInModal extends Modal {
             placeholder: 'ow_a_…',
             cls: 'ow-sign-in-token',
         });
-        contentEl.createEl('p', { text: TOKEN_STORAGE_NOTE, cls: 'ow-account-hint' });
+        contentEl.createEl('p', { text: tokenStorageNote(this.store), cls: 'ow-account-hint' });
         const message = contentEl.createEl('p', { cls: 'ow-sign-in-message' });
 
         const links = contentEl.createDiv({ cls: 'ow-sign-in-links' });

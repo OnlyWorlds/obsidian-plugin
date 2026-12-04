@@ -1,9 +1,10 @@
 /**
  * Plugin settings persisted in Obsidian's data.json.
  *
- * The API key is persisted (masked in the UI). The PIN is persisted only when the user
- * types one in the settings tab; left empty, it is asked once per session and held in
- * memory (see auth/pin-cache.ts, which tries the persisted PIN first).
+ * The API key, the account token and the PIN are kept in Obsidian's secret store where this Obsidian has one
+ * (settings/secret-keeper.ts); otherwise they are persisted here (masked in the UI). The PIN is kept only when
+ * the user types one in the settings tab; left empty, it is asked once per session and held in memory (see
+ * auth/pin-cache.ts, which tries the persisted PIN first).
  */
 export interface OnlyWorldsPluginSettings {
 	apiKey: string;
@@ -119,6 +120,7 @@ export interface OnlyWorldsPluginSettings {
 	 * element (found by reading the world's notes once), not only those it links to.
 	 */
 	canvasIncomingLinks: boolean;
+
 }
 
 export const DEFAULT_SETTINGS: OnlyWorldsPluginSettings = {
