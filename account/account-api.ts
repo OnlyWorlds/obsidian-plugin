@@ -276,7 +276,8 @@ export async function signOut(store: AccountStore): Promise<{ revoked: boolean; 
 		if (mine.length !== 1) return { revoked: false, message: byHand };
 		await owRequest("DELETE", `/account/tokens/${encodeURIComponent(mine[0].id)}`, { token });
 		return { revoked: true, message: "Signed out, and the token was revoked on onlyworlds.com." };
-	} catch {
+	} catch (e) {
+		if (isRevokedAnswer(e)) return { revoked: true, message: "Signed out. That token was already revoked on onlyworlds.com." };
 		return { revoked: false, message: byHand };
 	}
 }
@@ -443,10 +444,10 @@ export async function createAccountWorld(
 			try {
 				return (await client.createAccountWorld({ name, pin, ...named })) as CreatedWorld;
 			} catch (e2) {
-				throw networkWords(e2, "The world could not be created. Try again.");
+				throw networkWords(e2, "The world could not be created. Try again.", true);
 			}
 		}
-		throw networkWords(e, "The world could not be created. Try again.");
+		throw networkWords(e, "The world could not be created. Try again.", true);
 	}
 }
 

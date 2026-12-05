@@ -15,7 +15,11 @@ export function isRevokedAnswer(e: unknown): boolean {
 
 /** A world key was revoked: Download and Upload say so instead of "Invalid PIN or API key". */
 export const WORLD_KEY_REVOKED =
-	"This world's key was revoked on OnlyWorlds. Make a new key on onlyworlds.com, on the world's keys page, and put it in World.md, then try again.";
+	"This world's key was revoked on OnlyWorlds. Make a new key on onlyworlds.com, on the world's Access page under Keys, and put it in World.md, then try again.";
+
+/** The same for Download, which takes the key typed into its dialog, not the one in World.md. */
+export const WORLD_KEY_REVOKED_DOWNLOAD =
+	"This world's key was revoked on OnlyWorlds. Make a new key on onlyworlds.com, on the world's Access page under Keys, then download again with it.";
 
 /** A token just pasted to sign in is one OnlyWorlds says was revoked. */
 export const PASTED_TOKEN_REVOKED =
@@ -23,4 +27,4 @@ export const PASTED_TOKEN_REVOKED =
 
 /** The vault's account token was revoked (Sign out everywhere, a Revoke on the account page): the sign-in ended. */
 export const ACCOUNT_TOKEN_REVOKED =
-	"OnlyWorlds no longer accepts this vault's sign-in: its token was revoked. In the plugin's settings, press Sign out, then Sign in again, then try again.";
+	"OnlyWorlds no longer accepts this vault's sign-in: its token was revoked. In the plugin's settings press Sign out, then run the Sign in command (or Download world) to sign in again, then try again.";
