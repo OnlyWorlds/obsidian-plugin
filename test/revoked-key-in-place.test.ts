@@ -141,7 +141,7 @@ test("★ World.md's key changes between the test and the write (a live key past
 	assert.deepEqual(deletes(), [`/account/worlds/${OWNED}/keys/k1`]);
 	assert.deepEqual(keysSentTo("/changes"), [], "a pull ran");
 	assert.ok(
-		__notices.includes("Hyperion was not downloaded: the World.md of Hyperion changed meanwhile, so its key was not replaced. The new key made for it was revoked."),
+		__notices.includes("Hyperion was not downloaded: the World.md of Hyperion changed meanwhile, so its key was not replaced. The new key made for it was revoked. Download it again."),
 		JSON.stringify(__notices),
 	);
 	assert.ok(!__notices.some((n) => /was replaced by/.test(n)));
@@ -161,7 +161,7 @@ test("★ the World.md write fails: the minted key is revoked, the user is told,
 	assert.equal(vault.getAbstractFileByPath("OnlyWorlds/Worlds/Hyperion (1)"), null);
 	assert.deepEqual(keysSentTo("/changes"), [], "a pull ran");
 	assert.ok(
-		__notices.includes("Hyperion was not downloaded: the revoked key in the World.md of Hyperion could not be replaced. The new key made for it was revoked."),
+		__notices.includes("Hyperion was not downloaded: the revoked key in the World.md of Hyperion could not be replaced. The new key made for it was revoked. Download it again."),
 		JSON.stringify(__notices),
 	);
 });
@@ -207,7 +207,7 @@ test("★ a second pick of the same world while one runs is refused: one mint, o
 	assert.deepEqual([a, b], ["Hyperion", null]);
 	assert.equal(mints().length, 1);
 	assert.equal(vault.getAbstractFileByPath("OnlyWorlds/Worlds/Hyperion (1)"), null);
-	assert.ok(__notices.includes("Hyperion is already downloading: wait for it to finish."), JSON.stringify(__notices));
+	assert.ok(__notices.includes("Hyperion is already downloading: wait for it to finish. If it seems stuck, restart Obsidian, then download it again."), JSON.stringify(__notices));
 });
 
 test("a revoked key in a folder whose recorded id is another world's: that folder is untouched, the world comes down as before", async () => {

@@ -459,7 +459,7 @@ export class DownloadWorldCommand {
      */
     async downloadAccountWorld(world: AccountWorld): Promise<string | null> {
         if (accountDownloadsRunning.has(world.id)) {
-            new Notice(`${world.name} is already downloading: wait for it to finish.`);
+            new Notice(`${world.name} is already downloading: wait for it to finish. If it seems stuck, restart Obsidian, then download it again.`);
             return null;
         }
         accountDownloadsRunning.add(world.id);
@@ -516,7 +516,7 @@ export class DownloadWorldCommand {
                     : `${world.name} was not downloaded: the revoked key in the World.md of ${revokedIn.folder} could not be replaced.`;
                 try {
                     await revokeAccountKey(token, world.id, { id: minted.id, last4: minted.key.slice(-4), scope: minted.scope });
-                    new Notice(`${notDownloaded} The new key made for it was revoked.`, 12000);
+                    new Notice(`${notDownloaded} The new key made for it was revoked. Download it again.`, 12000);
                 } catch {
                     new Notice(`${notDownloaded} The new key made for it could not be revoked from here: revoke it on onlyworlds.com, on the world's keys page.`, 12000);
                 }
