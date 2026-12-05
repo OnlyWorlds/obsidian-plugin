@@ -3,8 +3,8 @@ import { readFolderSidecar } from "./folder-sidecar";
 import { buildWorldJson, pluginProducer, serverWorldId } from "./world-json";
 
 /**
- * The world's own `world.json`, written into the world's folder at every pull (the Markdown profile, point 10:
- * a vault without it has no world's folder, and the plugin is the only writer of it).
+ * The world's own `world.json`, written into the world's folder at every pull that changed the world (the Markdown profile,
+ * point 10: a vault without it has no world's folder, and the plugin is the only writer of it).
  *
  * It is built from what the pull just recorded, the sidecar's server block (`GET /world`'s body as served), the way
  * the folder export builds the same file but with no World.md line read: a line a person edited in World.md is not
@@ -12,8 +12,8 @@ import { buildWorldJson, pluginProducer, serverWorldId } from "./world-json";
  * no server world recorded gets none: a world made in the vault is not a pulled one.
  *
  * Adapter I/O: the file sits in the world's folder beside World.md, outside Elements/, so no note listener reads it.
- * The Import folder picker passes over a folder that holds `.ow-world-id` (the pulled world's own), so this file
- * never makes the world offer itself for import.
+ * The Import folder picker passes over a folder that holds `.ow-world-id` (the pulled world's own) unless element JSON
+ * sits under its elements/ or spatial/, so this file never makes the world offer itself for import.
  */
 export function worldJsonPath(world: string): string {
 	return normalizePath(`OnlyWorlds/Worlds/${world}/world.json`);

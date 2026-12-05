@@ -49,6 +49,15 @@ type HeldNote = { file: TFile; id: string; onDisk: boolean };
  * whole into the world's folder, byte for byte (importRecords), and the
  * folder export writes it back from there.
  */
+/**
+ * An element file of an OnlyWorlds folder: `.json` under `<dir>/elements/` or the legacy `<dir>/spatial/` (spec §4: a reader
+ * SHOULD accept both). Obsidian lowercases the extension, so `M.JSON` reports `json`: the name decides (the share rulings).
+ * The one predicate the picker and importFolder both ask, so a folder the picker offers is one the import can read.
+ */
+export function isFolderElementFile(f: { extension: string; name: string; path: string }, dir: string): boolean {
+	return f.extension === "json" && f.name.endsWith(".json") && (f.path.startsWith(`${dir}/elements/`) || f.path.startsWith(`${dir}/spatial/`));
+}
+
 export class ImportFolderCommand {
 	private app: App;
 	private markSelfWrite: (path: string) => void;
@@ -77,7 +86,8 @@ export class ImportFolderCommand {
 	 * vault): a producer's own `world.json` there is its data (spec §4.7 OW-5,
 	 * §4.5 rule 6a), never a second world. A folder that holds `.ow-world-id` is a
 	 * world this vault already carries (a pulled or an imported one): its own
-	 * world.json (written at every pull) is not an offer to import it again.
+	 * world.json (written when a pull changed the world) is not an offer to import
+	 * it again, unless element JSON sits under its elements/ or spatial/.
 	 */
 	private async findWorldFolders(): Promise<string[]> {
 		const dirs = new Set<string>();
@@ -99,21 +109,15 @@ export class ImportFolderCommand {
 			return false;
 		};
 		const out: string[] = [];
+		const files = this.app.vault.getFiles(); // once, for every held folder below
 		for (const d of [...dirs].filter((d) => !inRecords(d)).sort()) {
 			// A world this vault holds (its marker is a dotfile: the adapter sees it, the vault index does not) is
 			// offered only when the folder carries element JSON to import: a pulled world's own folder holds notes
 			// and the world.json a pull wrote, and an export dropped into it still has its elements/.
-			if (await this.app.vault.adapter.exists(normalizePath(`${d}/.ow-world-id`)) && !this.holdsElementJson(d)) continue;
+			if (await this.app.vault.adapter.exists(normalizePath(`${d}/.ow-world-id`)) && !files.some((f) => isFolderElementFile(f, d))) continue;
 			out.push(d);
 		}
 		return out;
-	}
-
-	/** True when the folder holds an element JSON file under elements/ or spatial/ (what importFolder reads). */
-	private holdsElementJson(dir: string): boolean {
-		return this.app.vault
-			.getFiles()
-			.some((f) => f.extension === "json" && (f.path.startsWith(`${dir}/elements/`) || f.path.startsWith(`${dir}/spatial/`)));
 	}
 
 	private async importFolder(dir: string): Promise<void> {
@@ -162,13 +166,7 @@ export class ImportFolderCommand {
 
 		// 3. Collect element JSON files under elements/ and the legacy spatial/
 		//    (spec §4: a reader SHOULD accept both; identity is the id inside).
-		const elementFiles = this.app.vault
-			.getFiles()
-			.filter(
-				(f) =>
-					f.extension === "json" && f.name.endsWith(".json") && // Obsidian lowercases the extension: `M.JSON` is no element file (folder spec §4, the share rulings)
-					(f.path.startsWith(`${dir}/elements/`) || f.path.startsWith(`${dir}/spatial/`))
-			);
+		const elementFiles = this.app.vault.getFiles().filter((f) => isFolderElementFile(f, dir));
 		if (elementFiles.length === 0) {
 			new Notice("The folder contains no element JSON files (elements/ or spatial/).");
 			return;

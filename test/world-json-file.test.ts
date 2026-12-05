@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { makeApp, setRequestUrl, __notices, type MockVault } from "./support/obsidian-mock";
 import type { App, TFile } from "obsidian";
 import { DownloadWorldCommand } from "../Commands/DownloadWorldCommand";
-import { ImportFolderCommand } from "../Commands/ImportFolderCommand";
+import { ImportFolderCommand, isFolderElementFile } from "../Commands/ImportFolderCommand";
 
 const WID = "019e0000-0000-7000-8000-0000000000ee";
 const VALLAKI = "019e0000-0000-7000-8000-0000000000a1";
@@ -114,6 +114,24 @@ test("★ a held world's own folder with a world.json and element JSON beside it
 	await vault.seed(`${FOLDER}/elements/location/vallaki.json`, JSON.stringify({ id: VALLAKI, type: "location", name: "Vallaki" }));
 	const c = await (new ImportFolderCommand(app) as unknown as { findWorldFolders(): Promise<string[]> }).findWorldFolders();
 	assert.deepEqual(c, [FOLDER]);
+});
+
+test("★ a held folder whose only JSON is named M.JSON is not offered: the picker asks the question importFolder asks", async () => {
+	const { app, vault } = makeApp();
+	await download(app, { id: WID, name: "Barovia" });
+	await vault.seed(`${FOLDER}/elements/location/VALLAKI.JSON`, JSON.stringify({ id: VALLAKI, type: "location", name: "Vallaki" }));
+	const c = await (new ImportFolderCommand(app) as unknown as { findWorldFolders(): Promise<string[]> }).findWorldFolders();
+	assert.deepEqual(c, []);
+});
+
+test("the one predicate: .json under elements/ or spatial/ of the folder, the name deciding, and nothing else", () => {
+	const f = (path: string, extension = "json") => ({ extension, name: path.split("/").pop() ?? "", path });
+	assert.equal(isFolderElementFile(f("d/elements/a.json"), "d"), true);
+	assert.equal(isFolderElementFile(f("d/spatial/a.json"), "d"), true);
+	assert.equal(isFolderElementFile(f("d/elements/A.JSON"), "d"), false);
+	assert.equal(isFolderElementFile(f("d/elements/a.md", "md"), "d"), false);
+	assert.equal(isFolderElementFile(f("d/other/a.json"), "d"), false);
+	assert.equal(isFolderElementFile(f("e/elements/a.json"), "d"), false);
 });
 
 test("an import onto its own world (the run, 2026-12-05): the note the vault holds stays, nothing is said, world.json stays as the pull left it", async () => {
