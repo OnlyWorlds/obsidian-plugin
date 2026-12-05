@@ -15,11 +15,11 @@ export function isRevokedAnswer(e: unknown): boolean {
 
 /** A world key was revoked: Download and Upload say so instead of "Invalid PIN or API key". */
 export const WORLD_KEY_REVOKED =
-	"This world's key was revoked on OnlyWorlds. Make a new key on onlyworlds.com, on the world's Access page under Keys, and put it in World.md, then try again.";
+	"This world's key was revoked on OnlyWorlds. Make a new key on onlyworlds.com, on the world's Access page under Keys, and put it in World.md, then try again. If you play in this world, ask its owner for a new link.";
 
 /** The same for Download, which takes the key typed into its dialog, not the one in World.md. */
 export const WORLD_KEY_REVOKED_DOWNLOAD =
-	"This world's key was revoked on OnlyWorlds. Make a new key on onlyworlds.com, on the world's Access page under Keys, then download again with it.";
+	"This world's key was revoked on OnlyWorlds. Make a new key on onlyworlds.com, on the world's Access page under Keys, then download again with it. If you play in this world, ask its owner for a new link.";
 
 /** A token just pasted to sign in is one OnlyWorlds says was revoked. */
 export const PASTED_TOKEN_REVOKED =

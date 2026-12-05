@@ -62,6 +62,35 @@ export async function writeWorldFileApiKey(app: App, worldName: string, newKey: 
 }
 
 /**
+ * Replace a world's World.md key only if World.md still holds exactly
+ * `expectedKey`: the compare and the write are one `vault.process`, so a key
+ * pasted (or synced in from another device) since `expectedKey` was read is
+ * never overwritten. Same-line value replacement, as writeWorldFileApiKey.
+ * 'replaced', 'changed' (another key is there now: nothing written), or
+ * 'missing' (no World.md or no key line). A failed write throws.
+ */
+export async function replaceWorldFileApiKeyIf(
+    app: App,
+    worldName: string,
+    expectedKey: string,
+    newKey: string,
+): Promise<'replaced' | 'changed' | 'missing'> {
+    const worldFilePath = normalizePath(`OnlyWorlds/Worlds/${worldName}/World.md`);
+    const worldFile = app.vault.getAbstractFileByPath(worldFilePath);
+    if (!(worldFile instanceof TFile)) return 'missing';
+    const line = /^- \*\*API Key:\*\* (.+)$/m;
+    let outcome: 'replaced' | 'changed' | 'missing' = 'missing';
+    await app.vault.process(worldFile, (content) => {
+        const held = line.exec(content)?.[1]?.trim();
+        if (!held) { outcome = 'missing'; return content; }
+        if (held !== expectedKey) { outcome = 'changed'; return content; }
+        outcome = 'replaced';
+        return content.replace(line, `- **API Key:** ${newKey}`);
+    });
+    return outcome;
+}
+
+/**
  * Resolve the key to use for a per-world write. World.md wins; settings is the
  * fallback ONLY when the world carries no key of its own.
  */

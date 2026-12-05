@@ -64,6 +64,12 @@ test("both sentences name the way back", () => {
 	assert.match(PASTED_TOKEN_REVOKED, /Make a new one on onlyworlds\.com/);
 });
 
+test("a player, who has no Access page, is told to ask the world's owner for a new link", () => {
+	for (const words of [WORLD_KEY_REVOKED, WORLD_KEY_REVOKED_DOWNLOAD]) {
+		assert.match(words, /If you play in this world, ask its owner for a new link\./);
+	}
+});
+
 const WORLD: AccountWorld = { id: "11111111-1111-1111-1111-111111111111", name: "W", role: "owner" } as AccountWorld;
 
 test("★ the signed-in paths (key mint, a new world) say the sign-in ended, not that a pasted token was revoked", async () => {
