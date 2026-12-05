@@ -597,10 +597,15 @@ export class DownloadWorldCommand {
             const sidecar = await readFolderSidecar(this.app, worldName);
             sidecar.server = { server: V2_ORIGIN, world };
             await writeFolderSidecar(this.app, worldName, sidecar);
+        } catch (error) {
+            console.error('OnlyWorlds: could not record the server world for the folder export', error);
+            return;
+        }
+        try {
             // The world's own world.json, at every pull (the profile's point 10): from the sidecar just written, no key, no api block.
             await writeWorldJsonFile(this.app, worldName, this.manifest);
         } catch (error) {
-            console.error('OnlyWorlds: could not record the server world for the folder export', error);
+            console.error("OnlyWorlds: could not write the world's world.json", error);
         }
     }
 

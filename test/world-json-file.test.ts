@@ -90,6 +90,32 @@ test("★ the Import picker passes over the pulled world's own folder, and still
 	assert.deepEqual(c, ["Drop/barovia"]);
 });
 
+test("★ a pull of an unchanged world leaves world.json byte for byte as it was, the pull's clock aside", async () => {
+	const { app, vault } = makeApp();
+	await download(app, { id: WID, name: "Barovia", description: "Mist." });
+	const first = worldJsonText(vault);
+	await new Promise((r) => setTimeout(r, 15));
+	await download(app, { id: WID, name: "Barovia", description: "Mist." });
+	assert.equal(worldJsonText(vault), first);
+});
+
+test("★ an export dropped inside the pulled world's own folder is still offered: it has elements to import", async () => {
+	const { app, vault } = makeApp();
+	await download(app, { id: WID, name: "Barovia" });
+	await vault.seed(`${FOLDER}/Updated export/world.json`, JSON.stringify({ id: WID, name: "Barovia" }));
+	await vault.seed(`${FOLDER}/Updated export/elements/location/vallaki.json`, JSON.stringify({ id: VALLAKI, type: "location", name: "Vallaki" }));
+	const c = await (new ImportFolderCommand(app) as unknown as { findWorldFolders(): Promise<string[]> }).findWorldFolders();
+	assert.deepEqual(c, [`${FOLDER}/Updated export`]);
+});
+
+test("★ a held world's own folder with a world.json and element JSON beside it is offered (an export dropped into it)", async () => {
+	const { app, vault } = makeApp();
+	await download(app, { id: WID, name: "Barovia" });
+	await vault.seed(`${FOLDER}/elements/location/vallaki.json`, JSON.stringify({ id: VALLAKI, type: "location", name: "Vallaki" }));
+	const c = await (new ImportFolderCommand(app) as unknown as { findWorldFolders(): Promise<string[]> }).findWorldFolders();
+	assert.deepEqual(c, [FOLDER]);
+});
+
 test("an import onto its own world (the run, 2026-12-05): the note the vault holds stays, nothing is said, world.json stays as the pull left it", async () => {
 	const { app, vault } = makeApp();
 	await download(app, { id: WID, name: "Barovia", description: "Mist." });

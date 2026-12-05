@@ -19,6 +19,16 @@ export function worldJsonPath(world: string): string {
 	return normalizePath(`OnlyWorlds/Worlds/${world}/world.json`);
 }
 
+/** True when two world.json bodies differ at most in `source.at`, the pull's clock. */
+function sameButForClock(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
+	const bare = (o: Record<string, unknown>): string => {
+		const src = o.source && typeof o.source === "object" && !Array.isArray(o.source) ? { ...(o.source as Record<string, unknown>) } : o.source;
+		if (src && typeof src === "object") delete (src as Record<string, unknown>).at;
+		return JSON.stringify({ ...o, source: src });
+	};
+	return bare(a) === bare(b);
+}
+
 /** Write the world's world.json from the sidecar's server block. Returns false when there is no server world to write. */
 export async function writeWorldJsonFile(
 	app: App,
@@ -38,6 +48,17 @@ export async function writeWorldJsonFile(
 		producer: pluginProducer(manifest),
 		exportedAt: now,
 	});
-	await app.vault.adapter.write(worldJsonPath(world), JSON.stringify(json, null, 2) + "\n");
+	const path = worldJsonPath(world);
+	// Written again only when the world changed: `source.at` is the pull's clock, so a pull of an unchanged world
+	// would rewrite the file (a changed file for a git vault or a sync tool) and say nothing new.
+	try {
+		if (await app.vault.adapter.exists(path)) {
+			const held = JSON.parse(await app.vault.adapter.read(path)) as Record<string, unknown>;
+			if (sameButForClock(held, json)) return true;
+		}
+	} catch {
+		// unreadable or not JSON: it is replaced below
+	}
+	await app.vault.adapter.write(path, JSON.stringify(json, null, 2) + "\n");
 	return true;
 }

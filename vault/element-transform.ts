@@ -1582,8 +1582,9 @@ export function normalizeLinkValue(
  * - Known schema fields: kept, with link fields normalized to id shape.
  * - Extension keys (atlas_/shadow_/x_): kept verbatim, except a whole value
  *   of links to elements, which goes back as ids (extensionLinksIn).
- * - `id`, `world`, `world_id`, and Obsidian-native meta keys: dropped
- *   (id travels in the URL path, world is the API key).
+ * - `id` and Obsidian-native meta keys: dropped (id travels in the URL path).
+ *   `world`, `world_id` and `position` are the person's own properties and
+ *   cross in `x_properties` like any other.
  * - Unknown non-extension keys: dropped (they are not API fields and would
  *   422 the write) — but only for KNOWN categories; unknown categories keep
  *   everything and let the API arbitrate.

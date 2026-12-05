@@ -100,11 +100,20 @@ export class ImportFolderCommand {
 		};
 		const out: string[] = [];
 		for (const d of [...dirs].filter((d) => !inRecords(d)).sort()) {
-			// The marker is a dotfile: the adapter sees it, the vault index does not.
-			if (await this.app.vault.adapter.exists(normalizePath(`${d}/.ow-world-id`))) continue;
+			// A world this vault holds (its marker is a dotfile: the adapter sees it, the vault index does not) is
+			// offered only when the folder carries element JSON to import: a pulled world's own folder holds notes
+			// and the world.json a pull wrote, and an export dropped into it still has its elements/.
+			if (await this.app.vault.adapter.exists(normalizePath(`${d}/.ow-world-id`)) && !this.holdsElementJson(d)) continue;
 			out.push(d);
 		}
 		return out;
+	}
+
+	/** True when the folder holds an element JSON file under elements/ or spatial/ (what importFolder reads). */
+	private holdsElementJson(dir: string): boolean {
+		return this.app.vault
+			.getFiles()
+			.some((f) => f.extension === "json" && (f.path.startsWith(`${dir}/elements/`) || f.path.startsWith(`${dir}/spatial/`)));
 	}
 
 	private async importFolder(dir: string): Promise<void> {
