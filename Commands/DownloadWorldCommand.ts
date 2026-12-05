@@ -19,7 +19,7 @@ import { worldTemplateString } from '../Scripts/WorldDataTemplate';
 import { WorldService, isNoteNameFor, sanitizeFileName } from '../Scripts/WorldService';
 import { Category } from '../enums';
 import { V2ApiError, V2Change, V2Client, V2_ORIGIN } from '../client-v2';
-import { recordServerWorldId } from '../vault/world-id-marker';
+import { readWorldIdMarker, recordServerWorldId } from '../vault/world-id-marker';
 import { readFolderSidecar, writeFolderSidecar } from '../vault/folder-sidecar';
 import { writeWorldJsonFile } from '../vault/world-json-file';
 import { isRevokedAnswer, WORLD_KEY_REVOKED_DOWNLOAD } from '../vault/revoked-words';
@@ -447,7 +447,9 @@ export class DownloadWorldCommand {
      * vault already holds under one of its live keys downloads again with that
      * key; otherwise a key is minted for this vault (named for it, so it can be
      * found and revoked on the account's keys page) and the world downloads
-     * with it, the key landing in World.md like a pasted one. Downloading is a
+     * with it, the key landing in World.md like a pasted one. A folder that
+     * holds the world under a key revoked on onlyworlds.com takes the minted key
+     * in its World.md instead, and the pull lands in it. Downloading is a
      * read: no PIN is asked or sent; Save Element asks for it as it always has.
      */
     async downloadAccountWorld(world: AccountWorld): Promise<string | null> {
@@ -467,6 +469,10 @@ export class DownloadWorldCommand {
             }
             return this.downloadWithKey(held.key, '');
         }
+        // A folder that holds this world under a key revoked on onlyworlds.com
+        // takes the new key in its own World.md, so the world is not downloaded
+        // a second time beside it as "Name (1)".
+        const revokedIn = await this.revokedKeyFolderFor(world);
 
         let minted: MintedKey;
         try {
@@ -476,6 +482,29 @@ export class DownloadWorldCommand {
             return null;
         }
         if (minted.readForWantOfPin) new Notice(NO_PIN_YET, 10000);
+        if (revokedIn) {
+            let wrote = false;
+            try {
+                wrote = await writeWorldFileApiKey(this.app, revokedIn, minted.key);
+            } catch (error) {
+                console.error(`OnlyWorlds: could not write the new key into the World.md of ${revokedIn}`, error);
+            }
+            if (!wrote) {
+                // Nowhere to keep it: do not leave a live key no vault holds.
+                const notDownloaded = `${world.name} was not downloaded: the revoked key in the World.md of ${revokedIn} could not be replaced.`;
+                try {
+                    await revokeAccountKey(token, world.id, { id: minted.id, last4: minted.key.slice(-4), scope: minted.scope });
+                    new Notice(`${notDownloaded} The new key made for it was revoked.`, 12000);
+                } catch {
+                    new Notice(`${notDownloaded} The new key made for it could not be revoked from here: revoke it on onlyworlds.com, on the world's keys page.`, 12000);
+                }
+                return null;
+            }
+            new Notice(`The revoked key in the World.md of ${revokedIn} was replaced by a new key made for this vault.`, 10000);
+            // The pull finds the folder by the key now in its World.md, so it
+            // lands there. A pull that fails keeps the key: World.md holds it.
+            return this.downloadWithKey(minted.key, '');
+        }
         const landed = await this.downloadWithKey(minted.key, '');
         if (!landed) {
             // Nothing landed, so no World.md holds the new key: revoke it rather
@@ -551,6 +580,33 @@ export class DownloadWorldCommand {
             }
         }
         return null;
+    }
+
+    /**
+     * The folder that holds `world` under a key revoked on onlyworlds.com, when
+     * exactly one does. Two pieces of evidence, both required: the folder's
+     * recorded server world id (Download's id marker) is `world`'s, and its
+     * World.md key answers GET /world with 401 `key_revoked`. Any other answer
+     * (the network, a legacy key wanting its PIN, a 401 of another kind) or no
+     * recorded id is no evidence, and the folder is left alone. Two or more
+     * such folders: none (which one is the world's is not guessed).
+     */
+    private async revokedKeyFolderFor(world: AccountWorld): Promise<string | null> {
+        const worlds = this.app.vault.getAbstractFileByPath(normalizePath('OnlyWorlds/Worlds'));
+        if (!(worlds instanceof TFolder)) return null;
+        const found: string[] = [];
+        for (const child of worlds.children) {
+            if (!(child instanceof TFolder)) continue;
+            try {
+                if ((await readWorldIdMarker(this.app, child.name)) !== world.id) continue;
+                const key = await worldFileApiKey(this.app, child.name);
+                if (!key || key.toLowerCase() === LOCAL_WORLD_KEY_TOKEN) continue;
+                await new V2Client(key, '').getWorld();
+            } catch (error) {
+                if (isRevokedAnswer(error)) found.push(child.name);
+            }
+        }
+        return found.length === 1 ? found[0] : null;
     }
 
     async createFolderIfNeeded(folderPath: string) {
