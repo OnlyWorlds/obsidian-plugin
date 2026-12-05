@@ -289,7 +289,7 @@ test("a re-import keeps the records the vault holds, and a producer's world.json
 	const report = __modals.find((m) => m.constructor.name === "ImportReportModal") as unknown as { result: { records: string } };
 	assert.match(report.result.records, /already in this world: the vault's copy is kept as it is/);
 	assert.equal(await vault.bytesAt("OnlyWorlds/Worlds/Barovia/records/lab/new.bin"), undefined);
-	const candidates = (new ImportFolderCommand(app) as unknown as { findWorldFolders(): string[] }).findWorldFolders();
+	const candidates = await (new ImportFolderCommand(app) as unknown as { findWorldFolders(): Promise<string[]> }).findWorldFolders();
 	assert.deepEqual(candidates, ["Drop/barovia"]);
 });
 

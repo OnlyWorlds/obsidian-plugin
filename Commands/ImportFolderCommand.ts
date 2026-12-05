@@ -59,7 +59,7 @@ export class ImportFolderCommand {
 	}
 
 	async execute(): Promise<void> {
-		const candidates = this.findWorldFolders();
+		const candidates = await this.findWorldFolders();
 		if (candidates.length === 0) {
 			new Notice(
 				"No OnlyWorlds folder found in this vault. Place a folder containing a " +
@@ -75,9 +75,11 @@ export class ImportFolderCommand {
 	 * Any vault folder directly containing a world.json is an import candidate,
 	 * except one inside a world's `records/` (a folder's, or a world's in the
 	 * vault): a producer's own `world.json` there is its data (spec §4.7 OW-5,
-	 * §4.5 rule 6a), never a second world.
+	 * §4.5 rule 6a), never a second world. A folder that holds `.ow-world-id` is a
+	 * world this vault already carries (a pulled or an imported one): its own
+	 * world.json (written at every pull) is not an offer to import it again.
 	 */
-	private findWorldFolders(): string[] {
+	private async findWorldFolders(): Promise<string[]> {
 		const dirs = new Set<string>();
 		for (const f of this.app.vault.getFiles()) {
 			if (f.name.toLowerCase() === "world.json") {
@@ -96,7 +98,13 @@ export class ImportFolderCommand {
 			}
 			return false;
 		};
-		return [...dirs].filter((d) => !inRecords(d)).sort();
+		const out: string[] = [];
+		for (const d of [...dirs].filter((d) => !inRecords(d)).sort()) {
+			// The marker is a dotfile: the adapter sees it, the vault index does not.
+			if (await this.app.vault.adapter.exists(normalizePath(`${d}/.ow-world-id`))) continue;
+			out.push(d);
+		}
+		return out;
 	}
 
 	private async importFolder(dir: string): Promise<void> {
