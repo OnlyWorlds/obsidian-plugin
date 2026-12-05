@@ -1,6 +1,7 @@
 import { requestUrl, RequestUrlParam } from "obsidian";
 import { OwApiError, OwV2Client } from "@onlyworlds/sdk";
 import { V2ApiError } from "../client-v2";
+import { ACCOUNT_TOKEN_REVOKED, PASTED_TOKEN_REVOKED, isRevokedAnswer } from "../vault/revoked-words";
 
 /**
  * Signing a vault in with an OnlyWorlds account.
@@ -186,8 +187,10 @@ export const requestUrlFetch = (async (input: string | URL | Request, init?: Req
 	} as unknown as Response;
 }) as typeof fetch;
 
-function networkWords(e: unknown, fallback: string): Error {
+/** `signedIn`: the token is the one this vault already holds (its sign-in ended), not one just pasted. */
+function networkWords(e: unknown, fallback: string, signedIn = false): Error {
 	if (e instanceof V2ApiError || e instanceof OwApiError) {
+		if (isRevokedAnswer(e)) return new Error(signedIn ? ACCOUNT_TOKEN_REVOKED : PASTED_TOKEN_REVOKED);
 		if (e.status === 401) return new Error("OnlyWorlds does not know that token: it was revoked, or copied wrong. Make a new one on onlyworlds.com, in Account settings under Account tokens.");
 		if (e.status === 429) return new Error("Too many requests. Try again in a minute.");
 		return new Error(e.message || fallback);
@@ -273,7 +276,8 @@ export async function signOut(store: AccountStore): Promise<{ revoked: boolean; 
 		if (mine.length !== 1) return { revoked: false, message: byHand };
 		await owRequest("DELETE", `/account/tokens/${encodeURIComponent(mine[0].id)}`, { token });
 		return { revoked: true, message: "Signed out, and the token was revoked on onlyworlds.com." };
-	} catch {
+	} catch (e) {
+		if (isRevokedAnswer(e)) return { revoked: true, message: "Signed out. That token was already revoked on onlyworlds.com." };
 		return { revoked: false, message: byHand };
 	}
 }
@@ -283,7 +287,7 @@ export async function listAccountWorlds(token: string): Promise<AccountWorld[]> 
 		const res = await owRequest<{ data?: AccountWorld[] }>("GET", "/account/worlds", { token });
 		return Array.isArray(res?.data) ? res.data : [];
 	} catch (e) {
-		throw networkWords(e, "Your worlds could not be read. Try again.");
+		throw networkWords(e, "Your worlds could not be read. Try again.", true);
 	}
 }
 
@@ -322,7 +326,7 @@ export async function mintVaultKey(token: string, world: AccountWorld, vaultName
 		if (e instanceof V2ApiError && e.code === "pin_required" && world.role !== "owner") {
 			return mint("read", true);
 		}
-		throw networkWords(e, `A key for ${world.name} could not be made. Try again.`);
+		throw networkWords(e, `A key for ${world.name} could not be made. Try again.`, true);
 	}
 }
 
@@ -346,7 +350,7 @@ export async function mintWriteKey(token: string, world: AccountWorld, vaultName
 		return { key: k.key, id: k.id, scope: "write", readForWantOfPin: false };
 	} catch (e) {
 		if (e instanceof V2ApiError && e.code === "pin_required") return null;
-		throw networkWords(e, `A key for ${world.name} could not be made. Try again.`);
+		throw networkWords(e, `A key for ${world.name} could not be made. Try again.`, true);
 	}
 }
 
@@ -440,10 +444,10 @@ export async function createAccountWorld(
 			try {
 				return (await client.createAccountWorld({ name, pin, ...named })) as CreatedWorld;
 			} catch (e2) {
-				throw networkWords(e2, "The world could not be created. Try again.");
+				throw networkWords(e2, "The world could not be created. Try again.", true);
 			}
 		}
-		throw networkWords(e, "The world could not be created. Try again.");
+		throw networkWords(e, "The world could not be created. Try again.", true);
 	}
 }
 

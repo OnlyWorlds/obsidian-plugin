@@ -12,16 +12,17 @@ import {
     revokeAccountKey,
 } from '../account/account-api';
 import { openSignIn } from '../account/sign-in';
-import { LOCAL_WORLD_KEY_TOKEN, isReadKey, worldFileApiKey, writeWorldFileApiKey } from '../vault/world-key';
+import { LOCAL_WORLD_KEY_TOKEN, isReadKey, replaceWorldFileApiKeyIf, worldFileApiKey, writeWorldFileApiKey } from '../vault/world-key';
 import { safeWorldFolderName } from '../vault/world-name';
 import { App, normalizePath, Notice, TFile, TFolder } from 'obsidian';
 import { worldTemplateString } from '../Scripts/WorldDataTemplate';
 import { WorldService, isNoteNameFor, sanitizeFileName } from '../Scripts/WorldService';
 import { Category } from '../enums';
 import { V2ApiError, V2Change, V2Client, V2_ORIGIN } from '../client-v2';
-import { recordServerWorldId } from '../vault/world-id-marker';
+import { readWorldIdMarker, recordServerWorldId } from '../vault/world-id-marker';
 import { readFolderSidecar, writeFolderSidecar } from '../vault/folder-sidecar';
 import { writeWorldJsonFile } from '../vault/world-json-file';
+import { isRevokedAnswer, WORLD_KEY_REVOKED_DOWNLOAD } from '../vault/revoked-words';
 import { asChangeSeq, changeSeqOf, pastedSeqIds, UNREADABLE_FLAG, heldKey, readChangeSeqIndex, recordChangeSeqs } from '../vault/change-seq-index';
 import { groupKeysById, groupMarkClears, groupMarkEntries, copiedMessage, leftAsTypedMessage, notWrittenMessage, markKey, noteMark, removedGroupKeys } from '../vault/note-mark-core';
 import { inKeptFolder, KeptCopies, KeptCopyFailed, stoppedMessage } from '../vault/kept-copy';
@@ -43,6 +44,9 @@ interface StubPass {
     left: string[];
     failed: { label: string; reason: string }[];
 }
+
+/** The account worlds a download is running for (by world id), across every command instance. */
+const accountDownloadsRunning = new Set<string>();
 
 export class DownloadWorldCommand {
     app: App;
@@ -412,7 +416,9 @@ export class DownloadWorldCommand {
                 } catch (error) {
                     console.error('Error during world download:', error);
                     if (error instanceof V2ApiError) {
-                        if (error.status === 401 || error.status === 403) {
+                        if (isRevokedAnswer(error)) {
+                            new Notice(`Download failed: ${WORLD_KEY_REVOKED_DOWNLOAD}`, 12000);
+                        } else if (error.status === 401 || error.status === 403) {
                             new Notice('Download failed: Invalid PIN or API key.');
                         } else if (error.status === 429) {
                             new Notice('Download failed: rate limit exceeded. Try again later.');
@@ -444,10 +450,27 @@ export class DownloadWorldCommand {
      * vault already holds under one of its live keys downloads again with that
      * key; otherwise a key is minted for this vault (named for it, so it can be
      * found and revoked on the account's keys page) and the world downloads
-     * with it, the key landing in World.md like a pasted one. Downloading is a
+     * with it, the key landing in World.md like a pasted one. A folder that
+     * holds the world under a key revoked on onlyworlds.com takes the minted key
+     * in its World.md instead, and the pull lands in it. Downloading is a
      * read: no PIN is asked or sent; Save Element asks for it as it always has.
+     * One run per world at a time: a second pick while one runs is refused, so
+     * two runs never mint two keys for one World.md.
      */
     async downloadAccountWorld(world: AccountWorld): Promise<string | null> {
+        if (accountDownloadsRunning.has(world.id)) {
+            new Notice(`${world.name} is already downloading: wait for it to finish. If it seems stuck, restart Obsidian, then download it again.`);
+            return null;
+        }
+        accountDownloadsRunning.add(world.id);
+        try {
+            return await this.downloadAccountWorldOnce(world);
+        } finally {
+            accountDownloadsRunning.delete(world.id);
+        }
+    }
+
+    private async downloadAccountWorldOnce(world: AccountWorld): Promise<string | null> {
         const token = this.plugin?.settings.accountToken;
         if (!token) {
             new Notice('Sign in first: Settings, OnlyWorlds account.');
@@ -464,6 +487,10 @@ export class DownloadWorldCommand {
             }
             return this.downloadWithKey(held.key, '');
         }
+        // A folder that holds this world under a key revoked on onlyworlds.com
+        // takes the new key in its own World.md, so the world is not downloaded
+        // a second time beside it as "Name (1)".
+        const revokedIn = await this.revokedKeyFolderFor(world);
 
         let minted: MintedKey;
         try {
@@ -473,6 +500,33 @@ export class DownloadWorldCommand {
             return null;
         }
         if (minted.readForWantOfPin) new Notice(NO_PIN_YET, 10000);
+        if (revokedIn) {
+            // Only the key that was tested is replaced: a key pasted or synced
+            // into World.md since (during the mint) is kept as it is.
+            let outcome: 'replaced' | 'changed' | 'missing' = 'missing';
+            try {
+                outcome = await replaceWorldFileApiKeyIf(this.app, revokedIn.folder, revokedIn.key, minted.key);
+            } catch (error) {
+                console.error(`OnlyWorlds: could not write the new key into the World.md of ${revokedIn.folder}`, error);
+            }
+            if (outcome !== 'replaced') {
+                // Nowhere to keep it: do not leave a live key no vault holds.
+                const notDownloaded = outcome === 'changed'
+                    ? `${world.name} was not downloaded: the World.md of ${revokedIn.folder} changed meanwhile, so its key was not replaced.`
+                    : `${world.name} was not downloaded: the revoked key in the World.md of ${revokedIn.folder} could not be replaced.`;
+                try {
+                    await revokeAccountKey(token, world.id, { id: minted.id, last4: minted.key.slice(-4), scope: minted.scope });
+                    new Notice(`${notDownloaded} The new key made for it was revoked. Download it again.`, 12000);
+                } catch {
+                    new Notice(`${notDownloaded} The new key made for it could not be revoked from here: revoke it on onlyworlds.com, on the world's keys page.`, 12000);
+                }
+                return null;
+            }
+            new Notice(`The revoked key in the World.md of ${revokedIn.folder} was replaced by a new key made for this vault.`, 10000);
+            // The pull finds the folder by the key now in its World.md, so it
+            // lands there. A pull that fails keeps the key: World.md holds it.
+            return this.downloadWithKey(minted.key, '');
+        }
         const landed = await this.downloadWithKey(minted.key, '');
         if (!landed) {
             // Nothing landed, so no World.md holds the new key: revoke it rather
@@ -548,6 +602,40 @@ export class DownloadWorldCommand {
             }
         }
         return null;
+    }
+
+    /**
+     * The folder (and the key it was tested with) that holds `world` under a
+     * key revoked on onlyworlds.com, when exactly one does. Three pieces of
+     * evidence, all required: the folder's recorded server world id
+     * (Download's id marker) is `world`'s; the account lists, among `world`'s
+     * own keys, a revoked one with the last four of the folder's key (the
+     * marker alone can be stale: Upload, a hand edit of the key or a copied
+     * folder leave it as it was); and that key answers GET /world with 401
+     * `key_revoked`. Anything less (no marker; no such key row, as for a key
+     * the account does not list; the network, a legacy key wanting its PIN, a
+     * 401 of another kind) is no evidence, and the folder is left alone. Two
+     * or more such folders: none (which one is the world's is not guessed).
+     */
+    private async revokedKeyFolderFor(world: AccountWorld): Promise<{ folder: string; key: string } | null> {
+        const worlds = this.app.vault.getAbstractFileByPath(normalizePath('OnlyWorlds/Worlds'));
+        if (!(worlds instanceof TFolder)) return null;
+        const revokedLast4 = new Set((world.keys ?? []).filter((k) => k.revoked).map((k) => k.last4));
+        if (revokedLast4.size === 0) return null;
+        const found: { folder: string; key: string }[] = [];
+        for (const child of worlds.children) {
+            if (!(child instanceof TFolder)) continue;
+            let key: string | null = null;
+            try {
+                if ((await readWorldIdMarker(this.app, child.name)) !== world.id) continue;
+                key = await worldFileApiKey(this.app, child.name);
+                if (!key || key.toLowerCase() === LOCAL_WORLD_KEY_TOKEN || !revokedLast4.has(key.slice(-4))) continue;
+                await new V2Client(key, '').getWorld();
+            } catch (error) {
+                if (key && isRevokedAnswer(error)) found.push({ folder: child.name, key });
+            }
+        }
+        return found.length === 1 ? found[0] : null;
     }
 
     async createFolderIfNeeded(folderPath: string) {
