@@ -204,11 +204,14 @@ export function serverFieldsOf(frontmatter: Record<string, unknown>): Record<str
 // never adopted as `x_known_of`; keel refuses it in a write body with a 422.
 // `known_of_written` is the stub writer's record of what it wrote:
 // the plugin's bookkeeping, never a field, never sent or exported.
+// `world`, `world_id` and `position` are no key the plugin writes on an element's note
+// and no field of any type: a person who types one owns it, so it crosses in
+// `x_properties` like any own property (the profile, point 16).
 // The server's seven (SERVER_FIELDS) are the server's to set: never sent,
 // never adopted as `x_created_at` (3.10). `hidden` is not here: only a boolean
 // under it is the hidden mark (isHiddenMarkValue).
 const NON_PAYLOAD_KEYS = new Set([
-	"id", "world", "world_id", "position", "aliases", "tags", "known_of", "known_of_written",
+	"id", "aliases", "tags", "known_of", "known_of_written",
 	...SERVER_FIELDS,
 ]);
 

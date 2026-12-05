@@ -101,7 +101,6 @@ test("frontmatterToPayloadFields keeps extension keys verbatim (R3)", () => {
 		shadow_age: 21,
 		x_obsidian_pinned: true,
 		description: "body copy", // must be dropped (body owns it)
-		world: "w-1", // must be dropped
 		bogus_unknown: "keep me", // unknown non-extension key -> ADOPTED as x_bogus_unknown
 	};
 	const out = frontmatterToPayloadFields(fm, "character");
@@ -112,7 +111,6 @@ test("frontmatterToPayloadFields keeps extension keys verbatim (R3)", () => {
 	assert.equal(out.shadow_age, 21);
 	assert.equal(out.x_obsidian_pinned, true);
 	assert.ok(!("id" in out));
-	assert.ok(!("world" in out));
 	assert.ok(!("description" in out)); // body field excluded
 	// An unknown bare key is no longer DROPPED — it is the person's own
 	// property and crosses inside x_properties, under its own name.
@@ -204,7 +202,7 @@ test("own properties: schema fields and meta keys are never taken as one", () =>
 		id: "c-1",
 		name: "Ireena",
 		physicality: "tall", // real schema field
-		world: "w-1", // meta key
+		known_of_written: "x", // the plugin's own record on a stub
 		description: "body", // body field
 		aliases: ["I"], // obsidian meta
 	};
@@ -212,7 +210,7 @@ test("own properties: schema fields and meta keys are never taken as one", () =>
 	assert.equal(out.physicality, "tall");
 	assert.deepEqual(adopted, []);
 	assert.ok(!("x_properties" in out), "none of them is a person's own property");
-	for (const k of ["x_id", "x_world", "x_description", "x_aliases", "x_name"]) {
+	for (const k of ["x_id", "x_known_of_written", "x_description", "x_aliases", "x_name"]) {
 		assert.ok(!(k in out), `${k} must not be adopted`);
 	}
 });
