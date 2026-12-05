@@ -1,5 +1,5 @@
 import { App, TFile, normalizePath } from "obsidian";
-import { AMBIGUOUS_LINK, getCategorySchema, normalizeCategory, wikilinkTarget } from "./element-transform";
+import { AMBIGUOUS_LINK, getCategorySchema, normalizeCategory, splitLinkString, wikilinkTarget } from "./element-transform";
 import { buildWikilinkResolver, parseElementPath, parseRawFrontmatter } from "./element-file";
 import type { CanvasRef, RelationshipGraph } from "./relationship-canvas";
 
@@ -66,7 +66,7 @@ function linksOf(entry: Entry): Link[] {
 			if (typeof v !== "string" || !v.trim()) continue;
 			const t = v.trim();
 			// A legacy comma-joined id list; a wikilink keeps its commas.
-			const parts = wikilinkTarget(t) == null && t.includes(",") ? t.split(",").map((s) => s.trim()).filter(Boolean) : [t];
+			const parts = wikilinkTarget(t) == null && t.includes(",") ? splitLinkString(t) : [t];
 			for (const p of parts) out.push({ field, value: p, target: f.target });
 		}
 	}
