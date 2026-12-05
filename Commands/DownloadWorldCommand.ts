@@ -21,6 +21,7 @@ import { Category } from '../enums';
 import { V2ApiError, V2Change, V2Client, V2_ORIGIN } from '../client-v2';
 import { recordServerWorldId } from '../vault/world-id-marker';
 import { readFolderSidecar, writeFolderSidecar } from '../vault/folder-sidecar';
+import { writeWorldJsonFile } from '../vault/world-json-file';
 import { asChangeSeq, changeSeqOf, pastedSeqIds, UNREADABLE_FLAG, heldKey, readChangeSeqIndex, recordChangeSeqs } from '../vault/change-seq-index';
 import { groupKeysById, groupMarkClears, groupMarkEntries, copiedMessage, leftAsTypedMessage, notWrittenMessage, markKey, noteMark, removedGroupKeys } from '../vault/note-mark-core';
 import { inKeptFolder, KeptCopies, KeptCopyFailed, stoppedMessage } from '../vault/kept-copy';
@@ -598,6 +599,13 @@ export class DownloadWorldCommand {
             await writeFolderSidecar(this.app, worldName, sidecar);
         } catch (error) {
             console.error('OnlyWorlds: could not record the server world for the folder export', error);
+            return;
+        }
+        try {
+            // The world's own world.json, at every pull (the profile's point 10): from the sidecar just written, no key, no api block.
+            await writeWorldJsonFile(this.app, worldName, this.manifest);
+        } catch (error) {
+            console.error("OnlyWorlds: could not write the world's world.json", error);
         }
     }
 

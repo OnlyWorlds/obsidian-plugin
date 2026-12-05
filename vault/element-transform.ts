@@ -204,11 +204,14 @@ export function serverFieldsOf(frontmatter: Record<string, unknown>): Record<str
 // never adopted as `x_known_of`; keel refuses it in a write body with a 422.
 // `known_of_written` is the stub writer's record of what it wrote:
 // the plugin's bookkeeping, never a field, never sent or exported.
+// `world`, `world_id` and `position` are no key the plugin writes on an element's note
+// and no field of any type: a person who types one owns it, so it crosses in
+// `x_properties` like any own property (the profile, point 16).
 // The server's seven (SERVER_FIELDS) are the server's to set: never sent,
 // never adopted as `x_created_at` (3.10). `hidden` is not here: only a boolean
 // under it is the hidden mark (isHiddenMarkValue).
 const NON_PAYLOAD_KEYS = new Set([
-	"id", "world", "world_id", "position", "aliases", "tags", "known_of", "known_of_written",
+	"id", "aliases", "tags", "known_of", "known_of_written",
 	...SERVER_FIELDS,
 ]);
 
@@ -1579,8 +1582,9 @@ export function normalizeLinkValue(
  * - Known schema fields: kept, with link fields normalized to id shape.
  * - Extension keys (atlas_/shadow_/x_): kept verbatim, except a whole value
  *   of links to elements, which goes back as ids (extensionLinksIn).
- * - `id`, `world`, `world_id`, and Obsidian-native meta keys: dropped
- *   (id travels in the URL path, world is the API key).
+ * - `id` and Obsidian-native meta keys: dropped (id travels in the URL path).
+ *   `world`, `world_id` and `position` are the person's own properties and
+ *   cross in `x_properties` like any other.
  * - Unknown non-extension keys: dropped (they are not API fields and would
  *   422 the write) — but only for KNOWN categories; unknown categories keep
  *   everything and let the API arbitrate.
