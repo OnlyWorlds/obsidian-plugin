@@ -91,3 +91,95 @@ export function pickNote(notes: AddressedNote[], wanted: { type: string; id: str
 	const id = wanted.id.toLowerCase();
 	return notes.find((n) => n.id.toLowerCase() === id && n.type.trim().toLowerCase() === type) ?? null;
 }
+
+// ---------------------------------------------------------------------------
+// The mark beside an element note's title: what `mountWaymark` is handed
+// ---------------------------------------------------------------------------
+
+/** The client name the plugin's sign-in sends; a tools row with this client would say "You are here". */
+export const PLUGIN_CLIENT = 'obsidian';
+
+/** What the mark of one note is drawn from, all read by the wiring (Listeners/WaymarkMark.ts). */
+export interface MarkInputs {
+	/** The world folder's sidecar server block: the origin a Download read from and `GET /world`'s body as served. */
+	server: { server?: unknown; world?: Record<string, unknown> } | null | undefined;
+	/** The origin the plugin speaks to (client-v2's `V2_ORIGIN`); a world pulled from any other has no mark. */
+	siteOrigin: string;
+	/** The world's folder name, the world's name when its body carries none. */
+	worldFolder: string;
+	/** The note's type as its place or its property decides (`Character`). */
+	type: string;
+	frontmatter: Record<string, unknown> | null | undefined;
+	/** The note's file name without `.md`, its name when the frontmatter has none. */
+	basename: string;
+	/** The ids the world's owner hid from this reader (settings' `hiddenOnServer[worldId]`): the server answers them 404 to this reader, so no mark. */
+	hiddenIds: readonly string[];
+	/** The ids the server no longer serves to this reader: deleted there, or out of the reader's view (`deletedOnServer`, `leftView`). */
+	goneIds: readonly string[];
+	phone: boolean;
+	/** True on Obsidian's light theme: the mark is drawn in its dark ink on paper. */
+	light: boolean;
+}
+
+/** The options `mountWaymark` takes for one note, in the shape its declaration names. */
+export interface MarkOptions {
+	/** `x_names`, when the world's body holds them as an object, words the type in the menu (the SDK reads them). */
+	world: { id: string; name: string; x_names?: Record<string, unknown> };
+	element: { id: string; type: string; name: string; hidden?: true };
+	reader: 'member';
+	tool: string;
+	browser: false;
+	signedIn: null;
+	phone: boolean;
+	ground: 'dark' | 'paper';
+}
+
+/**
+ * The mark's options for one note, or null when the note gets no mark: a world never pulled (made in the vault), one
+ * pulled from another server, a note with no id, or an id or world id the address profile refuses. A note the server
+ * has never answered for (no `created_at` or `change_seq`, the server's own fields that Download and a landed save
+ * write: a note made here and not saved yet) or whose element it no longer serves (deleted, out of view) gets none
+ * either: its page and every tool's link would find nothing. The plugin holds
+ * the world by a key, so the reader is a member; a desktop app cannot see the browser's sign-in (`browser: false`,
+ * `signedIn: null`), so a tool that needs an account says it opens in the browser. An element its owner hid from
+ * this reader gets no mark (the server answers it 404 to this reader); a note's own `hidden: true` carries `hidden`,
+ * so a tool that skips hidden elements is not offered.
+ */
+export function markOptionsFor(i: MarkInputs): MarkOptions | null {
+	const server = i.server;
+	if (!server || typeof server.server !== 'string' || server.server.replace(/\/+$/, '') !== i.siteOrigin) return null;
+	const body = server.world;
+	const worldId = typeof body?.id === 'string' ? body.id.trim() : '';
+	const id = noteIdOf(i.frontmatter);
+	if (!worldId || !id) return null;
+	const fm = i.frontmatter ?? {};
+	if (fm.created_at == null && fm.change_seq == null) return null;
+	if ([...i.goneIds, ...i.hiddenIds].some((g) => g.toLowerCase() === id.toLowerCase())) return null;
+	try {
+		siteAddressOf(worldId, i.type, id);
+	} catch (e) {
+		if (e instanceof OwAddressError) return null;
+		throw e;
+	}
+	const worldName = typeof body?.name === 'string' && body.name.trim() ? body.name.trim() : i.worldFolder;
+	const fmName = i.frontmatter?.name;
+	const name = typeof fmName === 'string' && fmName.trim() ? fmName.trim() : i.basename;
+	const lowerId = id.toLowerCase();
+	// The SDK reads an element id in lower case only (its openersFor gives no rows for one in capitals), as every address does.
+	const element: MarkOptions['element'] = { id: lowerId, type: i.type.trim().toLowerCase(), name };
+	// The note's own boolean `hidden` is the element's hidden mark as its owner sees it (kept in front matter:
+	// vault/element-file.ts): a tool that skips hidden elements is not offered.
+	if (fm.hidden === true) element.hidden = true;
+	const xn = body?.x_names;
+	const xNames = xn && typeof xn === 'object' && !Array.isArray(xn) ? (xn as Record<string, unknown>) : null;
+	return {
+		world: xNames ? { id: worldId, name: worldName, x_names: xNames } : { id: worldId, name: worldName },
+		element,
+		reader: 'member',
+		tool: PLUGIN_CLIENT,
+		browser: false,
+		signedIn: null,
+		phone: i.phone,
+		ground: i.light ? 'paper' : 'dark',
+	};
+}

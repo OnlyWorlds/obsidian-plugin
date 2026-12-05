@@ -28,7 +28,7 @@ export interface FolderSidecar {
 	order?: Record<string, string[]>;
 }
 
-function sidecarPath(world: string): string {
+export function sidecarPath(world: string): string {
 	return normalizePath(`OnlyWorlds/Worlds/${world}/.ow-folder.json`);
 }
 

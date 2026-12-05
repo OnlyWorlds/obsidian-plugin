@@ -121,6 +121,12 @@ export interface OnlyWorldsPluginSettings {
 	 */
 	canvasIncomingLinks: boolean;
 
+	/**
+	 * The OnlyWorlds mark beside an element note's title, opening the same
+	 * Open with menu and Copy link as the site (Listeners/WaymarkMark.ts).
+	 */
+	showWaymark: boolean;
+
 }
 
 export const DEFAULT_SETTINGS: OnlyWorldsPluginSettings = {
@@ -152,4 +158,5 @@ export const DEFAULT_SETTINGS: OnlyWorldsPluginSettings = {
 	pendingRenames: {},
 	basesIntroShown: false,
 	canvasIncomingLinks: true,
+	showWaymark: true,
 };
