@@ -1533,6 +1533,25 @@ export function toV2WireKeys(element: Record<string, unknown>): Record<string, u
 }
 
 /**
+ * The pieces of a comma-joined link string: a comma inside `[[...]]` belongs to the link's name
+ * (`[[Lindioi, the height of Gela]]` is one link), so only a comma outside a pair of double
+ * brackets separates. A string with no `[[` splits at every comma, as the span era's id lists did.
+ */
+export function splitLinkString(v: string): string[] {
+	const parts: string[] = [];
+	let cur = "";
+	let depth = 0;
+	for (let i = 0; i < v.length; i++) {
+		if (v.startsWith("[[", i)) { depth++; cur += "[["; i++; continue; }
+		if (depth > 0 && v.startsWith("]]", i)) { depth--; cur += "]]"; i++; continue; }
+		if (v[i] === "," && depth === 0) { parts.push(cur); cur = ""; continue; }
+		cur += v[i];
+	}
+	parts.push(cur);
+	return parts.map((s) => s.trim()).filter(Boolean);
+}
+
+/**
  * Normalize a link field value to its canonical frontmatter shape.
  * - single_link -> a single id string (or null)
  * - multi_link  -> an array of id strings (never a comma-joined string; R4)
@@ -1561,7 +1580,7 @@ export function normalizeLinkValue(
 		if (v == null) return [];
 		if (Array.isArray(v)) return v.flatMap(flatten);
 		if (typeof v === "string" && v.includes(",")) {
-			return v.split(",").map((s) => s.trim()).filter(Boolean);
+			return splitLinkString(v);
 		}
 		const id = toId(v);
 		return id ? [id] : [];
