@@ -19,6 +19,7 @@ import { confirm } from '../Modals/ConfirmModal';
 import { forgetDeleted } from '../sync/deleted-on-server';
 import { isStubNote } from '../sync/hidden-on-server';
 import { isKnownOfNote, isLastKnownId } from '../sync/known-of';
+import { isRevokedAnswer, WORLD_KEY_REVOKED } from '../vault/revoked-words';
 
 /** An element id as a link value holds it. */
 const ELEMENT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -460,7 +461,9 @@ export class ExportWorldCommand {
         } catch (error) {
             console.error('Upload error:', error);
             if (error instanceof V2ApiError) {
-                if (error.status === 401 || error.status === 403) {
+                if (isRevokedAnswer(error)) {
+                    new Notice(`Upload failed: ${WORLD_KEY_REVOKED}`, 12000);
+                } else if (error.status === 401 || error.status === 403) {
                     new Notice('Upload failed: Invalid PIN or API key, or the key lacks write access.');
                 } else {
                     new Notice(`Upload failed: ${error.message}`, 15000);

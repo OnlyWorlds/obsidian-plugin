@@ -22,6 +22,7 @@ import { V2ApiError, V2Change, V2Client, V2_ORIGIN } from '../client-v2';
 import { recordServerWorldId } from '../vault/world-id-marker';
 import { readFolderSidecar, writeFolderSidecar } from '../vault/folder-sidecar';
 import { writeWorldJsonFile } from '../vault/world-json-file';
+import { isRevokedAnswer, WORLD_KEY_REVOKED } from '../vault/revoked-words';
 import { asChangeSeq, changeSeqOf, pastedSeqIds, UNREADABLE_FLAG, heldKey, readChangeSeqIndex, recordChangeSeqs } from '../vault/change-seq-index';
 import { groupKeysById, groupMarkClears, groupMarkEntries, copiedMessage, leftAsTypedMessage, notWrittenMessage, markKey, noteMark, removedGroupKeys } from '../vault/note-mark-core';
 import { inKeptFolder, KeptCopies, KeptCopyFailed, stoppedMessage } from '../vault/kept-copy';
@@ -412,7 +413,9 @@ export class DownloadWorldCommand {
                 } catch (error) {
                     console.error('Error during world download:', error);
                     if (error instanceof V2ApiError) {
-                        if (error.status === 401 || error.status === 403) {
+                        if (isRevokedAnswer(error)) {
+                            new Notice(`Download failed: ${WORLD_KEY_REVOKED}`, 12000);
+                        } else if (error.status === 401 || error.status === 403) {
                             new Notice('Download failed: Invalid PIN or API key.');
                         } else if (error.status === 429) {
                             new Notice('Download failed: rate limit exceeded. Try again later.');

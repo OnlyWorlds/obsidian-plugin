@@ -1,6 +1,7 @@
 import { requestUrl, RequestUrlParam } from "obsidian";
 import { OwApiError, OwV2Client } from "@onlyworlds/sdk";
 import { V2ApiError } from "../client-v2";
+import { ACCOUNT_TOKEN_REVOKED, isRevokedAnswer } from "../vault/revoked-words";
 
 /**
  * Signing a vault in with an OnlyWorlds account.
@@ -188,6 +189,7 @@ export const requestUrlFetch = (async (input: string | URL | Request, init?: Req
 
 function networkWords(e: unknown, fallback: string): Error {
 	if (e instanceof V2ApiError || e instanceof OwApiError) {
+		if (isRevokedAnswer(e)) return new Error(ACCOUNT_TOKEN_REVOKED);
 		if (e.status === 401) return new Error("OnlyWorlds does not know that token: it was revoked, or copied wrong. Make a new one on onlyworlds.com, in Account settings under Account tokens.");
 		if (e.status === 429) return new Error("Too many requests. Try again in a minute.");
 		return new Error(e.message || fallback);
