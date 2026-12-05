@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { makeApp, setRequestUrl, __notices } from "./support/obsidian-mock";
 import { DownloadWorldCommand } from "../Commands/DownloadWorldCommand";
 import { checkAccountToken, listAccountWorlds } from "../account/account-api";
-import { ACCOUNT_TOKEN_REVOKED, WORLD_KEY_REVOKED, isRevokedAnswer } from "../vault/revoked-words";
+import { ACCOUNT_TOKEN_REVOKED, PASTED_TOKEN_REVOKED, WORLD_KEY_REVOKED, isRevokedAnswer } from "../vault/revoked-words";
 
 const TOKEN = "ow_a_revoked0000000000000000000000000000";
 const answer = (code: string) => ({ error: { type: "authentication_error", code, message: "keel's own words" } });
@@ -36,9 +36,9 @@ test("a 401 with another code keeps the words it had (a wrong key or PIN is not 
 	assert.ok(!r.notices.some((n) => /revoked/.test(n)));
 });
 
-test("★ a revoked account token says the sign-in ended and to sign in again, in the check and in the world list", async () => {
+test("★ a revoked account token says the sign-in ended in the world list, and that a pasted token was revoked in the check", async () => {
 	setRequestUrl(() => ({ status: 401, json: answer("key_revoked") }));
-	await assert.rejects(checkAccountToken(TOKEN), (e: Error) => e.message === ACCOUNT_TOKEN_REVOKED);
+	await assert.rejects(checkAccountToken(TOKEN), (e: Error) => e.message === PASTED_TOKEN_REVOKED);
 	await assert.rejects(listAccountWorlds(TOKEN), (e: Error) => e.message === ACCOUNT_TOKEN_REVOKED);
 });
 
@@ -58,5 +58,6 @@ test("the decision: only a 401 with the code key_revoked", () => {
 
 test("both sentences name the way back", () => {
 	assert.match(WORLD_KEY_REVOKED, /Make a new key on onlyworlds\.com/);
-	assert.match(ACCOUNT_TOKEN_REVOKED, /Sign in again in the plugin's settings/);
+	assert.match(ACCOUNT_TOKEN_REVOKED, /press Sign out, then Sign in again/);
+	assert.match(PASTED_TOKEN_REVOKED, /Make a new one on onlyworlds\.com/);
 });

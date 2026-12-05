@@ -17,6 +17,10 @@ export function isRevokedAnswer(e: unknown): boolean {
 export const WORLD_KEY_REVOKED =
 	"This world's key was revoked on OnlyWorlds. Make a new key on onlyworlds.com, on the world's keys page, and put it in World.md, then try again.";
 
+/** A token just pasted to sign in is one OnlyWorlds says was revoked. */
+export const PASTED_TOKEN_REVOKED =
+	"OnlyWorlds says that token was revoked. Make a new one on onlyworlds.com, in Account settings under Account tokens.";
+
 /** The vault's account token was revoked (Sign out everywhere, a Revoke on the account page): the sign-in ended. */
 export const ACCOUNT_TOKEN_REVOKED =
-	"Your sign-in ended on OnlyWorlds, so this vault is signed out. Sign in again in the plugin's settings, then try again.";
+	"OnlyWorlds no longer accepts this vault's sign-in: its token was revoked. In the plugin's settings, press Sign out, then Sign in again, then try again.";
