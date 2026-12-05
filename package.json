@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "node esbuild.config.mjs",
-    "build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
+    "build": "node Scripts/waymark-css.mjs && tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
     "version": "node version-bump.mjs && git add manifest.json versions.json",
     "lint": "eslint .",
     "pretest": "tsc -p tsconfig.test.json --skipLibCheck && node -e \"require('fs').writeFileSync('test-dist/package.json','{\\\"type\\\":\\\"commonjs\\\"}')\" && node test/support/build-for-tests.mjs",

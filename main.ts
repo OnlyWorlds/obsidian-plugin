@@ -34,6 +34,7 @@ import { SyncStatusBar } from './sync/status-bar';
 import { UnitDisplay } from './vault/unit-display';
 import { openSignIn, registerAccountCommands } from './account/sign-in';
 import { registerWaymarkCommands } from './Commands/WaymarkCommands';
+import { WaymarkMark } from './Listeners/WaymarkMark';
 import { handleSchemeReturn, makeBrowserEnv } from './account/browser-env';
 import { SIGN_IN_ACTION, type BrowserSignInEnv } from './account/browser-sign-in';
 import { SECRET_FIELDS, SecretKeeper, diskForm, movedNotice, needsScrub, openSettings, refusedNotice, type KeeperReport, type SecretValues } from './settings/secret-keeper';
@@ -49,6 +50,7 @@ export default class OnlyWorldsPlugin extends Plugin {
     statusBar: SyncStatusBar | null = null;
     ribbon: SyncRibbon | null = null;
     autoSync: AutoSyncEngine | null = null;
+    waymarkMark: WaymarkMark | null = null;
       async onload(): Promise<void> {
 
         await this.loadSettings();
@@ -200,6 +202,8 @@ export default class OnlyWorldsPlugin extends Plugin {
         // Sign in with an account token; Create account opens the sign-up page.
         registerAccountCommands(this);
         registerWaymarkCommands(this);
+        this.waymarkMark = new WaymarkMark(this);
+        this.waymarkMark.register();
         this.registerObsidianProtocolHandler(SIGN_IN_ACTION, (params) => {
           void handleSchemeReturn(this, params as unknown as Record<string, string>);
         });
@@ -448,6 +452,8 @@ export default class OnlyWorldsPlugin extends Plugin {
 
   async saveSettings(): Promise<void> {
       await this.saveData(diskForm(this.settings, this.secretKeeper));
+      // The deleted, out-of-view and hidden lists live in settings: a mark redraws when they change (a Download).
+      this.waymarkMark?.schedule();
   }
 
   /**

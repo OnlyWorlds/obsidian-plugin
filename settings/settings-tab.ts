@@ -122,6 +122,19 @@ export class OnlyWorldsSettingTab extends PluginSettingTab {
 				})
 			);
 
+		new Setting(containerEl)
+			.setName("The OnlyWorlds mark beside element titles")
+			.setDesc(
+				"On a note of a world you downloaded, the mark after its title opens the same menu as on " +
+					"onlyworlds.com: the tools that open this element, and Copy link. It shows only while Obsidian shows the inline title (Appearance, Show inline title), and on desktop for now."
+			)
+			.addToggle((tog) =>
+				tog.setValue(this.plugin.settings.showWaymark).onChange(async (value) => {
+					this.plugin.settings.showWaymark = value;
+					await this.plugin.saveSettings();
+				})
+			);
+
 		new Setting(containerEl).setName("Auto-sync").setHeading();
 
 		new Setting(containerEl)
