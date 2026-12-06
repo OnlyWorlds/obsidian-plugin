@@ -16,6 +16,7 @@
 		"strictBindCallApply": true,
 		"esModuleInterop": true,
 		"allowSyntheticDefaultImports": true,
+		"resolveJsonModule": true,
 		"useUnknownInCatchVariables": true,
 		"lib": [
 			"DOM",

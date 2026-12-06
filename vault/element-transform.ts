@@ -18,6 +18,7 @@
 
 import { FIELD_SCHEMA } from "@onlyworlds/sdk";
 import { decodeHtmlEntities } from "../Scripts/htmlEntities";
+import SERVER_FIELDS_FILE from "./server-fields.json";
 
 /** Field descriptor shape as exported by the SDK's FIELD_SCHEMA. */
 export interface SchemaField {
@@ -88,24 +89,40 @@ export function toolShadowHeadings(frontmatter: Record<string, unknown>): Set<st
 }
 
 /**
- * The server's own keys on every element body (keel sets them; the standard
- * does not declare them): when it was made and last changed, its change
- * number, who made and changed it, through which door and which client
- * (keel D72). Download writes them into the note under these
- * names, as the folder spec §4 has an element body carry every key the
- * server serves (3.10); they are read-only: a save never
- * sends one (NON_PAYLOAD_KEYS), and the stale-save guard reads its own
+ * The two server keys a note never writes, each with why. A note with a key of
+ * this name holds a person's own property, which crosses in `x_properties` like
+ * any other. Every other server key the standard lists is one the note keeps.
+ */
+export const NOT_KEPT_IN_NOTE: Readonly<Record<string, string>> = {
+	type: "the note's folder says its type; `type` is a common property of a person's own in a vault",
+	doors: "served on a member's read only, never in the feed or a world file: the site's trail, not the note's",
+};
+
+/**
+ * The server's own keys on an element body (keel sets them): when it was made
+ * and last changed, its change number, who made and changed it, through which
+ * door and which client (keel D72). The names are the standard's, read from
+ * `server_fields.json` (schema-dist serial 153, vendored byte for byte beside
+ * this file), less the two a note never writes (NOT_KEPT_IN_NOTE): a key a
+ * later serial adds is kept like these at that serial's repin. Download writes
+ * them into the note under these names, as the folder spec §4 has an element
+ * body carry every key the server serves (3.10); they are read-only: a save
+ * never sends one (NON_PAYLOAD_KEYS), and the stale-save guard reads its own
  * record (vault/change-seq-index.ts), never the note's `change_seq`.
  */
-export const SERVER_FIELDS = [
-	"created_at",
-	"updated_at",
-	"change_seq",
-	"created_by",
-	"changed_by",
-	"changed_via",
-	"changed_client",
-] as const;
+export const SERVER_FIELDS: readonly string[] = SERVER_FIELDS_FILE.server_fields
+	.map((f) => f.name)
+	.filter((name) => !hasOwn(NOT_KEPT_IN_NOTE, name));
+
+/**
+ * The standard's marks (`server_fields.json` `marks`): `hidden` (HIDDEN_KEY),
+ * `known_of` (sync/known-of.ts) and `x_served_trimmed` (SERVED_TRIMMED_KEY).
+ * None is a field and none is sent; `hidden` is the one read by its value
+ * (isHiddenMarkValue), so every other mark, one a later serial adds included,
+ * is in NON_PAYLOAD_KEYS. test/serial-153-server-fields holds the three
+ * constants to the file.
+ */
+export const MARKS: readonly string[] = SERVER_FIELDS_FILE.marks.map((m) => m.name);
 
 const SERVER_FIELD_SET: ReadonlySet<string> = new Set(SERVER_FIELDS);
 
@@ -113,7 +130,7 @@ const SERVER_FIELD_SET: ReadonlySet<string> = new Set(SERVER_FIELDS);
  * The hidden mark: keel serves `hidden: true` on an element its owner hid, to
  * the readers who still see it, and leaves the key out otherwise. The note of
  * such an element carries the property `hidden: true`, which the pull writes
- * just above the server's seven and takes away when the element arrives
+ * just above the server's keys and takes away when the element arrives
  * without it. A boolean under that name is the profile's key, never a
  * person's own: never sent (on a create it would make the element hidden),
  * never adopted into `x_properties`; the folder export writes the mark back as
@@ -165,7 +182,7 @@ export function servedTrimmedFields(value: unknown, category: string): string[] 
 	return out;
 }
 
-/** True for one of the server's seven keys (SERVER_FIELDS). */
+/** True for one of the server's keys a note keeps (SERVER_FIELDS). */
 export function isServerField(key: string): boolean {
 	return SERVER_FIELD_SET.has(key);
 }
@@ -245,13 +262,15 @@ export function serverFieldsOf(frontmatter: Record<string, unknown>): Record<str
 // `world`, `world_id` and `position` are no key the plugin writes on an element's note
 // and no field of any type: a person who types one owns it, so it crosses in
 // `x_properties` like any own property (the profile, point 16).
-// The server's seven (SERVER_FIELDS) are the server's to set: never sent,
+// The server's keys (SERVER_FIELDS) are the server's to set: never sent,
 // never adopted as `x_created_at` (3.10). `hidden` is not here: only a boolean
 // under it is the hidden mark (isHiddenMarkValue). The trim mark
-// (SERVED_TRIMMED_KEY) is keel's to add, refused on any write: never sent.
+// (SERVED_TRIMMED_KEY) is keel's to add, refused on any write: never sent; so
+// is every other mark the standard lists (MARKS).
 const NON_PAYLOAD_KEYS = new Set([
 	"id", "aliases", "tags", "known_of", "known_of_written",
 	SERVED_TRIMMED_KEY,
+	...MARKS.filter((m) => m !== HIDDEN_KEY),
 	...SERVER_FIELDS,
 ]);
 
@@ -1915,7 +1934,7 @@ function ownNameIsTaken(
  * carries only fields that have values. NEVER dropped: `id`, `name`, and
  * extension keys (atlas_/shadow_/x_ round-trip verbatim even when empty).
  *
- * The server's seven keys (SERVER_FIELDS) follow everything else, each one
+ * The server's keys (SERVER_FIELDS) follow everything else, each one
  * the server set, under its wire name (3.10); a null one is left out, by R3.
  * The hidden mark (HIDDEN_KEY) sits just above them, only when it is true,
  * and the trim mark (SERVED_TRIMMED_KEY) between the two, only when served.
