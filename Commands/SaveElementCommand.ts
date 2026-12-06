@@ -1,6 +1,6 @@
 import { App, Notice, TFile, normalizePath } from 'obsidian';
 import type OnlyWorldsPlugin from '../main';
-import { elementNoteType, likelyMisnamedMessage, noteIdIn, ownConflictMessage, parseRawFrontmatter, flushOpenEditors, readElement, readRefusal, renderElementNote, withOneCopy } from '../vault/element-file';
+import { elementNoteType, likelyMisnamedMessage, noteIdIn, ownConflictMessage, trimmedCreateRefusal, parseRawFrontmatter, flushOpenEditors, readElement, readRefusal, renderElementNote, withOneCopy } from '../vault/element-file';
 import { LOCAL_WORLD_SYNC_MESSAGE, READ_ONLY_WORLD_MESSAGE, resolveWorldKey } from '../vault/world-key';
 import { categoryOfFolder, isNoteNameFor, sanitizeFileName, WorldService } from '../Scripts/WorldService';
 import { categoryFolderType, isUnderElements, mayBeElementNote } from '../vault/category-folder';
@@ -8,7 +8,7 @@ import { bulkSlotWhy, isStaleWrite, toV2Payload, V2ApiError } from '../client-v2
 import { changeSeqOf, heldKey, readChangeSeqIndex, recordChangeSeqs } from '../vault/change-seq-index';
 import { groupKeysById, groupMarkEntries, markKey, noteMark, sameUpToLayout, valueMark } from '../vault/note-mark-core';
 import { staleSaveMessage, unguardedSaveMessage } from '../sync/stale-save';
-import { carriesServerFields, dependsOnKeptMessage, diffPayload, getCategorySchema, holdsGroup, keepServerEscapes, withGroupCleared, withServerFieldLines } from '../vault/element-transform';
+import { carriesServerFields, dependsOnKeptMessage, diffPayload, getCategorySchema, holdsGroup, keepServerEscapes, servedTrimmedFields, withGroupCleared, withServerFieldLines } from '../vault/element-transform';
 import { CreateFirstModal, cannotTellLine, type CannotTellReason, type CreateFirstItem } from '../Modals/CreateFirstModal';
 import { forgetDeleted, readDeletedOnServer, storedDeleted, type DeletedListClient, type DeletedView } from '../sync/deleted-on-server';
 import { HIDDEN_NOT_SAVED, LEFT_VIEW_NOT_SAVED, isHiddenId, isLeftViewId, isStubNote } from '../sync/hidden-on-server';
@@ -104,6 +104,10 @@ async function worldIdOf(client: { getWorld(): Promise<Record<string, unknown>> 
 
 /** Note path and key of each likely-misnamed key auto-sync has named this session (round C, 4). */
 const misnamedShown = new Set<string>();
+/** Notes whose trim-mark notice auto-sync has shown this session (a manual Save always shows it). */
+const trimmedShown = new Set<string>();
+/** Notes auto-sync has told this session that a note with the trim mark is never created (a manual Save always tells). */
+const trimmedCreateShown = new Set<string>();
 
 /** Note paths whose read refusal (readRefusal: an unclosed fence, a heading twice) auto-sync has shown this session (the fix round, item 1). */
 const readRefusalShown = new Set<string>();
@@ -252,6 +256,13 @@ export function withoutLinks(type: string, fields: Record<string, unknown>, ids:
  */
 function strippedFirsts(plan: CreateFirstPlan): PendingCreate[] {
     return plan.firsts.map((f) => ({ ...f, payload: withoutLinks(f.type, f.payload, plan.leftOutIds) }));
+}
+
+/** What a save says when a field the note's trim mark names differs from the world's: it was not sent (servedTrimmedFields). */
+export function trimmedNotSentMessage(label: string, fields: string[]): string {
+    const list = fields.map((f) => (f === 'x_lens' ? `the lens's settings and notes ("x_lens")` : `"${f}"`)).join(' and ');
+    const them = fields.length === 1 ? 'it' : 'them';
+    return `${label}: ${list} not sent. You were shown ${them} with someone hidden from you, so onlyworlds.com keeps its own; Download world to see what it holds now.`;
 }
 
 /** The notice for links a save left out because their targets were deleted (N5) or hidden by the world's owner. */
@@ -496,6 +507,13 @@ export class SaveElementCommand {
         } catch (error) {
             const gone = this.isGone(error);
             if (gone || this.isNotFound(error)) {
+                // A note with the trim mark is a reader's partial copy: never created, refused before any question (trimmedCreateRefusal).
+                if (servedTrimmedFields(v2?.servedTrimmed, category).length > 0) {
+                    const why = trimmedCreateRefusal(`${category} "${label}"`);
+                    if (!manual && trimmedCreateShown.has(activeFile.path)) return { ok: false, reason: why };
+                    if (!manual) trimmedCreateShown.add(activeFile.path);
+                    return this.fail(why, 15000);
+                }
                 try {
                     // A 404 is "never uploaded" or "deleted on the server". The
                     // deleted list, with the feed read on from the session's
@@ -614,13 +632,21 @@ export class SaveElementCommand {
         // holds `\### x` as typed) keeps the server's value (the keeper's
         // amendment to items 1 and 3).
         const changed = keepServerEscapes(diffPayload(withGroupCleared(payload, groupHeld), current ?? {}), current ?? {});
+        // A field the trim mark names is never in an update: say so when the note's differs from the world's.
+        const heldDiffers = current && v2?.heldTrimmed ? Object.keys(diffPayload(toV2Payload(v2.heldTrimmed), current)) : [];
+        const trimmedSeen = `${activeFile.path}\u0000${heldDiffers.join(',')}`;
+        if (heldDiffers.length > 0 && (manual || !trimmedShown.has(trimmedSeen))) {
+            if (!manual) trimmedShown.add(trimmedSeen);
+            new Notice(trimmedNotSentMessage(`${category} "${label}"`, heldDiffers), 12000);
+        }
         // The note holds what the server holds: it is current at the server's change_seq.
         const serverSeq = changeSeqOf(current);
         if (Object.keys(changed).length === 0) {
             if (serverSeq !== null) await this.recordSeqs(worldName, [elementUuid], serverSeq, holdsGroup(payload));
             await this.refreshServerFields(activeFile, current, content, worldName, elementUuid, category, v2.unresolvedLinks.length > 0 || v2.ambiguousLinks.length > 0);
             const renameNote = await this.pendingRenameNote(activeFile, worldName, elementUuid, elementData.name, manual);
-            new Notice(`${category} "${label}" already up to date.${renameNote}`, renameNote ? 8000 : undefined);
+            // A field held back (the trim mark) that differs is not up to date: the not-sent notice said so, or said it already.
+            if (heldDiffers.length === 0 || renameNote) new Notice(`${category} "${label}" already up to date.${renameNote}`, renameNote ? 8000 : undefined);
             return { ok: true, outcome: 'unchanged' };
         }
         // The element moved past the change_seq this note was pulled or saved
@@ -659,7 +685,7 @@ export class SaveElementCommand {
                 if (serverSeq !== null) await this.recordSeqs(worldName, [elementUuid], serverSeq, holdsGroup(payload));
                 await this.refreshServerFields(activeFile, current, content, worldName, elementUuid, category, v2.unresolvedLinks.length > 0 || v2.ambiguousLinks.length > 0 || (plan.leftOutIds?.length ?? 0) > 0);
                 const renameNote = await this.pendingRenameNote(activeFile, worldName, elementUuid, elementData.name, manual);
-                new Notice(`${category} "${label}" already up to date.${renameNote}`, renameNote ? 8000 : undefined);
+                if (heldDiffers.length === 0 || renameNote) new Notice(`${category} "${label}" already up to date.${renameNote}`, renameNote ? 8000 : undefined);
                 return { ok: true, outcome: 'unchanged' };
             }
             if (firsts.length > 0) {
@@ -818,6 +844,12 @@ export class SaveElementCommand {
                 }
                 if (parsed.ownConflicts) {
                     refused = ownConflictMessage(`${capitalize(parsed.category)} "${parsed.name}"`, parsed.ownConflicts);
+                    overflow = true;
+                    return;
+                }
+                // A target with the trim mark is a reader's partial copy: never created, so the save stops and names it.
+                if (servedTrimmedFields(parsed.servedTrimmed, parsed.category).length > 0) {
+                    refused = trimmedCreateRefusal(`${capitalize(parsed.category)} "${parsed.name}"`);
                     overflow = true;
                     return;
                 }

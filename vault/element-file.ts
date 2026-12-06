@@ -30,6 +30,8 @@ import {
 	bodyTextFields,
 	SERVER_FIELDS,
 	HIDDEN_KEY,
+	SERVED_TRIMMED_KEY,
+	servedTrimmedFields,
 	isHiddenMarkValue,
 	OWN_PROPERTIES_KEY,
 	hasOwn,
@@ -134,6 +136,13 @@ export interface ParsedElement {
 	serverFields: Record<string, unknown>;
 	/** A boolean under `hidden` (HIDDEN_KEY): true is the mark, false says the note is not hidden. Never in `fields`, so never sent; the folder export writes the mark back. */
 	hidden?: boolean;
+	/** The trim mark under `x_served_trimmed` (SERVED_TRIMMED_KEY), as the pull wrote it. Never in `fields`, so never sent; the folder export writes it back. */
+	servedTrimmed?: unknown;
+	/**
+	 * The values of the fields the trim mark names (servedTrimmedFields), read as `fields` reads them and kept out of
+	 * `fields`: an update never sends them; a create, the folder export and Copy world add them back.
+	 */
+	heldTrimmed?: Record<string, unknown>;
 	/**
 	 * The note's `### Depends on` section holds lines a person wrote (any
 	 * line but the generated ones): the section is not sent, so the CALLER
@@ -152,6 +161,16 @@ export interface ParsedElement {
 	 * the note is refused by name, never sent with one of the two picked. Two copies that are equal read as one.
 	 */
 	twinTexts?: string[];
+}
+
+/**
+ * Why a note is never created on the server: it carries the trim mark (servedTrimmedFields names a field), so it
+ * is a reader's partial copy of an element (a Message with a recipient hidden from them, a lens with a hidden
+ * anchor). Created from it, the element would reach or read different people: an empty `characters` addresses
+ * every member, a lost anchor turns a lens into a filter.
+ */
+export function trimmedCreateRefusal(label: string): string {
+	return `${label} was not created: you were shown it with someone hidden from you, so this note is not the whole of it. Download world to see what onlyworlds.com holds. To make it a note of your own, first set who it is for (a message's recipients, a lens's anchors), then delete its x_served_trimmed property: a message with no recipients reaches every member.`;
 }
 
 /** Why a note with a name in both its properties and its `x_properties` is not sent (or `verb`). */
@@ -436,6 +455,8 @@ export async function readElement(
 				.map((h) => `x_${headingToFieldKey(h)}`)
 				// `### Properties` is prose, never the group's key: a section must not replace the person's own properties.
 				.filter((k) => k !== OWN_PROPERTIES_KEY)
+				// `### Served trimmed` is prose too: the trim mark's key is keel's alone, and a section read as it would be refused (422).
+				.filter((k) => k !== SERVED_TRIMMED_KEY)
 				.filter((k) => !toolShadows.has(k) || k in fm);
 			const shadowKeys = [...toolShadows].filter((k) => !(k in fm));
 			const sectionValues = bodyToFieldValues(body, category, [...customKeys, ...shadowKeys]);
@@ -455,6 +476,15 @@ export async function readElement(
 		if (!fields.name) {
 			fields.name = typeof fm.name === "string" ? fm.name : file.basename;
 		}
+		// The fields the trim mark names hold only what this reader was shown: kept apart, so no update sends them
+		// (servedTrimmedFields); a marked note is never created (trimmedCreateRefusal); the folder export and Copy world put them back.
+		const heldTrimmed: Record<string, unknown> = {};
+		for (const k of servedTrimmedFields(fm[SERVED_TRIMMED_KEY], category)) {
+			if (hasOwn(fields, k)) {
+				heldTrimmed[k] = fields[k];
+				delete fields[k];
+			}
+		}
 		return {
 			id: fm.id,
 			name: String(fields.name),
@@ -471,6 +501,8 @@ export async function readElement(
 			knownOf,
 			serverFields: serverFieldsOf(fm),
 			...(typeof fm[HIDDEN_KEY] === "boolean" ? { hidden: fm[HIDDEN_KEY] as boolean } : {}),
+			...(fm[SERVED_TRIMMED_KEY] != null ? { servedTrimmed: fm[SERVED_TRIMMED_KEY] } : {}),
+			...(Object.keys(heldTrimmed).length > 0 ? { heldTrimmed } : {}),
 			...(dependsOnKept ? { dependsOnKept: true as const } : {}),
 		};
 	}
@@ -806,7 +838,8 @@ export async function writeElementNote(
 	// now serves null (a former member's `changed_by` after the owner's
 	// edit) leaves the note, never kept from the last pull. So does the hidden mark of an element that arrives unhidden; a
 	// `hidden` that is no boolean is a person's own property and stays, as any other.
-	const ownedKeys = new Set<string>(["id", "name", KNOWN_OF_KEY, KNOWN_OF_WRITTEN_KEY, ...SERVER_FIELDS]);
+	// The trim mark is the arriving element's too: keel adds it to what it serves and never stores one, so a note's old mark leaves.
+	const ownedKeys = new Set<string>(["id", "name", KNOWN_OF_KEY, KNOWN_OF_WRITTEN_KEY, SERVED_TRIMMED_KEY, ...SERVER_FIELDS]);
 	if (isHiddenMarkValue(existingFm[HIDDEN_KEY])) ownedKeys.add(HIDDEN_KEY);
 	// The note's own `x_properties` (entries the pull kept there, or typed by hand) is the server's to replace only when the
 	// element arrives with a group; with none it stays, and the next save sends it.
@@ -860,7 +893,7 @@ export async function writeElementNote(
 	// The server's keys close the block, after a person's own keys too (`tags`, a note's `type`): where a save's refresh puts
 	// them (withServerFieldLines), so the render of a saved note is the note and not the same lines in another order. The
 	// hidden mark sits just above them; a person's own `hidden` stays where it is.
-	for (const k of [HIDDEN_KEY, ...SERVER_FIELDS]) {
+	for (const k of [HIDDEN_KEY, SERVED_TRIMMED_KEY, ...SERVER_FIELDS]) {
 		if (!hasOwn(merged, k)) continue;
 		if (k === HIDDEN_KEY && !isHiddenMarkValue(merged[k])) continue;
 		const held = merged[k];

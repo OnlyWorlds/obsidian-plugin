@@ -240,7 +240,7 @@ export class CopyWorldCommand {
                         // A known-of note is copied as the stub it is:
                         // `known_of: true` and only what it keeps, no field
                         // filled in (the folder spec §4.4 rule 1).
-                        if (parsed?.knownOf) return { id: parsed.id, ...parsed.fields, known_of: true };
+                        if (parsed?.knownOf) return { id: parsed.id, ...parsed.fields, ...parsed.heldTrimmed, ...(parsed.servedTrimmed != null ? { x_served_trimmed: parsed.servedTrimmed } : {}), known_of: true };
                         // A note with no id is the person's own (the Markdown profile): never
                         // copied as an element under an id made up for it.
                         if (!parsed) return {};
@@ -249,7 +249,9 @@ export class CopyWorldCommand {
                             refused.push(ownConflictMessage(`${category} "${parsed.name}"`, parsed.ownConflicts, 'not copied'));
                             return {};
                         }
-                        parsedElement = { id: parsed.id, ...parsed.fields };
+                        // The fields a trim mark names go with the copy, and the mark with them: the pasted note stays a partial
+                        // copy, never created and never sending those fields, until a Download replaces it.
+                        parsedElement = { id: parsed.id, ...parsed.fields, ...parsed.heldTrimmed, ...(parsed.servedTrimmed != null ? { x_served_trimmed: parsed.servedTrimmed } : {}) };
                     } else {
                         // Parsed once, before the count: the id counted is the id copied.
                         const old = oldParsed.get(file);

@@ -337,11 +337,13 @@ export class ExportFolderCommand {
 				}
 				// A known-of note is written as the stub it is: `known_of: true`
 				// and only what it keeps (the folder spec §4.4 rule 1).
-				const payload: Record<string, unknown> = { ...parsed.fields, id: parsed.id, name: parsed.name };
+				const payload: Record<string, unknown> = { ...parsed.fields, ...parsed.heldTrimmed, id: parsed.id, name: parsed.name };
 				if (parsed.knownOf) payload.known_of = true;
 				// The hidden mark goes out as the note holds it. A note with no boolean under `hidden` says nothing: what an older import
 				// carried goes out (buildFolderElementBody), so an upgrade never un-hides an element. A note that says false is not hidden.
 				if (parsed.hidden === true) payload.hidden = true;
+				// The trim mark, as the pull wrote it: a folder keeps it as served (the folder spec 4.4, rule 6); only a send leaves it out.
+				if (parsed.servedTrimmed != null) payload.x_served_trimmed = parsed.servedTrimmed;
 				// The server's keys the note carries go out beside its fields (3.10).
 				const server = folderServerFields(parsed.serverFields, parsed.knownOf);
 				elements.push({ type: parsed.category, payload, path: file.path, server, ...(parsed.hidden === false ? { notHidden: true as const } : {}) });
