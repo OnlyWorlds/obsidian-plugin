@@ -130,7 +130,7 @@ const SERVER_FIELD_SET: ReadonlySet<string> = new Set(SERVER_FIELDS);
  * The hidden mark: keel serves `hidden: true` on an element its owner hid, to
  * the readers who still see it, and leaves the key out otherwise. The note of
  * such an element carries the property `hidden: true`, which the pull writes
- * just above the server's seven and takes away when the element arrives
+ * just above the server's keys and takes away when the element arrives
  * without it. A boolean under that name is the profile's key, never a
  * person's own: never sent (on a create it would make the element hidden),
  * never adopted into `x_properties`; the folder export writes the mark back as
@@ -182,7 +182,7 @@ export function servedTrimmedFields(value: unknown, category: string): string[] 
 	return out;
 }
 
-/** True for one of the server's seven keys (SERVER_FIELDS). */
+/** True for one of the server's keys a note keeps (SERVER_FIELDS). */
 export function isServerField(key: string): boolean {
 	return SERVER_FIELD_SET.has(key);
 }
@@ -262,7 +262,7 @@ export function serverFieldsOf(frontmatter: Record<string, unknown>): Record<str
 // `world`, `world_id` and `position` are no key the plugin writes on an element's note
 // and no field of any type: a person who types one owns it, so it crosses in
 // `x_properties` like any own property (the profile, point 16).
-// The server's seven (SERVER_FIELDS) are the server's to set: never sent,
+// The server's keys (SERVER_FIELDS) are the server's to set: never sent,
 // never adopted as `x_created_at` (3.10). `hidden` is not here: only a boolean
 // under it is the hidden mark (isHiddenMarkValue). The trim mark
 // (SERVED_TRIMMED_KEY) is keel's to add, refused on any write: never sent; so
@@ -1934,7 +1934,7 @@ function ownNameIsTaken(
  * carries only fields that have values. NEVER dropped: `id`, `name`, and
  * extension keys (atlas_/shadow_/x_ round-trip verbatim even when empty).
  *
- * The server's seven keys (SERVER_FIELDS) follow everything else, each one
+ * The server's keys (SERVER_FIELDS) follow everything else, each one
  * the server set, under its wire name (3.10); a null one is left out, by R3.
  * The hidden mark (HIDDEN_KEY) sits just above them, only when it is true,
  * and the trim mark (SERVED_TRIMMED_KEY) between the two, only when served.
