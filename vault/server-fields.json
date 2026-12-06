@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "about": "The keys the server adds to an element it serves, the marks it sets on one, and the prefixes that make a key an extension. What each key holds, when it is null and who is served it are in the platform's API document: https://www.onlyworlds.com/api/openapi.json",
+  "server_fields": [
+    {"name": "type", "kind": "type", "meaning": "The element's type."},
+    {"name": "created_at", "kind": "stamp", "meaning": "When the element was created."},
+    {"name": "updated_at", "kind": "stamp", "meaning": "When the element was last written."},
+    {"name": "change_seq", "kind": "stamp", "meaning": "The world's change sequence at the element's last write."},
+    {"name": "created_by", "kind": "author", "meaning": "The world membership credited as the element's author."},
+    {"name": "changed_by", "kind": "author", "meaning": "The world membership that last changed the element."},
+    {"name": "changed_via", "kind": "author", "meaning": "The door the last change came through."},
+    {"name": "changed_client", "kind": "author", "meaning": "The name the client gave itself on the last change."},
+    {"name": "doors", "kind": "author", "meaning": "The tools that have written the element, each with the time of its last write."}
+  ],
+  "marks": [
+    {"name": "hidden", "meaning": "Set on a hidden element, where the reader may see it."},
+    {"name": "known_of", "meaning": "Set on a stub: an element this reader knows of and is not served whole."},
+    {"name": "x_served_trimmed", "meaning": "The names of what this reader was served with ids left out."}
+  ],
+  "extension_prefixes": ["x_", "atlas_", "shadow_"]
+}

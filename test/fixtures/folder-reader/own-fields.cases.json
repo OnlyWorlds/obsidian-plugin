@@ -1,0 +1,300 @@
+{
+  "about": "Element bodies and which of their keys are the world's own fields, the rule under the README's \"Reading schema.json\": an element's base fields and its type's fields, as schema.json lists them, each under the key it has in a body (a link to an element of any type is two keys, its `type_key` and its `id_key`), and any key that starts with an extension prefix (`x_`, `atlas_`, `shadow_`), matched as written. Two of these are not fields: `world`, and a key that server_fields.json lists as a server field or a mark, whatever its prefix (`x_served_trimmed`). No other key in an element's body is a field of the world. Each case names the element's type, gives a body built to test keys, and lists in `own_fields` the keys of the body that are its own fields, in the body's order; a reader passes a case when it gives that list. The rule is about keys: a field with an unset value is still a field. Cases written by hand.",
+  "version": 1,
+  "cases": [
+    {
+      "name": "a key no list names is not a field, whatever it holds",
+      "type": "character",
+      "body": {
+        "type": "character",
+        "id": "019a0000-0000-7000-8000-000000000001",
+        "name": "Hoyt",
+        "description": "A priest.",
+        "server_tenth_key": "2026-12-06",
+        "nicknames": [
+          "Father"
+        ],
+        "physicality": ""
+      },
+      "own_fields": [
+        "id",
+        "name",
+        "description",
+        "physicality"
+      ]
+    },
+    {
+      "name": "none of the nine keys the server adds is a field",
+      "type": "character",
+      "body": {
+        "type": "character",
+        "id": "019a0000-0000-7000-8000-000000000002",
+        "name": "Sol",
+        "created_at": "2026-12-01T10:00:00+00:00",
+        "updated_at": "2026-12-02T11:30:00+00:00",
+        "change_seq": 42,
+        "created_by": null,
+        "changed_by": "019a0000-0000-7000-8000-000000000900",
+        "changed_via": "api",
+        "changed_client": "atlas",
+        "doors": {
+          "atlas": "2026-12-02T11:30:00+00:00"
+        }
+      },
+      "own_fields": [
+        "id",
+        "name"
+      ]
+    },
+    {
+      "name": "a mark is not a field, x_served_trimmed though it starts x_: a Message served trimmed",
+      "type": "narrative",
+      "body": {
+        "type": "narrative",
+        "id": "019a0000-0000-7000-8000-000000000003",
+        "name": "A word to the Consul",
+        "supertype": "Message",
+        "characters": [
+          "019a0000-0000-7000-8000-000000000004"
+        ],
+        "narrator": null,
+        "x_served_trimmed": [
+          "narrator"
+        ],
+        "hidden": true
+      },
+      "own_fields": [
+        "id",
+        "name",
+        "supertype",
+        "characters",
+        "narrator"
+      ]
+    },
+    {
+      "name": "a mark is not a field: a stub",
+      "type": "character",
+      "body": {
+        "type": "character",
+        "id": "019a0000-0000-7000-8000-000000000011",
+        "name": "Lenar Hoyt",
+        "description": "",
+        "supertype": "",
+        "subtype": "",
+        "image_url": "",
+        "physicality": "",
+        "birthplace": null,
+        "friends": [],
+        "created_at": "2026-12-01T10:00:00+00:00",
+        "updated_at": "2026-12-02T11:30:00+00:00",
+        "change_seq": 41,
+        "created_by": null,
+        "changed_by": null,
+        "changed_via": null,
+        "changed_client": null,
+        "known_of": true
+      },
+      "own_fields": [
+        "id",
+        "name",
+        "description",
+        "supertype",
+        "subtype",
+        "image_url",
+        "physicality",
+        "birthplace",
+        "friends"
+      ]
+    },
+    {
+      "name": "a key under each extension prefix is a field",
+      "type": "location",
+      "body": {
+        "type": "location",
+        "id": "019a0000-0000-7000-8000-000000000005",
+        "x_mood": "still",
+        "name": "The Time Tombs",
+        "atlas_layout": {
+          "x": 1,
+          "y": 2
+        },
+        "shadow_note": "checked"
+      },
+      "own_fields": [
+        "id",
+        "x_mood",
+        "name",
+        "atlas_layout",
+        "shadow_note"
+      ]
+    },
+    {
+      "name": "world is not a field of an element, though schema.json lists it among the base fields",
+      "type": "object",
+      "body": {
+        "type": "object",
+        "id": "019a0000-0000-7000-8000-000000000006",
+        "name": "The cruciform",
+        "world": "019a0000-0000-7000-8000-000000000999"
+      },
+      "own_fields": [
+        "id",
+        "name"
+      ]
+    },
+    {
+      "name": "a field of another type is not a field of this one, nor a link of any type's key",
+      "type": "creature",
+      "body": {
+        "type": "creature",
+        "id": "019a0000-0000-7000-8000-000000000007",
+        "name": "The Shrike",
+        "characters": [
+          "019a0000-0000-7000-8000-000000000001"
+        ],
+        "location": "019a0000-0000-7000-8000-000000000005",
+        "element_type": "map"
+      },
+      "own_fields": [
+        "id",
+        "name",
+        "location"
+      ]
+    },
+    {
+      "name": "a field unset is still a field",
+      "type": "character",
+      "body": {
+        "type": "character",
+        "id": "019a0000-0000-7000-8000-000000000008",
+        "name": "Brawne",
+        "description": "",
+        "supertype": "",
+        "subtype": null,
+        "image_url": "",
+        "physicality": "",
+        "height": null,
+        "birthplace": null,
+        "species": [],
+        "traits": []
+      },
+      "own_fields": [
+        "id",
+        "name",
+        "description",
+        "supertype",
+        "subtype",
+        "image_url",
+        "physicality",
+        "height",
+        "birthplace",
+        "species",
+        "traits"
+      ]
+    },
+    {
+      "name": "a link to an element of any type is its two keys, and its own name is not a key",
+      "type": "pin",
+      "body": {
+        "type": "pin",
+        "id": "019a0000-0000-7000-8000-000000000009",
+        "name": "The Shrike's pin",
+        "map": "019a0000-0000-7000-8000-000000000010",
+        "element_type": "creature",
+        "element_id": "019a0000-0000-7000-8000-000000000007",
+        "element": "creature"
+      },
+      "own_fields": [
+        "id",
+        "name",
+        "map",
+        "element_type",
+        "element_id"
+      ]
+    },
+    {
+      "name": "a mark that holds false or an empty list is still not a field",
+      "type": "character",
+      "body": {
+        "type": "character",
+        "id": "019a0000-0000-7000-8000-000000000012",
+        "name": "Kassad",
+        "hidden": false,
+        "x_served_trimmed": []
+      },
+      "own_fields": [
+        "id",
+        "name"
+      ]
+    },
+    {
+      "name": "a prefix is matched as written, underscore and case",
+      "type": "location",
+      "body": {
+        "type": "location",
+        "id": "019a0000-0000-7000-8000-000000000013",
+        "name": "Keats",
+        "x_mood": "rain",
+        "X_mood": "still",
+        "xenon": 1,
+        "shadowfax": "grey",
+        "atlas": {}
+      },
+      "own_fields": [
+        "id",
+        "name",
+        "x_mood"
+      ]
+    },
+    {
+      "name": "a field's name is matched as written",
+      "type": "character",
+      "body": {
+        "type": "character",
+        "id": "019a0000-0000-7000-8000-000000000014",
+        "name": "Sol Weintraub",
+        "Name": "Sol",
+        "physicality": "tall",
+        "PHYSICALITY": "TALL",
+        "STR": 10,
+        "str": 3
+      },
+      "own_fields": [
+        "id",
+        "name",
+        "physicality",
+        "STR"
+      ]
+    },
+    {
+      "name": "a tool's own folder keys are not fields",
+      "type": "character",
+      "body": {
+        "type": "character",
+        "id": "019a0000-0000-7000-8000-000000000015",
+        "name": "Rachel",
+        "local_updated_at": "2026-12-02T11:31:00+00:00",
+        "server_updated_at": "2026-12-02T11:30:00+00:00",
+        "image_media_id": "m-0001"
+      },
+      "own_fields": [
+        "id",
+        "name"
+      ]
+    },
+    {
+      "name": "a body with no type key, as a read that names its fields serves one: the type is the one the reader was handed",
+      "type": "character",
+      "body": {
+        "id": "019a0000-0000-7000-8000-000000000016",
+        "name": "Hoyt",
+        "birthplace": null
+      },
+      "own_fields": [
+        "id",
+        "name",
+        "birthplace"
+      ]
+    }
+  ]
+}
