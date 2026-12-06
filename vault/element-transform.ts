@@ -127,6 +127,44 @@ export function isHiddenMarkValue(value: unknown): value is boolean {
 	return typeof value === "boolean";
 }
 
+/**
+ * The trim mark: keel serves `x_served_trimmed: ["characters", "narrator"]` on a
+ * Message (and a lens's anchor fields) it served to a guest or a contributor
+ * with an id left out, naming the fields the trim changed the meaning of. It is
+ * a mark, not a field of the world, whatever its prefix (the folder spec), and
+ * keel refuses any write that carries it (422 served_trimmed_not_writable). The
+ * pull writes it as served, just above the server's keys, and takes it away
+ * when the element arrives without it; a save never sends it (NON_PAYLOAD_KEYS);
+ * the folder export writes it back as the note holds it. keel re-merges on a
+ * write only the ids still hidden from the writer (remerge_hidden), so the fields
+ * the mark names are never in an update (servedTrimmedFields).
+ */
+export const SERVED_TRIMMED_KEY = "x_served_trimmed";
+
+/**
+ * The fields a note's trim mark names that are fields of its type (`characters`, `narrator`; a lens's anchors), in the
+ * mark's order. A field so named holds only what this reader was shown, so an update never sends it: sent back after
+ * the reader's view changed (an id unhidden since the pull), it would drop that id from the world, and keel re-merges
+ * only the ids still hidden. A create sends it (nothing on the server to keep; an empty `characters` would address
+ * every member). Anything else under the key (a string, a name the type lacks) names nothing.
+ */
+export function servedTrimmedFields(value: unknown, category: string): string[] {
+	if (!Array.isArray(value)) return [];
+	const schema = getCategorySchema(category);
+	if (!schema) return [];
+	const out: string[] = [];
+	for (const name of value) {
+		if (typeof name !== "string") continue;
+		// A lens's notes ride inside its `x_lens` (keel LENS_FIELD, LENS_NOTES): the whole extension is held, or an update would
+		// replace it with the notes this reader was shown.
+		const field = name === "notes" && normalizeCategory(category) === "construct" ? "x_lens" : name;
+		// Only a link field is trimmed (a Message's addressing, a lens's anchors); a mark naming text or a number names nothing.
+		const isLink = field === "x_lens" || (hasOwn(schema, field) && (schema[field].type === "single_link" || schema[field].type === "multi_link"));
+		if (isLink && !out.includes(field)) out.push(field);
+	}
+	return out;
+}
+
 /** True for one of the server's seven keys (SERVER_FIELDS). */
 export function isServerField(key: string): boolean {
 	return SERVER_FIELD_SET.has(key);
@@ -209,9 +247,11 @@ export function serverFieldsOf(frontmatter: Record<string, unknown>): Record<str
 // `x_properties` like any own property (the profile, point 16).
 // The server's seven (SERVER_FIELDS) are the server's to set: never sent,
 // never adopted as `x_created_at` (3.10). `hidden` is not here: only a boolean
-// under it is the hidden mark (isHiddenMarkValue).
+// under it is the hidden mark (isHiddenMarkValue). The trim mark
+// (SERVED_TRIMMED_KEY) is keel's to add, refused on any write: never sent.
 const NON_PAYLOAD_KEYS = new Set([
 	"id", "aliases", "tags", "known_of", "known_of_written",
+	SERVED_TRIMMED_KEY,
 	...SERVER_FIELDS,
 ]);
 
@@ -374,7 +414,7 @@ export function bodyTextFields(category: string): string[] {
  * type already has (`x_reputation` on a Character), or one a tool's key shadows (`x_color` beside `atlas_color`), stays a property and is written once there, like any other foreign key.
  */
 export function writesAsSection(key: string, value: unknown, category: string, siblings?: Iterable<string>): boolean {
-	if (typeof value !== "string" || !isUserCustomKey(key) || key === OWN_PROPERTIES_KEY || key === DEPENDS_ON_CUSTOM_KEY) return false;
+	if (typeof value !== "string" || !isUserCustomKey(key) || key === OWN_PROPERTIES_KEY || key === DEPENDS_ON_CUSTOM_KEY || key === SERVED_TRIMMED_KEY) return false;
 	// An element id is a link, written as one property (extensionLinksOut), never as a section's text.
 	if (UUID_RE.test(value)) return false;
 	const words = stripExtensionPrefix(key);
@@ -1877,7 +1917,8 @@ function ownNameIsTaken(
  *
  * The server's seven keys (SERVER_FIELDS) follow everything else, each one
  * the server set, under its wire name (3.10); a null one is left out, by R3.
- * The hidden mark (HIDDEN_KEY) sits just above them, only when it is true.
+ * The hidden mark (HIDDEN_KEY) sits just above them, only when it is true,
+ * and the trim mark (SERVED_TRIMMED_KEY) between the two, only when served.
  *
  * The body-derived field (description/story) is excluded — it lives in the body.
  */
@@ -1911,6 +1952,7 @@ export function apiDataToFrontmatter(
 			continue;
 		}
 		// A string `x_` key whose section reads back as itself is the section's alone (writesAsSection): never written twice.
+		if (key === SERVED_TRIMMED_KEY) continue; // the trim mark: written below, beside the hidden mark
 		if (writesAsSection(key, value, category, [...Object.keys(data), ...(opts.siblingKeys ?? [])])) continue;
 		if (isExtensionKey(key)) {
 			// Verbatim, kept even when empty (R3 exception); a whole value of
@@ -2018,6 +2060,8 @@ export function apiDataToFrontmatter(
 		});
 	// The hidden mark, only when the element carries it, just above the server's keys.
 	if (data[HIDDEN_KEY] === true) fm[HIDDEN_KEY] = true;
+	// The trim mark, as served, when the element carries one: between the hidden mark and the server's keys.
+	if (hasOwn(data, SERVED_TRIMMED_KEY) && data[SERVED_TRIMMED_KEY] != null) fm[SERVED_TRIMMED_KEY] = data[SERVED_TRIMMED_KEY];
 	// The server's keys last, in SERVER_FIELDS order: machine fields the
 	// person reads least, and never edits (a save sends none of them).
 	for (const k of SERVER_FIELDS) {

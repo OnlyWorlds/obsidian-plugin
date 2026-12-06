@@ -10,8 +10,8 @@ import { changeSeqOf, heldKey, readChangeSeqIndex, recordChangeSeqs } from '../v
 import { groupKeysById, groupMarkClears, holdsUnsavedEdits, markKey } from '../vault/note-mark-core';
 import { staleUploadMessage } from '../sync/stale-save';
 import { LOCAL_WORLD_SYNC_MESSAGE, READ_ONLY_WORLD_MESSAGE, resolveWorldKey, splitWorldsByWrite } from '../vault/world-key';
-import { duplicateIds, emittedIdKey, notUuidIdRefusal, ownConflictMessage, readElement, readRefusal, unreadableStopMessage, worldElementNotesFromBytes } from '../vault/element-file';
-import { holdsGroup, isOldSpanNote, parseRawFrontmatterScalars, splitNote, withGroupCleared } from '../vault/element-transform';
+import { duplicateIds, emittedIdKey, notUuidIdRefusal, ownConflictMessage, trimmedCreateRefusal, readElement, readRefusal, unreadableStopMessage, worldElementNotesFromBytes } from '../vault/element-file';
+import { holdsGroup, isOldSpanNote, parseRawFrontmatterScalars, servedTrimmedFields, splitNote, withGroupCleared } from '../vault/element-transform';
 import { parseWorldUnits, pushWorldUnits, WORLD_UNIT_FIELDS, WorldUnits } from '../vault/world-units';
 import type OnlyWorldsPlugin from '../main';
 import { ambiguousLinksMessage, withoutLinks } from './SaveElementCommand';
@@ -57,6 +57,10 @@ export class UploadRun {
     knownOfIds = new Set<string>();
     /** Each known-of note's `Type "note name"`, to name a link left out to it. */
     knownOfNames = new Map<string, string>();
+    /** The fields each note's trim mark names (servedTrimmedFields), by id: readElement keeps them out of its fields, so no update sends them, and a marked note is never created. */
+    trimmedNames = new Map<string, string[]>();
+    /** Each marked note's `Type "note name"`, for the summary and a refused create. */
+    trimmedLabels = new Map<string, string>();
     /** The world's change_seq index as it stood before this run read any note: the If-Match of each PATCH, so a Save made while the upload waits is refused as stale, never overwritten. */
     knownSeqs: Record<string, number> | null = null;
     /** The bytes each sent note was read from, by id: an upload keeps a note's mark only when these still hash to it (nobody typed into the note since the pull or save that wrote it). */
@@ -276,6 +280,17 @@ export class ExportWorldCommand {
             // Deleted on onlyworlds.com: the walk's own deletes, plus the list a
             // save or Download kept. Their kept notes are never recreated
             // without the user's word.
+            // A note with the trim mark is a reader's partial copy: never created (trimmedCreateRefusal), refused and named, and
+            // its id left out of every other note's links, as a deleted one is, so their updates still land. Before the deleted question, so it never asks about one.
+            const trimmedRefused: string[] = [];
+            const trimmedIds: string[] = [];
+            for (let i = toCreate.length - 1; i >= 0; i--) {
+                const id = String(toCreate[i].element.id ?? '');
+                if ((run.trimmedNames.get(id) ?? []).length === 0) continue;
+                trimmedRefused.push(trimmedCreateRefusal(run.trimmedLabels.get(id) ?? id));
+                trimmedIds.push(id);
+                toCreate.splice(i, 1);
+            }
             const leftOut = await this.askAboutDeleted(client, latestOp, serverIds, toCreate, guarded, new Set([...hiddenIds, ...leftViewIds]));
             for (const id of leftOut.ids) {
                 const at = toCreate.findIndex(i => String(i.element.id) === id);
@@ -293,7 +308,7 @@ export class ExportWorldCommand {
             // this world's server): a link to it is refused, so it is left out.
             // One keel serves stays linked.
             const knownOfAbsent = [...run.knownOfIds].filter(id => !serverIds.has(id));
-            const stripIds = [...[...leftOut.deleted].filter(id => !leftOut.recreate.has(id)), ...hiddenIds, ...leftViewIds, ...knownOfAbsent];
+            const stripIds = [...[...leftOut.deleted].filter(id => !leftOut.recreate.has(id)), ...hiddenIds, ...leftViewIds, ...knownOfAbsent, ...trimmedIds];
             if (stripIds.length > 0) {
                 const strip = (type: string, fields: Record<string, unknown>) => {
                     const out = withoutLinks(type, fields, stripIds);
@@ -314,9 +329,11 @@ export class ExportWorldCommand {
                     if (item.payload !== before) strippedIds.add(item.id);
                 }
             }
-            const strippedNames = [...strippedTargets].map(id => leftOut.nameOf.get(id) ?? run.stubNames.get(id) ?? run.knownOfNames.get(id) ?? feedName.get(id)
+            const strippedNames = [...strippedTargets].map(id => leftOut.nameOf.get(id) ?? run.stubNames.get(id) ?? run.knownOfNames.get(id) ?? run.trimmedLabels.get(id) ?? feedName.get(id)
                 ?? (hiddenIds.has(id) ? `an element hidden by the world's owner (${id})`
                     : leftViewIds.has(id) ? `an element no longer in your view (${id})` : `an element deleted there (${id})`));
+
+            const trimmedLeft = toUpdate.filter((u) => (run.trimmedNames.get(u.id) ?? []).length > 0).length;
 
             // Progress feedback — the sweep can run for a minute on a big world.
             new Notice(`Uploading ${toCreate.length + toUpdate.length} elements (${toCreate.length} new, ${toUpdate.length} existing)...`);
@@ -333,7 +350,7 @@ export class ExportWorldCommand {
             let created = 0;
             let replaced = 0;
             const landed: string[] = [];
-            const failures: string[] = [...run.refusedNotes];
+            const failures: string[] = [...run.refusedNotes, ...trimmedRefused];
             if (toCreate.length > 0) {
                 const body = await client.bulkCreate(toCreate, { createOnly: true });
                 const results = Array.isArray(body?.items) ? (body.items as unknown[]) : [];
@@ -422,6 +439,9 @@ export class ExportWorldCommand {
             let summary = `Upload complete: ${created} created, ${updated + replaced} updated${failedNote}.${unitsNote}`;
             if (serverOnly > 0) {
                 summary += ` ${serverOnly} element${serverOnly === 1 ? '' : 's'} exist only on the server (not deleted).`;
+            }
+            if (trimmedLeft > 0) {
+                summary += ` ${trimmedLeft} note${trimmedLeft === 1 ? '' : 's'} you were shown with someone hidden kept ${trimmedLeft === 1 ? 'its' : 'their'} recipients, sender or lens settings as onlyworlds.com holds them (not sent).`;
             }
             if (linksStripped > 0) {
                 summary += ` Links to ${strippedNames.join(', ')} left out of ${linksStripped} note${linksStripped === 1 ? '' : 's'}.`;
@@ -604,6 +624,11 @@ export class ExportWorldCommand {
                             run.ambiguousLinks.push(...parsed.ambiguousLinks);
                             if (parsed.dependsOnKept) run.dependsOnKept.push(file.basename);
                             run.sentBytes.set(String(parsed.id), fileContent);
+                            const names = servedTrimmedFields(parsed.servedTrimmed, parsed.category);
+                            if (names.length > 0) {
+                                run.trimmedNames.set(String(parsed.id), names);
+                                run.trimmedLabels.set(String(parsed.id), `${category} "${parsed.name}"`);
+                            }
                             return { id: parsed.id, ...parsed.fields };
                         }
                     }
