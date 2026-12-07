@@ -295,6 +295,27 @@
         "name",
         "birthplace"
       ]
+    },
+    {
+      "name": "a key a tool sends back is not a field: a Character served with ids left out",
+      "type": "character",
+      "body": {
+        "type": "character",
+        "id": "019a0000-0000-7000-8000-000000000017",
+        "name": "Brawne",
+        "description": "A detective.",
+        "friends": [
+          "019a0000-0000-7000-8000-000000000018"
+        ],
+        "change_seq": 57,
+        "left_out_seal": "AAECAwQFBgcICQoLDA0ODw"
+      },
+      "own_fields": [
+        "id",
+        "name",
+        "description",
+        "friends"
+      ]
     }
   ]
 }

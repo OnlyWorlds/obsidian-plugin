@@ -15,7 +15,7 @@ import { groupKeysById, groupMarkClears, holdsUnsavedEdits, markKey } from '../v
 import { staleUploadMessage } from '../sync/stale-save';
 import { LOCAL_WORLD_SYNC_MESSAGE, READ_ONLY_WORLD_MESSAGE, resolveWorldKey, splitWorldsByWrite } from '../vault/world-key';
 import { duplicateIds, emittedIdKey, notUuidIdRefusal, ownConflictMessage, trimmedCreateRefusal, readElement, readRefusal, unreadableStopMessage, unparsedNoteRefusal, ownFrontmatterId, worldElementNotesFromBytes } from '../vault/element-file';
-import { holdsGroup, holdsTrimMark, isOldSpanNote, parseRawFrontmatterScalars, servedTrimmedFields, splitNote, withGroupCleared } from '../vault/element-transform';
+import { holdsGroup, holdsTrimMark, isOldSpanNote, parseRawFrontmatterScalars, servedTrimmedFields, splitNote, withGroupCleared, withLeftOutSeal } from '../vault/element-transform';
 import { parseWorldUnits, pushWorldUnits, WORLD_UNIT_FIELDS, WorldUnits } from '../vault/world-units';
 import type OnlyWorldsPlugin from '../main';
 import { ambiguousLinksMessage, withoutLinks } from './SaveElementCommand';
@@ -75,6 +75,8 @@ export class UploadRun {
     heldLinks: HeldLinksRecord | null = null;
     /** The bytes each sent note was read from, by id: an upload keeps a note's mark only when these still hash to it (nobody typed into the note since the pull or save that wrote it). */
     sentBytes = new Map<string, string>();
+    /** Each note's seal (`left_out_seal`), by id, read from the same bytes as its fields: an update sends it back, a create never. */
+    seals = new Map<string, string>();
 }
 
 export class ExportWorldCommand {
@@ -419,7 +421,8 @@ export class ExportWorldCommand {
                     // holds and the note was never shown stays. Only an entry at the If-Match number, which keel checks before it writes.
                     const linkSendable = withoutUnchangedLinks(item.type, item.payload, heldAt(heldRecord[item.id], knownSeq)).payload;
                     const body = withGroupCleared(linkSendable, knownSeq !== null && knownSeqs[heldKey(item.id)] === knownSeq);
-                    const saved = await client.update(item.type, item.id, body, { ifMatch: knownSeq });
+                    // As Save does: the note's seal, byte for byte, beside the fields read from the same bytes (none: no key).
+                    const saved = await client.update(item.type, item.id, withLeftOutSeal(body, run.seals.get(item.id)), { ifMatch: knownSeq });
                     seqs[item.id] = changeSeqOf(saved);
                     heldEntries[item.id] = entryToRecord(item.type, item.payload, seqs[item.id], heldRecord[item.id]);
                     const sentKeys = noteKeysOf(body.x_lens);
@@ -662,6 +665,7 @@ export class ExportWorldCommand {
                             run.ambiguousLinks.push(...parsed.ambiguousLinks);
                             if (parsed.dependsOnKept) run.dependsOnKept.push(file.basename);
                             run.sentBytes.set(String(parsed.id), fileContent);
+                            if (parsed.leftOutSeal !== undefined) run.seals.set(String(parsed.id), parsed.leftOutSeal);
                             const names = servedTrimmedFields(parsed.servedTrimmed, parsed.category);
                             if (names.length > 0) run.trimmedNames.set(String(parsed.id), names);
                             if (holdsTrimMark(parsed.servedTrimmed, parsed.category)) {

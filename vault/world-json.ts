@@ -84,7 +84,13 @@ export const WORLD_MD_LINES: readonly WorldLine[] = [
 // `origin` travels as keel served it, both members, `null` kept), and the
 // folder export now carries `records/` byte for byte, private producers left
 // out unless asked (Commands/ExportFolderCommand.ts, vault/records.ts).
-export const FOLDER_FORMAT_VERSION = "0.3.16";
+// 0.3.29 since schema-dist serial 155: an element's file keeps `left_out_seal`
+// byte for byte with the values it came with (vault/element-transform.ts,
+// LEFT_OUT_SEAL_KEY). The stamp moved from 0.3.16 at that repin; the rules of
+// 0.3.17 to 0.3.28 came in release by release before it (the hidden and trim
+// marks, too-deep files, the id tail and the file names a writer refuses, the
+// world's own fields).
+export const FOLDER_FORMAT_VERSION = "0.3.29";
 
 /**
  * The `exported_as` line (spec §4.2, v0.3.9): which slice of the world this

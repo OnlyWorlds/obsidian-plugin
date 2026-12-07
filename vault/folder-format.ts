@@ -32,7 +32,7 @@
  * `[[name]]`. On import the reverse; an ow:// whose uuid does not resolve is
  * KEPT VERBATIM (never destroy a reference).
  */
-import { getCategorySchema, isExtensionKey, HIDDEN_KEY, SERVER_FIELDS, type SchemaField } from "./element-transform";
+import { getCategorySchema, isExtensionKey, HIDDEN_KEY, LEFT_OUT_SEAL_KEY, SERVER_FIELDS, type SchemaField } from "./element-transform";
 import { nfc, simpleCaseFold } from "@onlyworlds/sdk";
 
 /**
@@ -79,6 +79,11 @@ export const SPATIAL_TYPES = new Set(["map", "pin", "zone", "marker"]);
  * element, so the note carries it (HIDDEN_KEY) and the export writes it from
  * there. Only an older import's carried copy (a note that never held the mark)
  * is still written by the export, unless the note says `hidden: false`.
+ *
+ * Nor is the seal (`left_out_seal`): it goes with the values it came with, so
+ * the note holds it beside them, a later update of the note sends it, and the
+ * export writes it from the note. A carried copy is never written
+ * (buildFolderElementBody): it could sit beside values a later Download wrote.
  */
 export function splitCarriedFields(
 	type: string,
@@ -89,7 +94,7 @@ export function splitCarriedFields(
 	const kept: Record<string, unknown> = {};
 	const carried: Record<string, unknown> = {};
 	for (const [k, v] of Object.entries(payload)) {
-		if (k === "id" || k === "name" || isExtensionKey(k) || k in schema || (k === HIDDEN_KEY && v === true)) kept[k] = v;
+		if (k === "id" || k === "name" || isExtensionKey(k) || k in schema || (k === HIDDEN_KEY && v === true) || k === LEFT_OUT_SEAL_KEY) kept[k] = v;
 		else carried[k] = v;
 	}
 	return { payload: kept, carried };
@@ -397,6 +402,7 @@ export function buildFolderElementBody(
 	}
 	for (const [k, v] of Object.entries(carried)) {
 		if (k === "type" || k in body) continue; // the note's own value wins
+		if (k === LEFT_OUT_SEAL_KEY) continue; // a seal goes only with the note's values (splitCarriedFields)
 		body[k] = v;
 	}
 	if (!order) return body;

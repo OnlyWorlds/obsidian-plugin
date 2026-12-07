@@ -28,6 +28,7 @@ import {
 	headingToFieldKey,
 	isExtensionKey,
 	joinNote,
+	LEFT_OUT_SEAL_KEY,
 	normalizeCategory,
 	parseRawFrontmatterScalars,
 	readsAsCustomField,
@@ -81,7 +82,7 @@ function topLevelKey(line: string): string | null {
  * The frontmatter block with every element field emptied (`key:`, a link
  * list `key: []`) and every other entry kept as written: `id`, and the
  * person's own keys (`tags`, `aliases`, any key the format does not write).
- * Entries are cut at top-level keys; a continuation line (indented, a list
+ * The seal (`left_out_seal`) leaves with the values. Entries are cut at top-level keys; a continuation line (indented, a list
  * item, a comment) belongs to the entry above it.
  */
 function emptyElementFields(block: string, category: string): string {
@@ -93,6 +94,11 @@ function emptyElementFields(block: string, category: string): string {
 	for (const line of raw.slice(1, -1)) {
 		const key = topLevelKey(line.endsWith("\r") ? line.slice(0, -1) : line);
 		if (key !== null) {
+			// The seal goes with the values it came with: a stub holds none of them, so it holds no seal either.
+			if (key === LEFT_OUT_SEAL_KEY) {
+				dropping = true;
+				continue;
+			}
 			dropping = key !== "id" && elementKey(key, category);
 			if (dropping) {
 				out.push(`${key}:${schema?.[key]?.type === "multi_link" ? " []" : ""}${cr}`);

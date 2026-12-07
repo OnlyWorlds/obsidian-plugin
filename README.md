@@ -66,6 +66,8 @@ The note's identity is the `id` in its Properties, so renaming a note does not b
 
 A note downloaded from onlyworlds.com also carries seven Properties the server keeps, below its fields: `created_at` and `updated_at` (when the element was made and last changed), `change_seq` (its version number), `created_by` and `changed_by` (the member who made it and who last changed it), `changed_via` and `changed_client` (how that change arrived, and which app sent it). They are the server's and read-only: Save element, auto-sync and Upload world never send them, and the next Download replaces them, so editing one changes nothing on onlyworlds.com. One the server leaves empty, such as `created_by` on the owner's own elements, is not written. Save element and auto-sync also rewrite them from the server's answer after each save, so a value you typed into one is replaced; Upload world leaves them until the next Download. **Export as OnlyWorlds folder** writes them into each element's file.
 
+A note may also carry `left_out_seal`, a sealed list of the links onlyworlds.com left out of your copy because you cannot see them; your saves send it back, so those links stay. Leave it as it is: without it, a later edit of a list can remove links you were never shown, so every device that shares this vault should run this version or newer.
+
 ## Sync
 
 The plugin reads the world's key from that world's `World.md`. The **API key** setting is a fallback for a world whose `World.md` has no key (the plugin warns when it uses it). A local-only world never syncs.

@@ -5,14 +5,14 @@ import { LOCAL_WORLD_SYNC_MESSAGE, READ_ONLY_WORLD_MESSAGE, resolveWorldKey } fr
 import { categoryOfFolder, isNoteNameFor, sanitizeFileName, WorldService } from '../Scripts/WorldService';
 import { categoryFolderType, isUnderElements, mayBeElementNote } from '../vault/category-folder';
 import { bulkSlotWhy, isStaleWrite, toV2Payload, V2ApiError } from '../client-v2';
-import { changeSeqOf, heldKey, readChangeSeqIndex, recordChangeSeqs } from '../vault/change-seq-index';
+import { changeSeqOf, heldKey, PASTED_SEQ, readChangeSeqIndex, recordChangeSeqs } from '../vault/change-seq-index';
 import { readServedLensNotes, recordServedLensNotes } from '../vault/served-lens-notes';
 import { keysToRecord, lensAsKept, noteKeysOf, withNoteNulls } from '../vault/served-lens-notes-core';
 import { readHeldLinks, recordHeldLinks } from '../vault/held-links';
 import { entryToRecord, heldAt, heldBackDiffering, withoutUnchangedLinks } from '../vault/held-links-core';
 import { groupKeysById, groupMarkEntries, markKey, noteMark, sameUpToLayout, valueMark } from '../vault/note-mark-core';
 import { staleSaveMessage, unguardedSaveMessage } from '../sync/stale-save';
-import { carriesServerFields, dependsOnKeptMessage, diffPayload, getCategorySchema, holdsGroup, holdsTrimMark, keepServerEscapes, servedTrimmedFields, withGroupCleared, withServerFieldLines } from '../vault/element-transform';
+import { carriesServerFields, dependsOnKeptMessage, diffPayload, getCategorySchema, holdsGroup, holdsTrimMark, keepServerEscapes, LEFT_OUT_SEAL_KEY, leftOutSealOf, servedTrimmedFields, withGroupCleared, withLeftOutSeal, withServerFieldLines } from '../vault/element-transform';
 import { CreateFirstModal, cannotTellLine, type CannotTellReason, type CreateFirstItem } from '../Modals/CreateFirstModal';
 import { forgetDeleted, readDeletedOnServer, storedDeleted, type DeletedListClient, type DeletedView } from '../sync/deleted-on-server';
 import { HIDDEN_NOT_SAVED, LEFT_VIEW_NOT_SAVED, isHiddenId, isLeftViewId, isStubNote } from '../sync/hidden-on-server';
@@ -683,9 +683,25 @@ export class SaveElementCommand {
                 return this.staleRefusal(elementUuid, category, String(label), manual);
             }
             await keepServed();
-            await keepLinks(serverSeq);
-            if (serverSeq !== null) await this.recordSeqs(worldName, [elementUuid], serverSeq, holdsGroup(payload));
-            await this.refreshServerFields(activeFile, current, content, worldName, elementUuid, category, v2.unresolvedLinks.length > 0 || v2.ambiguousLinks.length > 0);
+            // The note takes this read (its number, its links' record, the server's lines) only where it can be that read. On an
+            // element that moved past the note's number it is not, when a seal is in play (the note's belongs to its older read,
+            // the read's to values the note does not hold) or when a link field went uncompared (unresolved or ambiguous): its
+            // next edit is refused as stale, and Download writes the values and the seal together. With
+            // no seal on either side and every link compared, the note takes the read as before. A note with no number takes it
+            // too: left without one, its next save would go unguarded.
+            const anotherRead = knownSeq !== null && serverSeq !== null && serverSeq !== knownSeq
+                && (v2.leftOutSeal !== undefined || leftOutSealOf(current?.[LEFT_OUT_SEAL_KEY]) !== undefined || v2.unresolvedLinks.length > 0 || v2.ambiguousLinks.length > 0);
+            if (!anotherRead) {
+                await keepLinks(serverSeq);
+                if (serverSeq !== null) await this.recordSeqs(worldName, [elementUuid], serverSeq, holdsGroup(payload));
+                await this.refreshServerFields(activeFile, current, content, worldName, elementUuid, category, v2.unresolvedLinks.length > 0 || v2.ambiguousLinks.length > 0);
+            } else if (knownSeq !== PASTED_SEQ) {
+                // Declined, the note is put at 0, as Paste world puts a note it wrote: still refused as stale, and Download
+                // fetches its row from the start of the feed whatever this device's cursor says (a vault synced between devices
+                // shares the cursor and not the numbers). The mark and the links record stay. A group mark goes to 0 with the number:
+                // the note still holds that group, and removing its last property must stay a change, refused as stale.
+                await recordChangeSeqs(this.app, worldName, { [elementUuid]: PASTED_SEQ, ...(groupHeld ? { [heldKey(elementUuid)]: PASTED_SEQ } : {}) });
+            }
             const renameNote = await this.pendingRenameNote(activeFile, worldName, elementUuid, elementData.name, manual);
             // A field held back (the trim mark) that differs is not up to date: the not-sent notice said so, or said it already.
             if (heldDiffers.length === 0 || renameNote) new Notice(`${category} "${label}" already up to date.${renameNote}`, renameNote ? 8000 : undefined);
@@ -726,6 +742,8 @@ export class SaveElementCommand {
                 : changed;
             leftOutNotice(plan);
             if (Object.keys(toSend).length === 0) {
+                // The stale check above lets only a note with no number, a read with no number, or a read at the note's own number
+                // come here: the read never moves a numbered note's number on this path, so the path above's condition never holds.
                 await keepServed();
                 await keepLinks(serverSeq, plan.leftOutIds);
                 if (serverSeq !== null) await this.recordSeqs(worldName, [elementUuid], serverSeq, holdsGroup(payload));
@@ -743,7 +761,8 @@ export class SaveElementCommand {
                 firstExtra = createFirstNotes(together.replaced, plan);
                 firstNote = `${createdFirstMessage(firsts)}${firstExtra} `;
             }
-            const saved = await client.update(type, elementUuid, toSend, { ifMatch: knownSeq });
+            // The note's seal, byte for byte, beside the fields it came with (none recorded: no key). Never on a create.
+            const saved = await client.update(type, elementUuid, withLeftOutSeal(toSend, v2.leftOutSeal), { ifMatch: knownSeq });
             // What the note holds is what it was shown at the world's copy now: the next removal is worked out against it.
             await keepServed();
             await keepLinks(changeSeqOf(saved), plan.leftOutIds);
@@ -1275,7 +1294,11 @@ export class SaveElementCommand {
      */
     private async markIfWorldHolds(file: TFile, body: unknown, worldName: string, id: string, category: string, unchanged: string): Promise<number | null> {
         if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
-        const world = body as Record<string, unknown>;
+        // Drawn with the note's own seal, never the answer's: a save takes no seal from what it is answered (the seal and the values
+        // it came with are one copy), so a seal that differs is no edit of the person's and no reason to leave the note unmarked.
+        const { [LEFT_OUT_SEAL_KEY]: _answered, ...answer } = body as Record<string, unknown>;
+        const seal = leftOutSealOf((parseRawFrontmatter(unchanged) ?? {})[LEFT_OUT_SEAL_KEY]);
+        const world = withLeftOutSeal(answer, seal);
         // The render keeps what the note holds and the answer leaves out (a person's own keys), so an answer that is not the whole
         // element proves nothing about them: only this element's answer, carrying every field of its type, is read.
         if (world.id !== id) return null;

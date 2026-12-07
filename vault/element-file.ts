@@ -31,6 +31,8 @@ import {
 	SERVER_FIELDS,
 	HIDDEN_KEY,
 	SERVED_TRIMMED_KEY,
+	LEFT_OUT_SEAL_KEY,
+	leftOutSealOf,
 	servedTrimmedFields,
 	isHiddenMarkValue,
 	OWN_PROPERTIES_KEY,
@@ -143,6 +145,11 @@ export interface ParsedElement {
 	 * `fields`: an update never sends them; a create, the folder export and Copy world add them back.
 	 */
 	heldTrimmed?: Record<string, unknown>;
+	/**
+	 * The seal under `left_out_seal` (LEFT_OUT_SEAL_KEY), as the pull or an import wrote it with the note's values. Never in
+	 * `fields`: an update adds it back byte for byte (withLeftOutSeal), a create never; the folder export carries it.
+	 */
+	leftOutSeal?: string;
 	/**
 	 * The note's `### Depends on` section holds lines a person wrote (any
 	 * line but the generated ones): the section is not sent, so the CALLER
@@ -503,6 +510,7 @@ export async function readElement(
 			...(typeof fm[HIDDEN_KEY] === "boolean" ? { hidden: fm[HIDDEN_KEY] as boolean } : {}),
 			...(fm[SERVED_TRIMMED_KEY] != null ? { servedTrimmed: fm[SERVED_TRIMMED_KEY] } : {}),
 			...(Object.keys(heldTrimmed).length > 0 ? { heldTrimmed } : {}),
+			...(leftOutSealOf(fm[LEFT_OUT_SEAL_KEY]) !== undefined ? { leftOutSeal: fm[LEFT_OUT_SEAL_KEY] as string } : {}),
 			...(dependsOnKept ? { dependsOnKept: true as const } : {}),
 		};
 	}
@@ -839,7 +847,8 @@ export async function writeElementNote(
 	// edit) leaves the note, never kept from the last pull. So does the hidden mark of an element that arrives unhidden; a
 	// `hidden` that is no boolean is a person's own property and stays, as any other.
 	// The trim mark is the arriving element's too: keel adds it to what it serves and never stores one, so a note's old mark leaves.
-	const ownedKeys = new Set<string>(["id", "name", KNOWN_OF_KEY, KNOWN_OF_WRITTEN_KEY, SERVED_TRIMMED_KEY, ...SERVER_FIELDS]);
+	// So is the seal: it goes with the values it came with, so a body with none takes the note's old one away.
+	const ownedKeys = new Set<string>(["id", "name", KNOWN_OF_KEY, KNOWN_OF_WRITTEN_KEY, SERVED_TRIMMED_KEY, LEFT_OUT_SEAL_KEY, ...SERVER_FIELDS]);
 	if (isHiddenMarkValue(existingFm[HIDDEN_KEY])) ownedKeys.add(HIDDEN_KEY);
 	// The note's own `x_properties` (entries the pull kept there, or typed by hand) is the server's to replace only when the
 	// element arrives with a group; with none it stays, and the next save sends it.
@@ -893,7 +902,7 @@ export async function writeElementNote(
 	// The server's keys close the block, after a person's own keys too (`tags`, a note's `type`): where a save's refresh puts
 	// them (withServerFieldLines), so the render of a saved note is the note and not the same lines in another order. The
 	// hidden mark sits just above them; a person's own `hidden` stays where it is.
-	for (const k of [HIDDEN_KEY, SERVED_TRIMMED_KEY, ...SERVER_FIELDS]) {
+	for (const k of [HIDDEN_KEY, SERVED_TRIMMED_KEY, LEFT_OUT_SEAL_KEY, ...SERVER_FIELDS]) {
 		if (!hasOwn(merged, k)) continue;
 		if (k === HIDDEN_KEY && !isHiddenMarkValue(merged[k])) continue;
 		const held = merged[k];

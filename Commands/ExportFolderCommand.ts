@@ -344,6 +344,8 @@ export class ExportFolderCommand {
 				if (parsed.hidden === true) payload.hidden = true;
 				// The trim mark, as the pull wrote it: a folder keeps it as served (the folder spec 4.4, rule 6); only a send leaves it out.
 				if (parsed.servedTrimmed != null) payload.x_served_trimmed = parsed.servedTrimmed;
+				// The seal, byte for byte, with the values it came with (folder format 0.3.29): the note's, never an import's carried copy.
+				if (parsed.leftOutSeal !== undefined) payload.left_out_seal = parsed.leftOutSeal;
 				// The server's keys the note carries go out beside its fields (3.10).
 				const server = folderServerFields(parsed.serverFields, parsed.knownOf);
 				elements.push({ type: parsed.category, payload, path: file.path, server, ...(parsed.hidden === false ? { notHidden: true as const } : {}) });
