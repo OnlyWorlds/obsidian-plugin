@@ -140,7 +140,7 @@ test("★ only a boolean under hidden is the mark: a person's hidden: text is se
 });
 
 test("★ a bare `hidden:` (the key with no value) is no mark and no property: no writer sends it, in either shape", () => {
-	// Skeld's sentence (h69, 4 Dec): false, or the key with no value, reads as no mark, and a writer writes neither.
+	// The standard's sentence (4 Dec 2026): false, or the key with no value, reads as no mark, and a writer writes neither.
 	for (const empty of [null, undefined]) {
 		assert.deepEqual(frontmatterToPayloadFields({ id: IRE, name: "Ireena", hidden: empty }, "character"), { name: "Ireena" }, `hidden: ${String(empty)}`);
 	}
