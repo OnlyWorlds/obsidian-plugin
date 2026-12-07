@@ -30,6 +30,8 @@ export interface UploadOpts {
 	seqs?: Record<string, number>;
 	/** The world's record of served lens notes (`.ow-lens-notes.json`). */
 	lensNotes?: Record<string, string[]>;
+	/** The world's record of the links each note was pulled or saved with (`.ow-held-links.json`). */
+	heldLinks?: Record<string, { seq: number; links: Record<string, string[]> }>;
 	/** Ids whose PATCH keel refuses with 412 (changed since the note was pulled). */
 	stale?: string[];
 	/** The change_seq a PATCH answers with, per id. */
@@ -72,6 +74,7 @@ export async function harnessUpload(o: UploadOpts) {
 	};
 	if (o.seqs) await vault.adapter.write("OnlyWorlds/Worlds/W/.ow-seq.json", JSON.stringify(o.seqs));
 	if (o.lensNotes) await vault.adapter.write("OnlyWorlds/Worlds/W/.ow-lens-notes.json", JSON.stringify(o.lensNotes));
+	if (o.heldLinks) await vault.adapter.write("OnlyWorlds/Worlds/W/.ow-held-links.json", JSON.stringify(o.heldLinks));
 	const ifMatch: Record<string, number | null | undefined> = {};
 	proto.update = async (_t: string, id: string, b: Record<string, unknown>, opts?: { ifMatch?: number | null }) => {
 		calls.push(`update ${id}`);
@@ -113,5 +116,6 @@ export async function harnessUpload(o: UploadOpts) {
 	}
 	const seqFile = vault.dotfiles.get("OnlyWorlds/Worlds/W/.ow-seq.json");
 	const lensFile = vault.dotfiles.get("OnlyWorlds/Worlds/W/.ow-lens-notes.json");
-	return { calls, bulkSent, bulkTypes, bulkOpts, patches, ifMatch, lensRecord: (lensFile ? JSON.parse(lensFile) : {}) as Record<string, string[]>, seqIndex: (seqFile ? JSON.parse(seqFile) : {}) as Record<string, number>, notices: [...__notices], settings: plugin.settings };
+	const heldFile = vault.dotfiles.get("OnlyWorlds/Worlds/W/.ow-held-links.json");
+	return { calls, bulkSent, bulkTypes, bulkOpts, patches, ifMatch, lensRecord: (lensFile ? JSON.parse(lensFile) : {}) as Record<string, string[]>, heldRecord: (heldFile ? JSON.parse(heldFile) : {}) as Record<string, { seq: number; links: Record<string, string[]> }>, seqIndex: (seqFile ? JSON.parse(seqFile) : {}) as Record<string, number>, notices: [...__notices], settings: plugin.settings };
 }

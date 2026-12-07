@@ -26,6 +26,8 @@ import { isRevokedAnswer, WORLD_KEY_REVOKED_DOWNLOAD } from '../vault/revoked-wo
 import { asChangeSeq, changeSeqOf, pastedSeqIds, UNREADABLE_FLAG, heldKey, readChangeSeqIndex, recordChangeSeqs } from '../vault/change-seq-index';
 import { recordServedLensNotes } from '../vault/served-lens-notes';
 import { noteKeysOf } from '../vault/served-lens-notes-core';
+import { recordHeldLinks } from '../vault/held-links';
+import { heldLinksOf, type HeldEntry } from '../vault/held-links-core';
 import { groupKeysById, groupMarkClears, groupMarkEntries, copiedMessage, leftAsTypedMessage, notWrittenMessage, markKey, noteMark, removedGroupKeys } from '../vault/note-mark-core';
 import { inKeptFolder, KeptCopies, KeptCopyFailed, stoppedMessage } from '../vault/kept-copy';
 import type OnlyWorldsPlugin from '../main';
@@ -287,6 +289,8 @@ export class DownloadWorldCommand {
                     }
                     await recordChangeSeqs(this.app, uniqueWorldName, seqs);
                     await recordServedLensNotes(this.app, uniqueWorldName, lensGone);
+                    // A deleted or hidden element's note holds no links of the world's: its record goes with its number.
+                    await recordHeldLinks(this.app, uniqueWorldName, lensGone);
                     // A note the run could not write (a copy it could not keep, or a write that threw) stopped it:
                     // what it wrote is recorded above, the cursor stays where it was (the next Download brings the
                     // same changes), and the notice says which note was not changed. The world's folder holds what
@@ -347,6 +351,8 @@ export class DownloadWorldCommand {
                     const hiddenCount = stubbedHidden.n;
                     const viewCount = stubbedView.n;
                     await recordChangeSeqs(this.app, uniqueWorldName, stubbed.marks);
+                    // A stub holds none of its element's links: no record, so a note written in full again records what it is served then.
+                    await recordHeldLinks(this.app, uniqueWorldName, Object.fromEntries([...hidden.stubHidden, ...hidden.stubView].map((id) => [id, null])));
                     if (stubs.copied.length > 0) new Notice(copiedMessage(stubs.copied), 20000);
                     if (stubbed.left.length > 0) new Notice(leftAsTypedMessage(stubbed.left), 20000);
                     if (stubbed.failed.length > 0) new Notice(notWrittenMessage(stubbed.failed), 20000);
@@ -864,6 +870,8 @@ export class DownloadWorldCommand {
         const written: Record<string, number | null> = {};
         // The keys of a lens's notes each note written now holds: what a later Save may send a null for (served-lens-notes-core.ts).
         const servedLens: Record<string, string[] | null> = {};
+        // The ids each note written now holds in its link fields, as served: what a later Save or Upload compares the note's with (held-links-core.ts).
+        const heldLinks: Record<string, HeldEntry | null> = {};
         // The notes that changed each time their write came to them, left as the person has them.
         const left: string[] = [];
         // The notes whose write threw (not a failed copy), each left as it was, with the reason: the run goes on past them.
@@ -980,6 +988,9 @@ export class DownloadWorldCommand {
                     // write is the person's, and the next pull copies it.
                     written[markKey(id)] = noteMark(wrote.text);
                     servedLens[id] = noteKeysOf((element as { x_lens?: unknown }).x_lens);   // none: the note holds no served notes now, its record goes
+                    // A known-of note is never sent: no record. The entry stands at the element's own number, the one its note is recorded at.
+                    const heldSeq = changeSeqOf(element);
+                    heldLinks[id] = plan.knownOf || heldSeq === null ? null : { seq: heldSeq, links: heldLinksOf(category, element as Record<string, unknown>) };
                     // And the group's entries the note now holds as the world's, each at the value it holds.
                     Object.assign(written, groupMarkEntries(id, plan.knownOf ? null : (element as { x_properties?: unknown }).x_properties, parseRawFrontmatter(wrote.text) ?? {}, knownGroups));
                 }
@@ -988,6 +999,7 @@ export class DownloadWorldCommand {
         } finally {
             await recordChangeSeqs(this.app, worldName, completed && copies.unreadable ? { ...written, [UNREADABLE_FLAG]: null } : written);
             await recordServedLensNotes(this.app, worldName, servedLens);
+            await recordHeldLinks(this.app, worldName, heldLinks);
             if (copies.copied.length > 0) new Notice(copiedMessage(copies.copied), 20000);
             if (left.length > 0) new Notice(leftAsTypedMessage(left), 20000);
             if (failed.length > 0) new Notice(notWrittenMessage(failed), 20000);

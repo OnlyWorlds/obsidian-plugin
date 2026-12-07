@@ -1,6 +1,7 @@
 import { App, Modal, Notice, Setting, TFile, TFolder, normalizePath } from "obsidian";
 import { ownFrontmatterId, pickNoteForId, writeElement } from "../vault/element-file";
 import { mayBeElementNote } from "../vault/category-folder";
+import { recordHeldLinks } from "../vault/held-links";
 import { isKnownOfElement } from "../sync/known-of";
 import { bodyFieldForCategory, getCategorySchema, normalizeCategory } from "../vault/element-transform";
 import { sanitizeFileName } from "../Scripts/WorldService";
@@ -328,6 +329,9 @@ export class ImportFolderCommand {
 				result.failed.push({ path: id, reason: e instanceof Error ? e.message : String(e) });
 			}
 		}
+
+		// A note an import wrote was pulled from no world: no record of its links (vault/held-links.ts), whatever one an earlier note of that id left.
+		await recordHeldLinks(this.app, targetWorld, Object.fromEntries(result.created.map((id) => [id, null])));
 
 		// What each created element carried that its note has no home for (server
 		// and sync fields), and its file's key order (spec
