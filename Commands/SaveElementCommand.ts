@@ -1254,7 +1254,9 @@ export class SaveElementCommand {
     private async refreshServerFields(file: TFile, body: unknown, sent: string, worldName: string, id: string, category: string, partial = false): Promise<void> {
         try {
             // The server's lines are replaced in the bytes the note holds at the write, never in an older read: text typed since
-            // stays, and that note then differs from the world's render and is not marked.
+            // stays, and that note is not marked. Text an open editor holds and has not
+            // saved is on no disk, and this write's reload of the editor would end it: the editor is saved first, as a pull does.
+            await flushOpenEditors(this.app, file);
             await this.app.vault.process(file, (current) => {
                 const next = carriesServerFields(body) ? withServerFieldLines(current, body) : current;
                 if (next !== current) this.plugin.autoSync?.markSelfWrite(file.path);
@@ -1266,7 +1268,7 @@ export class SaveElementCommand {
             // pull's own render of the world's answer, made over the note as it is now, is the note byte for byte: a pull would
             // then write nothing the note lacks. A send can leave out what the note holds (a text property beside its section, a
             // decimal keel rounds, a second link in a single-link field, a link to a note not in the world), and a note typed into
-            // while the save ran differs too: those get no mark, and the next pull copies the note before it writes.
+            // while the save ran holds what no send carried: those get no mark, and the next pull copies the note before it writes.
             // A save that left a link out (unresolved, ambiguous, or deleted on the server) did not send the note's links: no mark, whatever the render says.
             const noteMarkNow = partial ? null : await this.markIfWorldHolds(file, body, worldName, id, category, unchanged);
             // The group's entries the note holds as the world's (the group marks): only for a note whose entries are still
@@ -1288,7 +1290,7 @@ export class SaveElementCommand {
     /**
      * The mark of the note's bytes, or null for none: set only when the writer's own render of the element the world answered
      * with (what a pull writes), made over the note as it stands, is the note: the same lines but for blank lines, trailing
-     * spaces and line endings (sameUpToLayout). An answer that is not this element's whole answer or a render that could not be
+     * spaces and line endings (sameUpToLayout), and the note still holds the bytes the save read (`unchanged`). An answer that is not this element's whole answer or a render that could not be
      * made gives none. A new note's scaffold (the empty fields' keys in its front matter) holds nothing the world lacks, so the
      * render with the scaffold is tried second.
      */
@@ -1316,10 +1318,10 @@ export class SaveElementCommand {
         for (const scaffoldEmptyFields of [false, true]) {
             const drawn = await renderElementNote(this.app, worldName, category, id, world, file.path, { scaffoldEmptyFields, idToName, idToRealName });
             if (!drawn) continue;
-            // Layout (blank lines, trailing spaces) is tolerated only in a note nobody typed into since the save read it: the save then
-            // sent every such difference with the text. A note typed into meanwhile must be the render byte for byte, since a
-            // whitespace edit made after the read (a hard break, a blank line in a code block) is in no answer.
-            if (drawn.text === drawn.read || (drawn.read === unchanged && sameUpToLayout(drawn.text, drawn.read))) return noteMark(drawn.read);
+            // Only a note nobody typed into since the save read it: what was typed after the read went in no send, and a render
+            // can match it anyway (it keeps a property the answer leaves out, so one typed meanwhile is in the render too). Layout
+            // (blank lines, trailing spaces) is tolerated, as the save sent every such difference with the text.
+            if (drawn.read === unchanged && sameUpToLayout(drawn.text, drawn.read)) return noteMark(drawn.read);
         }
         return null;
     }

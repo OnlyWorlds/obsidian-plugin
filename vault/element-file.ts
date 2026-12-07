@@ -48,6 +48,7 @@ import {
 	writesAsSection,
 	heldHeadingsOf,
 	twinTextsDiffer,
+	wikilinkTarget,
 } from "./element-transform";
 import {
 	KNOWN_OF_KEY,
@@ -412,8 +413,10 @@ export async function readElement(
 		// after everything before it.
 		const fence = parsedBody?.unclosedFence;
 		const unclosedFence = fence ? noteFence(content, body, category, fence) : undefined;
+		// A link target the metadata cache has not indexed yet (a note a Download just wrote) answers from its own bytes.
+		const targetsFromBytes = await linkTargetsFromBytes(app, file.path, fm, content);
 		const fields = frontmatterToPayloadFields(fm, category, {
-			resolveNameToId: buildWikilinkResolver(app, file.path),
+			resolveNameToId: buildWikilinkResolver(app, file.path, targetsFromBytes),
 			unresolved,
 			ambiguous,
 			adopted,
@@ -1446,6 +1449,56 @@ function buildIdToNameResolver(app: App, worldName: string): (id: string) => str
 }
 
 /**
+ * The front matter, read from their bytes, of the notes a note's links could
+ * name (by file name in its world, or by Obsidian's own resolution) that the
+ * metadata cache holds no id for, by path; null for one that cannot be read or
+ * holds no front matter. A note Obsidian has not indexed yet (a Download's,
+ * just written) is otherwise no element to the resolver: a typed link field
+ * was left out, and a list of links in a tool's key went as text in place of
+ * its ids. A note the cache knows is not read. `ownContent` is the source
+ * note's bytes, as its reader already holds them.
+ */
+export async function linkTargetsFromBytes(
+	app: App,
+	sourcePath: string,
+	fm: Record<string, unknown>,
+	ownContent?: string
+): Promise<Map<string, Record<string, unknown> | null>> {
+	const out = new Map<string, Record<string, unknown> | null>();
+	const names = new Set<string>();
+	const walk = (v: unknown): void => {
+		const name = wikilinkTarget(v);
+		if (name != null) names.add(name);
+		else if (Array.isArray(v)) v.forEach(walk);
+		else if (v && typeof v === "object") Object.values(v).forEach(walk);
+	};
+	walk(fm);
+	if (names.size === 0) return out;
+	const candidates = new Map<string, TFile>();
+	const worldName = worldNotePath(sourcePath)?.worldName;
+	if (worldName) {
+		const leaves = new Set([...names].map((n) => (n.split("/").pop() ?? n).replace(/\.md$/i, "").toLowerCase()));
+		for (const f of app.vault.getMarkdownFiles()) {
+			if (leaves.has(f.basename.toLowerCase()) && mayBeElementNote(f.path, worldName)) candidates.set(f.path, f);
+		}
+	}
+	for (const name of names) {
+		const dest = app.metadataCache.getFirstLinkpathDest(name, sourcePath);
+		if (dest) candidates.set(dest.path, dest);
+	}
+	for (const f of candidates.values()) {
+		const cached = app.metadataCache.getFileCache(f)?.frontmatter;
+		if (cached && typeof cached.id === "string") continue;
+		try {
+			out.set(f.path, parseRawFrontmatter(f.path === sourcePath && ownContent !== undefined ? ownContent : await app.vault.read(f)));
+		} catch {
+			out.set(f.path, null);
+		}
+	}
+	return out;
+}
+
+/**
  * Build the `[[Name]]` -> id resolver for READ (R1), scoped by the link
  * field's TARGET TYPE.
  *
@@ -1468,17 +1521,28 @@ function buildIdToNameResolver(app: App, worldName: string): (id: string) => str
  * The note's frontmatter `id` is the resolved value; no note or no id yields
  * null (reported unresolved, never guessed). Obsidian's own click on an
  * ambiguous name stays Obsidian's.
+ *
+ * A note's front matter is the metadata cache's; where the cache holds no id
+ * for a note (one written since Obsidian last indexed it, as a Download's
+ * notes are), `fromBytes` answers with the front matter its bytes hold
+ * (linkTargetsFromBytes). A cache answer that holds an id is taken as it is.
  */
 export function buildWikilinkResolver(
 	app: App,
-	sourcePath: string
+	sourcePath: string,
+	fromBytes?: ReadonlyMap<string, Record<string, unknown> | null>
 ): (name: string, target?: string) => string | null | typeof AMBIGUOUS_LINK {
+	const fmOf = (f: TFile): Record<string, unknown> | undefined => {
+		const cached = app.metadataCache.getFileCache(f)?.frontmatter as Record<string, unknown> | undefined;
+		if (cached && typeof cached.id === "string") return cached;
+		return fromBytes?.get(f.path) ?? cached;
+	};
 	const idOf = (f: TFile): string | null => {
-		const fm = app.metadataCache.getFileCache(f)?.frontmatter;
+		const fm = fmOf(f);
 		return fm && typeof fm.id === "string" ? fm.id : null;
 	};
 	const typeOf = (f: TFile): string | null => {
-		const info = elementNoteType(f.path, app.metadataCache.getFileCache(f)?.frontmatter);
+		const info = elementNoteType(f.path, fmOf(f));
 		return info ? normalizeCategory(info.category) : null;
 	};
 	const obsidian = (name: string, target?: string): string | null => {

@@ -295,7 +295,9 @@ export class ExportFolderCommand {
 					refusedPaths.add(file.path);
 					continue;
 				}
-				const parsed = await readElement(this.app, file);
+				// The front matter from these bytes too, never the metadata cache: right after a Download the cache still holds the
+				// old properties, and an element written from two copies of the note is in neither.
+				const parsed = await readElement(this.app, file, { content: text });
 				if (!parsed || !parsed.id) {
 					// Outside every type folder and with no element id a note is the
 					// person's own (sentence 1): left as it is, no failure. One with
