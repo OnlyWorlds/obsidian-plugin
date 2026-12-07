@@ -256,8 +256,12 @@ export function carriesServerFields(body: unknown): body is Record<string, unkno
  * lines included, is replaced by the server's value; one the server leaves
  * null leaves the note. A note whose block is not at byte 0, or has no close,
  * is returned as it is.
+ *
+ * `takeSeal`: the note takes `data`'s seal too (LEFT_OUT_SEAL_KEY), or loses its own when `data` has none, written just above
+ * the server's keys as the pull writes it. Only for a read that moves the note to its number (a save with nothing to send,
+ * after a GET at another change_seq): the seal moves exactly when the number moves. Never for a write's answer.
  */
-export function withServerFieldLines(content: string, data: Record<string, unknown>): string {
+export function withServerFieldLines(content: string, data: Record<string, unknown>, takeSeal = false): string {
 	if (!content.startsWith("---")) return content;
 	const close = frontmatterClose(content);
 	if (!close) return content;
@@ -271,13 +275,14 @@ export function withServerFieldLines(content: string, data: Record<string, unkno
 		if (dropping && bare.trim() !== "" && /^([ \t]|- |-$)/.test(bare)) continue;
 		dropping = false;
 		const key = /^([A-Za-z0-9_]+)[ \t]*:/.exec(bare)?.[1];
-		if (key && isServerField(key)) {
+		if (key && (isServerField(key) || (takeSeal && key === LEFT_OUT_SEAL_KEY))) {
 			dropping = true;
 			continue;
 		}
 		kept.push(line);
 	}
-	const fresh = serializeFrontmatter(serverFieldsFrom(data)).split("\n").slice(1, -1).map((l) => `${l}${cr}`);
+	const seal = takeSeal ? leftOutSealOf(data[LEFT_OUT_SEAL_KEY]) : undefined;
+	const fresh = serializeFrontmatter({ ...(seal === undefined ? {} : { [LEFT_OUT_SEAL_KEY]: seal }), ...serverFieldsFrom(data) }).split("\n").slice(1, -1).map((l) => `${l}${cr}`);
 	return [...kept, ...fresh].join("\n") + content.slice(close.end);
 }
 

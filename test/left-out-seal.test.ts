@@ -9,7 +9,10 @@
  * - send: Save's and Upload's updates carry the note's seal byte for byte; a note with none sends no key; a create sends none.
  * - no refresh: a save never takes the seal (nor the values) from what it is answered, and a differing seal in the answer does
  *   not keep the note from being marked as the world's copy.
- * - Folder export and import carry it byte for byte; Copy world carries it and Paste world writes it back with its values.
+ * - the seal moves exactly when the number moves: a save with nothing to send that leaves the note at its GET's newer number
+ *   writes that read's seal (or takes the old one away) with the server's lines; at the note's own number it leaves the seal.
+ * - Folder export and import carry it byte for byte; Copy world leaves it out, as it leaves out the server's keys, and Paste
+ *   world's write takes a note's old seal away with the values it replaces.
  * - Never a field, a person's property, a section or a validation error.
  */
 import "./support/obsidian-shim"; // MUST stay first: routes `obsidian` to the mock
@@ -334,6 +337,157 @@ test("★ no refresh: a save answered with every field and another seal leaves t
 	assert.equal(fmOf(after)[LEFT_OUT_SEAL_KEY], SEAL_1);
 	const seq = JSON.parse(r.vault.dotfiles.get("OnlyWorlds/Worlds/W/.ow-seq.json") ?? "{}") as Record<string, number>;
 	assert.equal(seq[markKey(ANA)], noteMark(after), "a seal that differs in the answer kept the note from being marked: the next pull would copy it to Kept edits");
+});
+
+// --- the seal moves exactly when the number moves ------------------------------------------------------------------------
+
+const ZED = "019e0000-0000-7000-8000-00000000a5a6";
+
+/**
+ * A keel for one contributor that checks If-Match: each whole body Ana is served with carries a fresh seal naming the ids
+ * it left out (with `sealEveryBody`, one naming none too). An update carrying a seal it minted keeps the stored ids the seal
+ * names and the ids hidden from the writer now (D364 R2).
+ */
+function guardedKeel(ana: { friends: string[]; seq: number }, hiddenIds: string[], sealEveryBody: boolean) {
+	const full: Record<string, unknown> = {};
+	for (const [k, def] of Object.entries(getCategorySchema("character") ?? {})) full[k] = def.type === "multi_link" ? [] : def.type === "integer" || def.type === "single_link" ? null : "";
+	const SERVED_AT = { created_at: "2026-12-07T10:00:00Z", updated_at: "2026-12-07T10:00:00Z", changed_via: "key" };
+	const stored = new Map<string, Record<string, unknown>>([
+		[ANA, { ...full, type: "character", id: ANA, name: "Ana", description: "About Ana.", friends: ana.friends, change_seq: ana.seq, ...SERVED_AT }],
+		...[VEE, WEN, ZED].map((id): [string, Record<string, unknown>] => [id, { type: "character", id, name: id === VEE ? "Vee" : id === WEN ? "Wen" : "Zed", change_seq: 1, ...SERVED_AT }]),
+	]);
+	const hidden = new Set<string>(hiddenIds);
+	const minted = new Map<string, string[]>();
+	let n = 0;
+	const patches: Record<string, unknown>[] = [];
+	const serve = (el: Record<string, unknown>) => {
+		if (el.id !== ANA) return el;
+		const friends = el.friends as string[];
+		const left = friends.filter((i) => hidden.has(i));
+		const out: Record<string, unknown> = { ...el, friends: friends.filter((i) => !hidden.has(i)) };
+		if (left.length > 0 || sealEveryBody) {
+			const seal = `U0VBTC${++n}x${left.length}`;
+			minted.set(seal, left);
+			out.left_out_seal = seal;
+		}
+		return out;
+	};
+	setRequestUrl((r) => {
+		const path = new URL(r.url).pathname.replace(/^\/api\/v2/, "").replace(/\/$/, "");
+		if (path === "/world") return { status: 200, json: { id: WID, name: "Barovia", description: "" } };
+		if (path === "/changes") {
+			const changes = [...stored.values()].filter((e) => !hidden.has(String(e.id))).map((e) => upsert(serve(e)));
+			return { status: 200, json: { cursor: "c1", has_more: false, head: 9, changes } };
+		}
+		const m = /^\/character\/([0-9a-f-]+)$/.exec(path);
+		const el = m && !hidden.has(m[1]) ? stored.get(m[1]) : undefined;
+		if (m && el && r.method === "GET") return { status: 200, json: serve(el) };
+		if (m && el && r.method === "PATCH") {
+			const ifMatch = (r.headers ?? {})["If-Match"];
+			if (ifMatch !== undefined && ifMatch !== `"${el.change_seq}"`) return { status: 412, json: { error: { code: "precondition_failed", message: "moved" } } };
+			const body = JSON.parse(r.body ?? "{}") as Record<string, unknown>;
+			patches.push(body);
+			const { left_out_seal: seal, ...fields } = body;
+			const next: Record<string, unknown> = { ...el, ...fields, change_seq: (el.change_seq as number) + 1 };
+			if (Array.isArray(fields.friends)) {
+				const named = typeof seal === "string" ? minted.get(seal) ?? [] : [];
+				const sent = fields.friends as string[];
+				next.friends = [...sent, ...(el.friends as string[]).filter((i) => !sent.includes(i) && (hidden.has(i) || named.includes(i)))];
+			}
+			stored.set(m[1], next);
+			return { status: 200, json: serve(next) };
+		}
+		return { status: 404, json: { error: { code: "not_found", message: "Not found." } } };
+	});
+	return { stored, hidden, minted, patches };
+}
+
+function contributor() {
+	return {
+		settings: { apiKey: "", deletedOnServer: {}, hiddenOnServer: {}, leftView: {}, lastKnown: {}, syncCursors: {} as Record<string, unknown>, knownOnServer: {} },
+		saveSettings: async () => {},
+		buildV2Client: async () => new V2Client("ow_k_test", "1234"),
+	};
+}
+
+/** Pull, let `between` change the world, save the note unchanged, unhide Zed, add Wen to Ana's friends and save again. */
+async function noOpThenListEdit(keel: ReturnType<typeof guardedKeel>, between: () => void) {
+	const { app } = makeApp();
+	const p = contributor();
+	await new DownloadWorldCommand(app, { version: "t" } as never, p as never).downloadWithKey("ow_k_test", "1234");
+	const vault = app.vault as unknown as MockVault;
+	const file = vault.getAbstractFileByPath(ANA_NOTE) as unknown as TFile;
+	const pulled = vault.contentAt(ANA_NOTE) ?? "";
+	between();
+	__notices.length = 0;
+	const noop = await new SaveElementCommand(app, p as never).execute(file, { manual: true });
+	assert.deepEqual(noop, { ok: true, outcome: "unchanged" }, __notices.join(" | "));
+	const afterNoop = vault.contentAt(ANA_NOTE) ?? "";
+	const seqAfterNoop = JSON.parse(vault.dotfiles.get(`${W}/.ow-seq.json`) ?? "{}") as Record<string, number>;
+	keel.hidden.delete(ZED);
+	vault.files.get(ANA_NOTE)!.content = afterNoop.replace(`  - "[[Vee]]"\n`, `  - "[[Vee]]"\n  - "[[Wen]]"\n`);
+	__notices.length = 0;
+	const edit = await new SaveElementCommand(app, p as never).execute(file, { manual: true });
+	return { pulled, afterNoop, seqAfterNoop, edit, notices: [...__notices] };
+}
+
+test("★ the number moves, the seal moves: a save with nothing to send at a newer number takes that read's seal, and Zed stays", async () => {
+	// Pulled at 5 with nothing hidden (no seal); the owner adds Zed, hidden from this reader, to Ana's friends (6).
+	const keel = guardedKeel({ friends: [VEE], seq: 5 }, [ZED], false);
+	const r = await noOpThenListEdit(keel, () => keel.stored.set(ANA, { ...keel.stored.get(ANA)!, friends: [VEE, ZED], change_seq: 6 }));
+	assert.ok(!(LEFT_OUT_SEAL_KEY in fmOf(r.pulled)), r.pulled);
+	const sealOfSix = [...keel.minted.entries()].find(([, ids]) => ids.includes(ZED))?.[0];
+	assert.ok(sealOfSix, "keel minted no seal naming Zed");
+	assert.equal(fmOf(r.afterNoop).change_seq, 6);
+	assert.equal(fmOf(r.afterNoop)[LEFT_OUT_SEAL_KEY], sealOfSix, `the note took number 6 without the seal read with it: ${r.afterNoop}`);
+	assert.equal(r.seqAfterNoop[ANA], 6);
+	assert.equal(r.seqAfterNoop[markKey(ANA)], noteMark(r.afterNoop), "the note at the read's number and seal is the world's copy: marked");
+	assert.deepEqual(r.edit, { ok: true, outcome: "updated" }, r.notices.join(" | "));
+	assert.equal(keel.patches[0]?.[LEFT_OUT_SEAL_KEY], sealOfSix);
+	assert.deepEqual(keel.stored.get(ANA)!.friends, [VEE, WEN, ZED], "Zed, added while hidden and never shown in the note, left the world");
+});
+
+test("★ the number moves, a read with no seal takes the note's old one away (a pasted note, an imported one)", async () => {
+	guardedKeel({ friends: [VEE], seq: 5 }, [], false);
+	const { app } = makeApp();
+	const p = contributor();
+	await new DownloadWorldCommand(app, { version: "t" } as never, p as never).downloadWithKey("ow_k_test", "1234");
+	const vault = app.vault as unknown as MockVault;
+	// A seal that is not this copy's (a folder file's, a clipboard's), and no number for the note.
+	vault.files.get(ANA_NOTE)!.content = (vault.contentAt(ANA_NOTE) ?? "").replace("\nchange_seq:", `\nleft_out_seal: ${SEAL_1}\nchange_seq:`);
+	await vault.adapter.write(`${W}/.ow-seq.json`, "{}");
+	const r = await new SaveElementCommand(app, p as never).execute(vault.getAbstractFileByPath(ANA_NOTE) as unknown as TFile, { manual: true });
+	assert.deepEqual(r, { ok: true, outcome: "unchanged" });
+	assert.ok(!(LEFT_OUT_SEAL_KEY in fmOf(vault.contentAt(ANA_NOTE) ?? "")), vault.contentAt(ANA_NOTE));
+});
+
+test("the number moves only with the seal: a note that cannot take the read's seal keeps its old number", async () => {
+	const keel = guardedKeel({ friends: [VEE], seq: 5 }, [ZED], false);
+	const { app } = makeApp();
+	const p = contributor();
+	await new DownloadWorldCommand(app, { version: "t" } as never, p as never).downloadWithKey("ow_k_test", "1234");
+	const vault = app.vault as unknown as MockVault;
+	const before = vault.contentAt(ANA_NOTE) ?? "";
+	keel.stored.set(ANA, { ...keel.stored.get(ANA)!, friends: [VEE, ZED], change_seq: 6 });
+	const v = app.vault as unknown as { process(f: unknown, fn: (s: string) => string): Promise<string> };
+	v.process = async () => {
+		throw new Error("the disk is full");
+	};
+	await new SaveElementCommand(app, p as never).execute(vault.getAbstractFileByPath(ANA_NOTE) as unknown as TFile, { manual: true });
+	assert.equal(vault.contentAt(ANA_NOTE), before);
+	assert.equal((JSON.parse(vault.dotfiles.get(`${W}/.ow-seq.json`) ?? "{}") as Record<string, number>)[ANA], 5, "the note took the read's number without its seal");
+});
+
+test("★ the number stays, the seal stays: after an unhide the read's seal no longer names Zed, and the note never showed him", async () => {
+	// Pulled at 5 with Zed hidden: the note's seal names Zed. The owner unhides Zed; Ana's number stays 5. Every body has a seal.
+	const keel = guardedKeel({ friends: [VEE, ZED], seq: 5 }, [ZED], true);
+	const r = await noOpThenListEdit(keel, () => keel.hidden.delete(ZED));
+	const sealOfFive = fmOf(r.pulled)[LEFT_OUT_SEAL_KEY];
+	assert.deepEqual(keel.minted.get(String(sealOfFive)), [ZED], r.pulled);
+	assert.equal(fmOf(r.afterNoop)[LEFT_OUT_SEAL_KEY], sealOfFive, `the note took the seal of a read whose values it does not hold: ${r.afterNoop}`);
+	assert.deepEqual(r.edit, { ok: true, outcome: "updated" }, r.notices.join(" | "));
+	assert.equal(keel.patches[0]?.[LEFT_OUT_SEAL_KEY], sealOfFive);
+	assert.deepEqual(keel.stored.get(ANA)!.friends, [VEE, WEN, ZED], "Zed, never shown in the note, left the world");
 });
 
 // --- folders, Copy and Paste ------------------------------------------------------------------------------------------
