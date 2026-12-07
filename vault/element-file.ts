@@ -1286,6 +1286,16 @@ export async function worldElementNotesFromBytes(app: App, worldName: string): P
 }
 
 /**
+ * A note whose front matter holds an id and does not parse is not read as an
+ * element (readElement returns null), so Copy, Upload and Validate name it
+ * instead of leaving it out unsaid. Null for every other note.
+ */
+export function unparsedNoteRefusal(label: string, content: string, verb: "sent" | "copied"): string | null {
+	if (!content.startsWith("---") || parseRawFrontmatter(content) !== null || !ownFrontmatterId(content)) return null;
+	return `${label} was not ${verb}: its properties could not be read. Fix the lines between the two --- in the note.`;
+}
+
+/**
  * What Copy and Upload say when a note in the world's folder could not be
  * read: the run stops, since a note nobody read may hold another note's id.
  * Named by its path in the vault (two notes may share a name); more than one:

@@ -2,7 +2,7 @@ import { ValidateResultModal } from '../Modals/ValidateResultModal';
 import { App, normalizePath, Notice, PluginManifest, TFile, TFolder } from 'obsidian';
 import { WorldService, sanitizeFileName } from '../Scripts/WorldService';
 import { isSpanFormat, parseRawFrontmatterScalars } from '../vault/element-transform';
-import { elementNoteType, ownFrontmatterId, parseRawFrontmatter } from '../vault/element-file';
+import { elementNoteType, ownFrontmatterId, parseRawFrontmatter, unparsedNoteRefusal } from '../vault/element-file';
 import { mayBeElementNote, typeOfPlace } from '../vault/category-folder';
 
 export class ValidateWorldCommand {
@@ -30,6 +30,12 @@ export class ValidateWorldCommand {
      * "No issues" over a note that will never be sent is its own surprise.
      */
     couldBeElements: string[] = [];
+    /**
+     * Notes whose properties do not parse (unparsedNoteRefusal). Named and not
+     * counted as an error: an error holds back the whole world's Upload and
+     * Copy, and those leave out and name just this note.
+     */
+    unreadProperties: string[] = [];
     errorCount: number = 0;
 
     /** The frontmatter checks: `id` present and UUID-shaped; `name` matching the
@@ -37,6 +43,7 @@ export class ValidateWorldCommand {
     validateFrontmatterElement(category: string, fileName: string, content: string) {
         this.checkedCount++;
         const displayName = fileName.replace(/\.md$/, '');
+        if (unparsedNoteRefusal(displayName, content, 'sent')) this.unreadProperties.push(`(${category}) ${displayName}`);
         // Read as the YAML reader reads them (a quoted key, a comment after the value), as Copy and Upload collect.
         const fm = parseRawFrontmatterScalars(content, ['id', 'name']);
         const parsed = parseRawFrontmatter(content.replace(/^\s+/, ''));
@@ -96,6 +103,12 @@ export class ValidateWorldCommand {
             }
             this.elementCount++;
             this.validateElement(found.category, file.name, content);
+        }
+        if (this.manualTrigger && this.unreadProperties.length > 0) {
+            const shown = this.unreadProperties.slice(0, 5).join(', ');
+            const more = this.unreadProperties.length > 5 ? ` and ${this.unreadProperties.length - 5} more` : '';
+            const one = this.unreadProperties.length === 1;
+            new Notice(`${shown}${more}: ${one ? 'its' : 'their'} properties could not be read, so Upload and Copy leave ${one ? 'it' : 'them'} out. Fix the lines between the two --- in the note${one ? '' : 's'}.`, 15000);
         }
         if (this.manualTrigger && this.couldBeElements.length > 0) {
             const shown = this.couldBeElements.slice(0, 5).join(', ');
@@ -240,6 +253,7 @@ export class ValidateWorldCommand {
         };
         this.elementCount = 0;
         this.couldBeElements = [];
+        this.unreadProperties = [];
         this.checkedCount = 0;  // one command object lives the whole session (main.ts); not reset, repeat runs counted 2, 4, 6, 8
         this.errorCount = 0;
     }
