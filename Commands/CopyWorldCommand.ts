@@ -5,7 +5,7 @@ import { App, normalizePath, Notice, PluginManifest, TFile, TFolder } from 'obsi
 import { WorldService } from 'Scripts/WorldService';
 import { ValidateWorldCommand } from './ValidateWorldCommand';
 import { decodeHtmlEntities } from '../Scripts/htmlEntities';
-import { duplicateIds, emittedIdKey, notUuidIdRefusal, ownConflictMessage, ownFrontmatterId, readElement, readRefusal, unreadableStopMessage, worldElementNotesFromBytes } from '../vault/element-file';
+import { duplicateIds, emittedIdKey, notUuidIdRefusal, ownConflictMessage, ownFrontmatterId, readElement, readRefusal, unreadableStopMessage, unparsedNoteRefusal, worldElementNotesFromBytes } from '../vault/element-file';
 import { isOldSpanNote } from '../vault/element-transform';
 import { isHiddenId, isStubNote, type HiddenListHost } from '../sync/hidden-on-server';
 import { parseWorldUnits } from '../vault/world-units';
@@ -214,6 +214,11 @@ export class CopyWorldCommand {
                     // old layout and nothing else (isOldSpanNote): no front matter, and
                     // every line a span field or group line; any other note is read by
                     // its front matter, or is the person's own.
+                    const unparsed = unparsedNoteRefusal(`${category} "${file.basename}"`, fileContent, 'copied');
+                    if (unparsed) {
+                        refused.push(unparsed);
+                        return {};
+                    }
                     let parsedElement: Record<string, any>;
                     const oldSpanNote = isOldSpanNote(fileContent);
                     if (!oldSpanNote && file instanceof TFile) {

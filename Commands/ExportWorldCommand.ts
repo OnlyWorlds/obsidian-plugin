@@ -12,7 +12,7 @@ import { noteKeysOf } from '../vault/served-lens-notes-core';
 import { groupKeysById, groupMarkClears, holdsUnsavedEdits, markKey } from '../vault/note-mark-core';
 import { staleUploadMessage } from '../sync/stale-save';
 import { LOCAL_WORLD_SYNC_MESSAGE, READ_ONLY_WORLD_MESSAGE, resolveWorldKey, splitWorldsByWrite } from '../vault/world-key';
-import { duplicateIds, emittedIdKey, notUuidIdRefusal, ownConflictMessage, trimmedCreateRefusal, readElement, readRefusal, unreadableStopMessage, worldElementNotesFromBytes } from '../vault/element-file';
+import { duplicateIds, emittedIdKey, notUuidIdRefusal, ownConflictMessage, trimmedCreateRefusal, readElement, readRefusal, unreadableStopMessage, unparsedNoteRefusal, ownFrontmatterId, worldElementNotesFromBytes } from '../vault/element-file';
 import { holdsGroup, holdsTrimMark, isOldSpanNote, parseRawFrontmatterScalars, servedTrimmedFields, splitNote, withGroupCleared } from '../vault/element-transform';
 import { parseWorldUnits, pushWorldUnits, WORLD_UNIT_FIELDS, WorldUnits } from '../vault/world-units';
 import type OnlyWorldsPlugin from '../main';
@@ -53,6 +53,8 @@ export class UploadRun {
     dependsOnKept: string[] = [];
     /** The ids of this sweep's stubs: notes of elements hidden by the world's owner, never sent. */
     stubIds = new Set<string>();
+    /** Ids of notes left out because their properties do not parse: named, and not counted as only on the server. */
+    unparsedIds = new Set<string>();
     /** Each stub's `Type "note name"`, to name a link left out to it. */
     stubNames = new Map<string, string>();
     /** The ids of this sweep's known-of notes: never sent. */
@@ -279,7 +281,7 @@ export class ExportWorldCommand {
                 }
             }
             for (const id of localIds) guarded.add(id);
-            const serverOnly = [...serverIds].filter(id => !localIds.has(id) && !run.knownOfIds.has(id)).length;
+            const serverOnly = [...serverIds].filter(id => !localIds.has(id) && !run.knownOfIds.has(id) && !run.unparsedIds.has(id) && !run.stubIds.has(id)).length;
 
             // Deleted on onlyworlds.com: the walk's own deletes, plus the list a
             // save or Download kept. Their kept notes are never recreated
@@ -312,7 +314,9 @@ export class ExportWorldCommand {
             // this world's server): a link to it is refused, so it is left out.
             // One keel serves stays linked.
             const knownOfAbsent = [...run.knownOfIds].filter(id => !serverIds.has(id));
-            const stripIds = [...[...leftOut.deleted].filter(id => !leftOut.recreate.has(id)), ...hiddenIds, ...leftViewIds, ...knownOfAbsent, ...trimmedIds];
+            // A stub whose element the feed serves again (unhidden since the pull) is still not sent, but a link to it stays: keel
+            // puts back only links to what is still hidden, so a link left out here would be removed.
+            const stripIds = [...[...leftOut.deleted].filter(id => !leftOut.recreate.has(id)), ...[...hiddenIds].filter(id => latestOp.get(id) !== 'upsert'), ...leftViewIds, ...knownOfAbsent, ...trimmedIds];
             if (stripIds.length > 0) {
                 const strip = (type: string, fields: Record<string, unknown>) => {
                     const out = withoutLinks(type, fields, stripIds);
@@ -602,6 +606,12 @@ export class ExportWorldCommand {
                             run.stubIds.add(id);
                             run.stubNames.set(id, `${category} "${file.basename}"`);
                         }
+                        return {};
+                    }
+                    const unparsed = unparsedNoteRefusal(`${category} "${file.basename}"`, fileContent, 'sent');
+                    if (unparsed) {
+                        run.refusedNotes.push(unparsed);
+                        run.unparsedIds.add(String(ownFrontmatterId(fileContent)).replace(/^["']|["']$/g, ''));
                         return {};
                     }
                     // The span reader takes only a note in the old layout and nothing else
