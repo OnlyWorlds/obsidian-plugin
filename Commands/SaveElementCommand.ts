@@ -1254,7 +1254,9 @@ export class SaveElementCommand {
     private async refreshServerFields(file: TFile, body: unknown, sent: string, worldName: string, id: string, category: string, partial = false): Promise<void> {
         try {
             // The server's lines are replaced in the bytes the note holds at the write, never in an older read: text typed since
-            // stays, and that note then differs from the world's render and is not marked.
+            // stays, and that note then differs from the world's render and is not marked. Text an open editor holds and has not
+            // saved is on no disk, and this write's reload of the editor would end it: the editor is saved first, as a pull does.
+            await flushOpenEditors(this.app, file);
             await this.app.vault.process(file, (current) => {
                 const next = carriesServerFields(body) ? withServerFieldLines(current, body) : current;
                 if (next !== current) this.plugin.autoSync?.markSelfWrite(file.path);
