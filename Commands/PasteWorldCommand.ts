@@ -11,6 +11,7 @@ import { KeptCopies, stoppedMessage } from '../vault/kept-copy';
 import { copiedMessage, leftAsTypedMessage } from '../vault/note-mark-core';
 import { isHiddenId, isStubNote, type HiddenListHost } from '../sync/hidden-on-server';
 import { PASTED_SEQ, recordChangeSeqs } from '../vault/change-seq-index';
+import { recordHeldLinks } from '../vault/held-links';
 import { knownOfKeptText, knownOfWrite, noteStateOf } from '../sync/known-of';
 
 /** How many notes' numbers Paste world records in one write of the index. */
@@ -147,6 +148,8 @@ export class PasteWorldCommand {
             const entries = { ...pasted };
             for (const id of Object.keys(pasted)) delete pasted[id];
             await recordChangeSeqs(this.app, worldName, entries);
+            // The clipboard's links are not the ones the note was pulled with: no record, so a save sends every link field that differs.
+            await recordHeldLinks(this.app, worldName, Object.fromEntries(Object.keys(entries).map((id) => [id, null])));
         };
         const left: string[] = [];
         let stopped: { label: string; error: unknown } | null = null;

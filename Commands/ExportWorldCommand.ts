@@ -9,6 +9,8 @@ import { bulkSlotWhy, isStaleWrite, toV2Payload, V2ApiError, V2Client } from '..
 import { changeSeqOf, heldKey, readChangeSeqIndex, recordChangeSeqs } from '../vault/change-seq-index';
 import { readServedLensNotes, recordServedLensNotes } from '../vault/served-lens-notes';
 import { noteKeysOf } from '../vault/served-lens-notes-core';
+import { readHeldLinks, recordHeldLinks, type HeldLinksRecord } from '../vault/held-links';
+import { linksToRecord, withoutUnchangedLinks, type HeldLinks } from '../vault/held-links-core';
 import { groupKeysById, groupMarkClears, holdsUnsavedEdits, markKey } from '../vault/note-mark-core';
 import { staleUploadMessage } from '../sync/stale-save';
 import { LOCAL_WORLD_SYNC_MESSAGE, READ_ONLY_WORLD_MESSAGE, resolveWorldKey, splitWorldsByWrite } from '../vault/world-key';
@@ -69,6 +71,8 @@ export class UploadRun {
     trimmedLabels = new Map<string, string>();
     /** The world's change_seq index as it stood before this run read any note: the If-Match of each PATCH, so a Save made while the upload waits is refused as stale, never overwritten. */
     knownSeqs: Record<string, number> | null = null;
+    /** The ids each note's link fields held when it was last pulled or saved, read with the numbers (held-links-core.ts). */
+    heldLinks: HeldLinksRecord | null = null;
     /** The bytes each sent note was read from, by id: an upload keeps a note's mark only when these still hash to it (nobody typed into the note since the pull or save that wrote it). */
     sentBytes = new Map<string, string>();
 }
@@ -403,13 +407,20 @@ export class ExportWorldCommand {
             const progressEvery = 50;
             // The notes an update sent for a lens: what the person holds now, added to what the record already says they were served.
             const sentLensKeys: Record<string, string[]> = {};
+            const heldRecord = run.heldLinks ?? await readHeldLinks(this.app, worldFolder);
+            // The links each update that landed records: what its note holds, less the links stripped above (they never travelled).
+            const heldEntries: Record<string, HeldLinks | null> = Object.fromEntries([...landed].map((id) => [id, null]));
             for (const item of toUpdate) {
                 const name = item.payload.name ? String(item.payload.name) : item.id;
                 try {
                     // As Save does: a note with no group, whose number and mark agree (it showed the group the world holds), clears it.
                     const knownSeq = knownSeqs[item.id] ?? null;
-                    const body = withGroupCleared(item.payload, knownSeq !== null && knownSeqs[heldKey(item.id)] === knownSeq);
+                    // As Save does: a link field whose ids are the ones its note was pulled or saved with is left out, so a link the world
+                    // holds and the note was never shown stays. Only with the If-Match number, which keel checks before it writes.
+                    const linkSendable = withoutUnchangedLinks(item.type, item.payload, knownSeq !== null ? heldRecord[item.id] : undefined).payload;
+                    const body = withGroupCleared(linkSendable, knownSeq !== null && knownSeqs[heldKey(item.id)] === knownSeq);
                     const saved = await client.update(item.type, item.id, body, { ifMatch: knownSeq });
+                    heldEntries[item.id] = linksToRecord(item.type, item.payload, heldRecord[item.id]);
                     seqs[item.id] = changeSeqOf(saved);
                     const sentKeys = noteKeysOf(body.x_lens);
                     if (sentKeys) sentLensKeys[item.id] = sentKeys;
@@ -438,6 +449,8 @@ export class ExportWorldCommand {
             // An update that landed adds the notes it sent to the lens's record (Upload sends no null): a note added here can be removed by a later Save.
             for (const [id, keys] of Object.entries(sentLensKeys)) lensEntries[id] = [...new Set([...(lensRecord[id] ?? []), ...keys])].sort();
             await recordServedLensNotes(this.app, worldFolder, lensEntries);
+            // A created id has no pulled copy either: no record of its links, so its next save sends every one that differs.
+            await recordHeldLinks(this.app, worldFolder, heldEntries);
 
             // The world's own units (standard 00.31.00): sent only when World.md
             // changed them. Never aborts the sweep: the elements already landed.
@@ -521,6 +534,7 @@ export class ExportWorldCommand {
         const run = new UploadRun();
         // Read before any note's text: a note saved after this read carries a newer number than the text collected here.
         run.knownSeqs = await readChangeSeqIndex(this.app, worldFolder);
+        run.heldLinks = await readHeldLinks(this.app, worldFolder);
         const data = await this.collectInto(worldFolder, run);
         return { data, run };
     }
