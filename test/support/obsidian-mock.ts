@@ -16,7 +16,8 @@
  *   - metadataCache.getFileCache: parses the frontmatter synchronously from the
  *     current content (an always-warm cache) — UNLESS `coldCache` is set, in
  *     which case it returns no frontmatter at all, the way a freshly written
- *     note looks to real Obsidian before it has been indexed.
+ *     note looks to real Obsidian before it has been indexed; or, after
+ *     `freeze()`, from the bytes each note held then (a stale cache).
  *   - metadataCache.getFirstLinkpathDest: basename match (case-insensitive),
  *     same-folder preference, else first by path. An emulation, not Obsidian's.
  *   - parseYaml: js-yaml 4 by default; `setYamlParser("yaml")` switches to the
@@ -423,12 +424,21 @@ function extractFrontmatter(content: string): Record<string, unknown> | null {
 export class MockMetadataCache {
 	/** When true, no note has been indexed yet — getFileCache knows nothing. */
 	coldCache = false;
+	/**
+	 * The bytes the cache last indexed, by path, when a test has frozen it (`freeze()`): a note written since (a Download's
+	 * write, before Obsidian indexes it again) still answers its old front matter, and a note made since answers nothing.
+	 */
+	indexed: Map<string, string> | null = null;
 	constructor(private vault: MockVault) {}
+	/** Index every note as it is now and stop: later writes are not seen until `indexed` is set back to null. */
+	freeze(): void {
+		this.indexed = new Map([...this.vault.files].map(([p, e]) => [p, e.content]));
+	}
 	getFileCache(file: TFile): { frontmatter?: Record<string, unknown> } | null {
 		if (this.coldCache) return null;
-		const e = this.vault.files.get(file.path);
-		if (!e) return null;
-		const fm = extractFrontmatter(e.content);
+		const content = this.indexed ? this.indexed.get(file.path) : this.vault.files.get(file.path)?.content;
+		if (content === undefined) return null;
+		const fm = extractFrontmatter(content);
 		return fm ? { frontmatter: fm } : {};
 	}
 	getFirstLinkpathDest(linkpath: string, sourcePath: string): TFile | null {
