@@ -4,6 +4,7 @@ import { WorldService, sanitizeFileName } from '../Scripts/WorldService';
 import { isSpanFormat, parseRawFrontmatterScalars } from '../vault/element-transform';
 import { elementNoteType, ownFrontmatterId, parseRawFrontmatter, unparsedNoteRefusal } from '../vault/element-file';
 import { mayBeElementNote, typeOfPlace } from '../vault/category-folder';
+import { isStubNote } from '../sync/hidden-on-server';
 
 export class ValidateWorldCommand {
     app: App;
@@ -54,7 +55,8 @@ export class ValidateWorldCommand {
         }
         const name = (parsed && parsed.name != null ? String(parsed.name) : (fm.name ?? '').replace(/^["']|["']$/g, '')).trim();
         const filed = sanitizeFileName(name);
-        if (!name || (displayName !== filed && !displayName.startsWith(`${filed} (`))) {
+        // A hidden element's stub holds no name and is never sent.
+        if (!isStubNote(content) && (!name || (displayName !== filed && !displayName.startsWith(`${filed} (`)))) {
             this.errorCount++;
             this.errors.nameMismatchErrors.push(`(${category}) ${displayName} has error in Name: field does not match file name`);
         }
