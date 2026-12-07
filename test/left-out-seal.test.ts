@@ -350,12 +350,12 @@ const ZED = "019e0000-0000-7000-8000-00000000a5a6";
  * left out (with `sealEveryBody`, one naming none too). An update carrying a seal it minted keeps the stored ids the seal names
  * and the ids hidden from the writer now (D364 R2).
  */
-function guardedKeel(ana: { friends: string[]; seq: number }, hiddenIds: string[], sealEveryBody: boolean) {
+function guardedKeel(ana: { friends: string[]; seq: number; x_properties?: Record<string, unknown> }, hiddenIds: string[], sealEveryBody: boolean) {
 	const full: Record<string, unknown> = {};
 	for (const [k, def] of Object.entries(getCategorySchema("character") ?? {})) full[k] = def.type === "multi_link" ? [] : def.type === "integer" || def.type === "single_link" ? null : "";
 	const SERVED_AT = { created_at: "2026-12-07T10:00:00Z", updated_at: "2026-12-07T10:00:00Z", changed_via: "key" };
 	const stored = new Map<string, Record<string, unknown>>([
-		[ANA, { ...full, type: "character", id: ANA, name: "Ana", description: "About Ana.", friends: ana.friends, change_seq: ana.seq, ...SERVED_AT }],
+		[ANA, { ...full, type: "character", id: ANA, name: "Ana", description: "About Ana.", friends: ana.friends, change_seq: ana.seq, ...(ana.x_properties ? { x_properties: ana.x_properties } : {}), ...SERVED_AT }],
 		...[VEE, WEN, ZED].map((id): [string, Record<string, unknown>] => [id, { type: "character", id, name: id === VEE ? "Vee" : id === WEN ? "Wen" : "Zed", change_seq: 1, ...SERVED_AT }]),
 	]);
 	const hidden = new Set<string>(hiddenIds);
@@ -530,6 +530,19 @@ test("★ Paste world, a save with nothing to send, an unhide, an edit: the past
 	v.set(addWen(v.note()));
 	assert.deepEqual((await v.save()).result, { ok: true, outcome: "updated" });
 	assert.deepEqual([...(keel.stored.get(ANA)!.friends as string[])].sort(), [VEE, WEN, ZED].sort(), "Zed left the world");
+});
+
+test("a declined read, then the last own property deleted: refused as stale, never 'already up to date'", async () => {
+	const keel = guardedKeel({ friends: [VEE, ZED], seq: 5, x_properties: { status: "draft" } }, [ZED], true);
+	const v = await contributorVault();
+	assert.match(v.note(), /^status: draft\r?$/m, v.note());
+	keel.change({});
+	assert.deepEqual((await v.save()).result, { ok: true, outcome: "unchanged" });
+	assert.equal(v.seqs()[ANA], 0);
+	v.set(v.note().replace(/^status: draft\r?\n/m, ""));
+	const removed = await v.save();
+	assert.ok(removed.notices.some((x) => STALE_WAY_OUT.test(x)), `the removal went unsaid: ${removed.notices.join(" | ")}`);
+	assert.equal((removed.result as { ok: boolean }).ok, false);
 });
 
 test("only the note holds a seal, the number moved: the note takes no read, and Download writes the read's values with no seal", async () => {

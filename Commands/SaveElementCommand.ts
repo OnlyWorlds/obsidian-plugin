@@ -698,8 +698,9 @@ export class SaveElementCommand {
             } else if (knownSeq !== PASTED_SEQ) {
                 // Declined, the note is put at 0, as Paste world puts a note it wrote: still refused as stale, and Download
                 // fetches its row from the start of the feed whatever this device's cursor says (a vault synced between devices
-                // shares the cursor and not the numbers). Only the number: the mark, the group mark and the links record stay.
-                await recordChangeSeqs(this.app, worldName, { [elementUuid]: PASTED_SEQ });
+                // shares the cursor and not the numbers). The mark and the links record stay. A group mark goes to 0 with the number:
+                // the note still holds that group, and removing its last property must stay a change, refused as stale.
+                await recordChangeSeqs(this.app, worldName, { [elementUuid]: PASTED_SEQ, ...(groupHeld ? { [heldKey(elementUuid)]: PASTED_SEQ } : {}) });
             }
             const renameNote = await this.pendingRenameNote(activeFile, worldName, elementUuid, elementData.name, manual);
             // A field held back (the trim mark) that differs is not up to date: the not-sent notice said so, or said it already.
