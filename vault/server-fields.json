@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "about": "The keys the server adds to an element it serves, the marks it sets on one, and the prefixes that make a key an extension. What each key holds, when it is null and who is served it are in the platform's API document: https://www.onlyworlds.com/api/openapi.json",
+  "about": "The keys the server adds to an element it serves, the marks it sets on one, the keys a tool sends back with a write, and the prefixes that make a key an extension. What a served key holds, when it is null and who is served it are in the platform's API document: https://www.onlyworlds.com/api/openapi.json",
   "server_fields": [
     {"name": "type", "kind": "type", "meaning": "The element's type."},
     {"name": "created_at", "kind": "stamp", "meaning": "When the element was created."},
@@ -16,6 +16,9 @@
     {"name": "hidden", "meaning": "Set on a hidden element, where the reader may see it."},
     {"name": "known_of", "meaning": "Set on a stub: an element this reader knows of and is not served whole."},
     {"name": "x_served_trimmed", "meaning": "The names of what this reader was served with ids left out."}
+  ],
+  "sent_back": [
+    {"name": "left_out_seal", "meaning": "The ids left out of this copy, sealed in an opaque string."}
   ],
   "extension_prefixes": ["x_", "atlas_", "shadow_"]
 }

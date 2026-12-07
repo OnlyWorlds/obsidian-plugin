@@ -12,7 +12,7 @@ import { readHeldLinks, recordHeldLinks } from '../vault/held-links';
 import { entryToRecord, heldAt, heldBackDiffering, withoutUnchangedLinks } from '../vault/held-links-core';
 import { groupKeysById, groupMarkEntries, markKey, noteMark, sameUpToLayout, valueMark } from '../vault/note-mark-core';
 import { staleSaveMessage, unguardedSaveMessage } from '../sync/stale-save';
-import { carriesServerFields, dependsOnKeptMessage, diffPayload, getCategorySchema, holdsGroup, holdsTrimMark, keepServerEscapes, servedTrimmedFields, withGroupCleared, withServerFieldLines } from '../vault/element-transform';
+import { carriesServerFields, dependsOnKeptMessage, diffPayload, getCategorySchema, holdsGroup, holdsTrimMark, keepServerEscapes, LEFT_OUT_SEAL_KEY, leftOutSealOf, servedTrimmedFields, withGroupCleared, withLeftOutSeal, withServerFieldLines } from '../vault/element-transform';
 import { CreateFirstModal, cannotTellLine, type CannotTellReason, type CreateFirstItem } from '../Modals/CreateFirstModal';
 import { forgetDeleted, readDeletedOnServer, storedDeleted, type DeletedListClient, type DeletedView } from '../sync/deleted-on-server';
 import { HIDDEN_NOT_SAVED, LEFT_VIEW_NOT_SAVED, isHiddenId, isLeftViewId, isStubNote } from '../sync/hidden-on-server';
@@ -743,7 +743,8 @@ export class SaveElementCommand {
                 firstExtra = createFirstNotes(together.replaced, plan);
                 firstNote = `${createdFirstMessage(firsts)}${firstExtra} `;
             }
-            const saved = await client.update(type, elementUuid, toSend, { ifMatch: knownSeq });
+            // The note's seal, byte for byte, beside the fields it came with (none recorded: no key). Never on a create.
+            const saved = await client.update(type, elementUuid, withLeftOutSeal(toSend, v2.leftOutSeal), { ifMatch: knownSeq });
             // What the note holds is what it was shown at the world's copy now: the next removal is worked out against it.
             await keepServed();
             await keepLinks(changeSeqOf(saved), plan.leftOutIds);
@@ -1275,7 +1276,11 @@ export class SaveElementCommand {
      */
     private async markIfWorldHolds(file: TFile, body: unknown, worldName: string, id: string, category: string, unchanged: string): Promise<number | null> {
         if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
-        const world = body as Record<string, unknown>;
+        // Drawn with the note's own seal, never the answer's: a save takes no seal from what it is answered (the seal and the values
+        // it came with are one copy), so a seal that differs is no edit of the person's and no reason to leave the note unmarked.
+        const { [LEFT_OUT_SEAL_KEY]: _answered, ...answer } = body as Record<string, unknown>;
+        const seal = leftOutSealOf((parseRawFrontmatter(unchanged) ?? {})[LEFT_OUT_SEAL_KEY]);
+        const world = withLeftOutSeal(answer, seal);
         // The render keeps what the note holds and the answer leaves out (a person's own keys), so an answer that is not the whole
         // element proves nothing about them: only this element's answer, carrying every field of its type, is read.
         if (world.id !== id) return null;

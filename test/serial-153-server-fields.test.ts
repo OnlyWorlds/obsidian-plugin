@@ -13,6 +13,9 @@
  * - Pull, each case: the keys the note shows as fields are the case's `own_fields` that hold a value. Properties are
  *   read from the pull's frontmatter; a text section is judged by the plugin's own predicates (the type's text fields,
  *   writesAsSection), so the round trip is the measure that reads the body.
+ *
+ * Serial 155 (v0.34.1-dist.155) adds `sent_back`, the keys a tool sends back with a write (`left_out_seal`, the seal), and a
+ * fifteenth case: a Character served with a seal, whose own fields leave it out. The seal's own story is test/left-out-seal.
  */
 import "./support/obsidian-shim"; // MUST stay first: routes `obsidian` to the mock
 import "./support/bare-paths";
@@ -27,6 +30,8 @@ import {
 	MARKS,
 	HIDDEN_KEY,
 	SERVED_TRIMMED_KEY,
+	SENT_BACK,
+	LEFT_OUT_SEAL_KEY,
 	EXTENSION_NAMESPACES,
 	apiDataToFrontmatter,
 	frontmatterToPayloadFields,
@@ -48,8 +53,8 @@ const readPublished = (rel: string, prefix: string) => {
 	assert.ok(hash.startsWith(prefix), `${rel}: not the published bytes (sha256 ${hash.slice(0, 8)}, published ${prefix})`);
 	return JSON.parse(raw.toString("utf8"));
 };
-const FILE = readPublished("vault/server-fields.json", "7b1fca53");
-const CASES = readPublished("test/fixtures/folder-reader/own-fields.cases.json", "fe9bd8e5");
+const FILE = readPublished("vault/server-fields.json", "9a0203ad");
+const CASES = readPublished("test/fixtures/folder-reader/own-fields.cases.json", "42615c91");
 
 test("153: SERVER_FIELDS is the file's server keys less the two a note never writes", () => {
 	const names: string[] = FILE.server_fields.map((f: { name: string }) => f.name);
@@ -83,6 +88,15 @@ test("153: a save sends no server key and no mark; a person's own `type` and `do
 	const out = frontmatterToPayloadFields(fm, "character");
 	for (const k of [...SERVER_FIELDS, KNOWN_OF_KEY, SERVED_TRIMMED_KEY]) assert.ok(!(k in out), `${k} was sent`);
 	assert.deepEqual(out.x_properties, { type: "villain", doors: "the red ones" });
+});
+
+test("155: the file's sent_back list is the seal, never a field: not sent, not adopted, not a server key or a mark", () => {
+	assert.deepEqual(FILE.sent_back.map((k: { name: string }) => k.name), [LEFT_OUT_SEAL_KEY], "the file sends back a new key: decide where it lives and when it goes");
+	assert.deepEqual([...SENT_BACK], [LEFT_OUT_SEAL_KEY]);
+	assert.ok(!SERVER_FIELDS.includes(LEFT_OUT_SEAL_KEY) && !MARKS.includes(LEFT_OUT_SEAL_KEY), "a seal refreshed from a write's answer as a server key is the move D364 forbids");
+	const out = frontmatterToPayloadFields({ id: "019a0000-0000-7000-8000-0000000000aa", name: "Sol", [LEFT_OUT_SEAL_KEY]: "AAECAwQFBgcICQoLDA0ODw" }, "character");
+	assert.ok(!(LEFT_OUT_SEAL_KEY in out), "the seal is no field");
+	assert.equal(out.x_properties, undefined, "the seal is no property of the person's");
 });
 
 type Case = { name: string; type: string; body: Record<string, unknown>; own_fields: string[] };
@@ -130,12 +144,43 @@ test("153: the own-fields cases, round trip: the real pull writes the note, the 
 		if (extra.length || missing.length) failures.push(`${c.name}\n    sent, not own fields: ${JSON.stringify(extra)}\n    own fields not sent: ${JSON.stringify(missing)}`);
 	}
 	assert.deepEqual(failures, [], failures.join("\n"));
-	assert.equal(created, 12, "12 of the 14 cases are created (the stub and the trimmed Message are not)");
+	assert.equal(created, 13, "13 of the 15 cases are created (the stub and the trimmed Message are not)");
+});
+
+test("155: the own-fields cases, through an update: the real pull writes the note, a person edits it, the real save sends own fields and the seal", async () => {
+	const cases: Case[] = CASES.cases;
+	const failures: string[] = [];
+	let updated = 0;
+	let sealed = 0;
+	for (const c of cases) {
+		const { path: rel, content } = await pullNote(c);
+		// One edit by hand: a line at the end of the note's last section.
+		const edited = `${content.replace(/\r?\n$/, "")}\nEdited by hand.\n`;
+		const id = String(c.body.id);
+		const r = await harnessSave({ notes: { [rel]: edited }, save: rel, server: { [id]: { ...c.body } } });
+		if (c.body[KNOWN_OF_KEY] === true) {
+			// A stub is never sent, by any path.
+			if (r.sent.length) failures.push(`${c.name}\n    a known-of note was sent: ${JSON.stringify(r.sent[0])}`);
+			continue;
+		}
+		if (r.sent.length !== 1 || !r.calls.includes(`update ${c.type} ${id}`)) { failures.push(`${c.name}\n    no one update: ${JSON.stringify(r.calls)}`); continue; }
+		updated++;
+		const { [LEFT_OUT_SEAL_KEY]: seal, ...fields } = r.sent[0];
+		const schema = getCategorySchema(c.type) ?? {};
+		const extra = Object.keys(fields).filter((k) => !c.own_fields.includes(k) && (k in c.body || !(k in schema)));
+		if (extra.length) failures.push(`${c.name}\n    sent, not own fields: ${JSON.stringify(extra)}`);
+		const served = typeof c.body[LEFT_OUT_SEAL_KEY] === "string" && c.body[LEFT_OUT_SEAL_KEY] !== "" ? c.body[LEFT_OUT_SEAL_KEY] : undefined;
+		if (seal !== served || (served === undefined && LEFT_OUT_SEAL_KEY in r.sent[0])) failures.push(`${c.name}\n    seal sent ${JSON.stringify(seal)}, served ${JSON.stringify(served)}`);
+		if (served !== undefined) sealed++;
+	}
+	assert.deepEqual(failures, [], failures.join("\n"));
+	assert.equal(updated, 14, "14 of the 15 cases are updated (the stub is not)");
+	assert.equal(sealed, 1, "the one case served with a seal sends it back");
 });
 
 test("153: the own-fields cases, replayed through the pull", () => {
 	const cases: Case[] = CASES.cases;
-	assert.equal(cases.length, 14, "the published file holds 14 cases");
+	assert.equal(cases.length, 15, "the published file holds 15 cases");
 	const marks = new Set(MARKS);
 	const failures: string[] = [];
 	for (const c of cases) {
@@ -145,7 +190,7 @@ test("153: the own-fields cases, replayed through the pull", () => {
 		const schema = getCategorySchema(c.type) ?? {};
 		const sections = new Set([bodyFieldForCategory(c.type), ...bodyTextFields(c.type)]);
 		const shown = keys.filter((k) => {
-			if (marks.has(k) || SERVER_FIELDS.includes(k)) return false;
+			if (marks.has(k) || SERVER_FIELDS.includes(k) || SENT_BACK.includes(k)) return false;
 			if (k in fm) return true;
 			if (isEmptyFieldValue(body[k])) return false;
 			if (sections.has(k) && k in schema) return true; // a text field of the type: its own section

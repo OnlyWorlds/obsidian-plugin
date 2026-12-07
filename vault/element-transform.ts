@@ -102,7 +102,7 @@ export const NOT_KEPT_IN_NOTE: Readonly<Record<string, string>> = {
  * The server's own keys on an element body (keel sets them): when it was made
  * and last changed, its change number, who made and changed it, through which
  * door and which client (keel D72). The names are the standard's, read from
- * `server_fields.json` (schema-dist serial 153, vendored byte for byte beside
+ * `server_fields.json` (schema-dist serial 155, vendored byte for byte beside
  * this file), less the two a note never writes (NOT_KEPT_IN_NOTE): a key a
  * later serial adds is kept like these at that serial's repin. Download writes
  * them into the note under these names, as the folder spec §4 has an element
@@ -123,6 +123,36 @@ export const SERVER_FIELDS: readonly string[] = SERVER_FIELDS_FILE.server_fields
  * constants to the file.
  */
 export const MARKS: readonly string[] = SERVER_FIELDS_FILE.marks.map((m) => m.name);
+
+/**
+ * The keys a tool sends back with a write (`server_fields.json` `sent_back`, serial 155): `left_out_seal` (LEFT_OUT_SEAL_KEY).
+ * None is a field of the world: never sent as one, never adopted into `x_properties` (NON_PAYLOAD_KEYS). The one this plugin
+ * knows travels apart from the fields (withLeftOutSeal); a key a later serial adds is only kept out of the fields until its repin.
+ */
+export const SENT_BACK: readonly string[] = SERVER_FIELDS_FILE.sent_back.map((m) => m.name);
+
+/**
+ * The seal (keel D364, D365, D366; the dist README under "Reading schema.json"): an opaque string in a whole body served to a
+ * reader who is not served all of the world, naming, sealed, the ids that copy left out. A seal and the values it came with are
+ * one copy, so it lives where the values live, in the note's front matter: the pull writes it with the values in the note's one
+ * write, and a read that carries none takes an old one away (writeElementNote owns the key). An update of the note sends it back
+ * byte for byte (withLeftOutSeal); a create never does. Never refreshed from a write's answer: a save rewrites only the server's
+ * keys (withServerFieldLines), never the values, so never the seal. Not a field (NON_PAYLOAD_KEYS), not a section, not a custom
+ * field. The folder export carries it as the note holds it (a file keeps the seal with its copy's values); Copy world
+ * leaves it out, as it leaves out the server's keys (a copy of the world's fields), and Paste world's write takes a note's
+ * old seal away with the values it replaces.
+ */
+export const LEFT_OUT_SEAL_KEY = "left_out_seal";
+
+/** The seal a value holds: a string that is not empty (the folder check's rule), else none. */
+export function leftOutSealOf(value: unknown): string | undefined {
+	return typeof value === "string" && value !== "" ? value : undefined;
+}
+
+/** `body` with the note's seal beside its fields, for an update (PATCH) only; no seal, `body` as it is. */
+export function withLeftOutSeal(body: Record<string, unknown>, seal: string | undefined): Record<string, unknown> {
+	return seal === undefined ? body : { ...body, [LEFT_OUT_SEAL_KEY]: seal };
+}
 
 const SERVER_FIELD_SET: ReadonlySet<string> = new Set(SERVER_FIELDS);
 
@@ -275,11 +305,14 @@ export function serverFieldsOf(frontmatter: Record<string, unknown>): Record<str
 // never adopted as `x_created_at` (3.10). `hidden` is not here: only a boolean
 // under it is the hidden mark (isHiddenMarkValue). The trim mark
 // (SERVED_TRIMMED_KEY) is keel's to add, refused on any write: never sent; so
-// is every other mark the standard lists (MARKS).
+// is every other mark the standard lists (MARKS). The seal (LEFT_OUT_SEAL_KEY) and any
+// other key a tool sends back (SENT_BACK) is no field: never in the fields, never
+// adopted; an update adds the seal apart (withLeftOutSeal).
 const NON_PAYLOAD_KEYS = new Set([
 	"id", "aliases", "tags", "known_of", "known_of_written",
 	SERVED_TRIMMED_KEY,
 	...MARKS.filter((m) => m !== HIDDEN_KEY),
+	...SENT_BACK,
 	...SERVER_FIELDS,
 ]);
 
@@ -1946,7 +1979,8 @@ function ownNameIsTaken(
  * The server's keys (SERVER_FIELDS) follow everything else, each one
  * the server set, under its wire name (3.10); a null one is left out, by R3.
  * The hidden mark (HIDDEN_KEY) sits just above them, only when it is true,
- * and the trim mark (SERVED_TRIMMED_KEY) between the two, only when served.
+ * and the trim mark (SERVED_TRIMMED_KEY) between the two, only when served,
+ * then the seal (LEFT_OUT_SEAL_KEY), only when served.
  *
  * The body-derived field (description/story) is excluded — it lives in the body.
  */
@@ -1981,6 +2015,7 @@ export function apiDataToFrontmatter(
 		}
 		// A string `x_` key whose section reads back as itself is the section's alone (writesAsSection): never written twice.
 		if (key === SERVED_TRIMMED_KEY) continue; // the trim mark: written below, beside the hidden mark
+		if (key === LEFT_OUT_SEAL_KEY) continue; // the seal: written below, with the values it came with
 		if (writesAsSection(key, value, category, [...Object.keys(data), ...(opts.siblingKeys ?? [])])) continue;
 		if (isExtensionKey(key)) {
 			// Verbatim, kept even when empty (R3 exception); a whole value of
@@ -2090,6 +2125,9 @@ export function apiDataToFrontmatter(
 	if (data[HIDDEN_KEY] === true) fm[HIDDEN_KEY] = true;
 	// The trim mark, as served, when the element carries one: between the hidden mark and the server's keys.
 	if (hasOwn(data, SERVED_TRIMMED_KEY) && data[SERVED_TRIMMED_KEY] != null) fm[SERVED_TRIMMED_KEY] = data[SERVED_TRIMMED_KEY];
+	// The seal, byte for byte, when the body carries one: in the same block as the values it came with.
+	const seal = leftOutSealOf(data[LEFT_OUT_SEAL_KEY]);
+	if (seal !== undefined) fm[LEFT_OUT_SEAL_KEY] = seal;
 	// The server's keys last, in SERVER_FIELDS order: machine fields the
 	// person reads least, and never edits (a save sends none of them).
 	for (const k of SERVER_FIELDS) {
