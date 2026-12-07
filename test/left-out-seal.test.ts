@@ -466,7 +466,7 @@ test("★ Zed added while hidden, a save with nothing to send, Zed unhidden, Wen
 	const noop = await v.save();
 	assert.deepEqual(noop.result, { ok: true, outcome: "unchanged" }, noop.notices.join(" | "));
 	assert.ok(noop.notices.some((x) => x.includes('"Ana" already up to date')), noop.notices.join(" | "));
-	assert.equal(v.seqs()[ANA], 5, "the note took a read whose seal it does not hold");
+	assert.equal(v.seqs()[ANA], 0, "the note took a read whose seal it does not hold: it is put at 0, so Download fetches its row whatever the cursor");
 	keel.unhide(ZED);
 	v.set(addWen(v.note()));
 	const refused = await v.save();
@@ -493,7 +493,7 @@ test("★ an unresolved link, an unhide, another writer's link: auto-sync's save
 	keel.unhide(ZED);
 	keel.change({ friends: [VEE, ZED, WEN] });
 	assert.deepEqual((await v.save(false)).result, { ok: true, outcome: "unchanged" });
-	assert.equal(v.seqs()[ANA], 5, "the note took a read it was never compared with");
+	assert.equal(v.seqs()[ANA], 0, "the note took a read it was never compared with: it is put at 0, so Download fetches its row whatever the cursor");
 	// The person removes the link to Nobody: friends is [Vee] again, and goes out only if the note is at the world's number.
 	v.set(v.note().replace(`  - "[[Nobody]]"\n`, ""));
 	const refused = await v.save();
@@ -539,11 +539,39 @@ test("only the note holds a seal, the number moved: the note takes no read, and 
 	assert.ok(fmOf(v.note())[LEFT_OUT_SEAL_KEY] !== undefined, v.note());
 	keel.change({ friends: [VEE] });
 	assert.deepEqual((await v.save()).result, { ok: true, outcome: "unchanged" });
-	assert.equal(v.seqs()[ANA], 5, "the note took a newer read beside a seal that is not that read's");
+	assert.equal(v.seqs()[ANA], 0, "the note took a newer read beside a seal that is not that read's: it is put at 0, so Download fetches its row whatever the cursor");
 	await v.pull();
 	assert.equal(v.seqs()[ANA], 6);
 	assert.ok(!(LEFT_OUT_SEAL_KEY in fmOf(v.note())), v.note());
 	assert.deepEqual(kept(v.vault, "Barovia"), [], "a note nobody typed into was copied to Kept edits/");
+});
+
+test("★ a vault synced between devices (the cursor shared, the numbers not): the declined note is fetched whatever the cursor, and the edit keeps Zed", async () => {
+	const keel = guardedKeel({ friends: [VEE, ZED], seq: 5 }, [ZED], true);
+	const a = await contributorVault();
+	const b = await contributorVault();
+	// On B: an edit saved (Ana at 6), then a Download: B's cursor is past Ana's row.
+	b.set(b.note().replace("About Ana.", "About Ana, from B."));
+	assert.deepEqual((await b.save()).result, { ok: true, outcome: "updated" });
+	await b.pull();
+	// The note and the plugin's data (its cursor) sync to A; A's numbers (.ow-seq.json) do not: A's note is at 5.
+	a.set(b.note());
+	a.plugin.settings.syncCursors = JSON.parse(JSON.stringify(b.plugin.settings.syncCursors));
+	// A's auto-sync on the synced file: nothing to send, the element past A's number, a seal on both sides: the read is declined.
+	assert.deepEqual((await a.save(false)).result, { ok: true, outcome: "unchanged" });
+	assert.equal(a.seqs()[ANA], 0, "the declined note kept a number no Download past the cursor would ever replace");
+	keel.unhide(ZED);
+	a.set(addWen(a.note()));
+	const refused = await a.save();
+	assert.ok(refused.notices.some((x) => STALE_WAY_OUT.test(x)), refused.notices.join(" | "));
+	await a.pull();
+	assert.equal(a.seqs()[ANA], 6, "Download did not fetch the note's row: the note stays refused for ever");
+	assert.match(a.note(), /\[\[Zed\]\]/, a.note());
+	a.set(addWen(a.note()));
+	const edit = await a.save();
+	assert.deepEqual(edit.result, { ok: true, outcome: "updated" }, edit.notices.join(" | "));
+	assert.deepEqual([...(keel.stored.get(ANA)!.friends as string[])].sort(), [VEE, WEN, ZED].sort(), "Zed left the world");
+	assert.equal(keel.stored.get(ANA)!.description, "About Ana, from B.");
 });
 
 test("★ the number stays, the seal stays: after an unhide the read's seal no longer names Zed, and the note never showed him", async () => {

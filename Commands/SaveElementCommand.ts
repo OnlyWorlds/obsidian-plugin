@@ -5,7 +5,7 @@ import { LOCAL_WORLD_SYNC_MESSAGE, READ_ONLY_WORLD_MESSAGE, resolveWorldKey } fr
 import { categoryOfFolder, isNoteNameFor, sanitizeFileName, WorldService } from '../Scripts/WorldService';
 import { categoryFolderType, isUnderElements, mayBeElementNote } from '../vault/category-folder';
 import { bulkSlotWhy, isStaleWrite, toV2Payload, V2ApiError } from '../client-v2';
-import { changeSeqOf, heldKey, readChangeSeqIndex, recordChangeSeqs } from '../vault/change-seq-index';
+import { changeSeqOf, heldKey, PASTED_SEQ, readChangeSeqIndex, recordChangeSeqs } from '../vault/change-seq-index';
 import { readServedLensNotes, recordServedLensNotes } from '../vault/served-lens-notes';
 import { keysToRecord, lensAsKept, noteKeysOf, withNoteNulls } from '../vault/served-lens-notes-core';
 import { readHeldLinks, recordHeldLinks } from '../vault/held-links';
@@ -685,8 +685,8 @@ export class SaveElementCommand {
             await keepServed();
             // The note takes this read (its number, its links' record, the server's lines) only where it can be that read. On an
             // element that moved past the note's number it is not, when a seal is in play (the note's belongs to its older read,
-            // the read's to values the note does not hold) or when a link field went uncompared (unresolved or ambiguous): it
-            // keeps its number, the next edit is refused as stale, and Download writes the values and the seal together. With
+            // the read's to values the note does not hold) or when a link field went uncompared (unresolved or ambiguous): its
+            // next edit is refused as stale, and Download writes the values and the seal together. With
             // no seal on either side and every link compared, the note takes the read as before. A note with no number takes it
             // too: left without one, its next save would go unguarded.
             const anotherRead = knownSeq !== null && serverSeq !== null && serverSeq !== knownSeq
@@ -695,6 +695,11 @@ export class SaveElementCommand {
                 await keepLinks(serverSeq);
                 if (serverSeq !== null) await this.recordSeqs(worldName, [elementUuid], serverSeq, holdsGroup(payload));
                 await this.refreshServerFields(activeFile, current, content, worldName, elementUuid, category, v2.unresolvedLinks.length > 0 || v2.ambiguousLinks.length > 0);
+            } else if (knownSeq !== PASTED_SEQ) {
+                // Declined, the note is put at 0, as Paste world puts a note it wrote: still refused as stale, and Download
+                // fetches its row from the start of the feed whatever this device's cursor says (a vault synced between devices
+                // shares the cursor and not the numbers). Only the number: the mark, the group mark and the links record stay.
+                await recordChangeSeqs(this.app, worldName, { [elementUuid]: PASTED_SEQ });
             }
             const renameNote = await this.pendingRenameNote(activeFile, worldName, elementUuid, elementData.name, manual);
             // A field held back (the trim mark) that differs is not up to date: the not-sent notice said so, or said it already.

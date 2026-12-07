@@ -289,14 +289,14 @@ test("★ a save with nothing to send while a link field is uncompared (a half-t
 	});
 	assert.deepEqual(typo.sent, [], typo.notices.join(" | "));
 	assert.equal(typo.result.ok, true);
-	assert.equal((await readJson(typo.app, SEQ_PATH))[ANA], 5, "the note took a read one of its fields was never compared with");
+	assert.equal((await readJson(typo.app, SEQ_PATH))[ANA], 0, "the note took a read one of its fields was never compared with (declined, it is put at 0)");
 	const entry = (await readJson(typo.app, HELD_PATH))[ANA];
 	assert.deepEqual(entry, at(5, { friends: [VEE, WEN] }), "the links record moved with no number");
 	// The person fixes the typo: the note is still at 5, so the save is refused as stale and W, which the other writer removed, is not sent back.
 	const fixed = await harnessSave({
 		notes: { ...notes(friends("Vee", "Wen", "Xan")), ...heldFile({ [ANA]: entry }) },
 		save: "Character/Ana.md",
-		seqs: { [ANA]: 5 },
+		seqs: { [ANA]: 0 },
 		server: { [ANA]: anaOnServer({ friends: [VEE], change_seq: 6 }), ...castOnServer, [XAN]: { name: "Xan" } },
 	});
 	assert.deepEqual(fixed.sent, [], fixed.notices.join(" | "));
