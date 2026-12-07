@@ -302,6 +302,29 @@ test("★ a save with nothing to send that takes a newer number keeps no entry f
 	assert.deepEqual(fixed.sent[0]?.friends, [VEE, WEN, XAN], fixed.notices.join(" | "));
 });
 
+test("★ a half-typed link saved at the same number keeps the field's entry: deleting it again sends nothing over the world's", async () => {
+	// Pulled [V] at 5; the world holds [V, X] at 5 (X unhidden since); the person half-types a link and auto-sync saves.
+	const typing = await harnessSave({
+		notes: { ...cast, "Character/Ana.md": note(ANA, "Ana", friends("Vee", "Xa")), ...heldFile({ [ANA]: at(5, { friends: [VEE] }) }) },
+		save: "Character/Ana.md",
+		manual: false,
+		seqs: { [ANA]: 5 },
+		server: { [ANA]: anaOnServer() },
+	});
+	assert.deepEqual(typing.sent, [], typing.notices.join(" | "));
+	const entry = (await readJson(typing.app, HELD_PATH))[ANA];
+	assert.deepEqual(entry, at(5, { friends: [VEE] }), "same number: the field's entry carries forward");
+	// They delete the half-typed link and edit the description.
+	const undo = await harnessSave({
+		notes: { ...cast, "Character/Ana.md": note(ANA, "Ana", friends("Vee"), "About Ana, edited."), ...heldFile({ [ANA]: entry }) },
+		save: "Character/Ana.md",
+		seqs: { [ANA]: 5 },
+		server: { [ANA]: anaOnServer() },
+	});
+	assert.equal(undo.sent.length, 1, undo.notices.join(" | "));
+	assert.ok(!("friends" in undo.sent[0]), `friends [V] must not go over [V, X]: ${JSON.stringify(undo.sent[0])}`);
+});
+
 test("Save with no record, no recorded number, or an entry at another number sends a differing link field as before", async () => {
 	const cases = [
 		{ held: undefined, seqs: { [ANA]: 5 } },

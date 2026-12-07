@@ -104,10 +104,14 @@ export function heldBackDiffering(payload: Record<string, unknown>, heldBack: re
 
 /**
  * What a save or an upload that landed records at the number it leaves the note at: the ids each link field of `sendable`
- * holds, and nothing else. `sendable` is the note's payload with every link that could not travel already taken out (a deleted,
- * hidden or out-of-view target; a field with a link no id answers is left out whole), so a link the world never got is never
- * recorded as one it holds, and a field the note could not send has no entry at the new number. No number: no entry.
+ * holds. `sendable` is the note's payload with every link that could not travel already taken out (a deleted, hidden or
+ * out-of-view target; a field with a link no id answers is left out whole), so a link the world never got is never recorded as
+ * one it holds. A field `sendable` leaves out keeps its entry from `prior` only when `prior` was written at this same number
+ * (the world has not moved, so what the note was pulled or saved with still stands); across a number change it has none. No
+ * number: no entry.
  */
-export function entryToRecord(type: string, sendable: Record<string, unknown>, seq: number | null): HeldEntry | null {
-	return seq === null ? null : { seq, links: heldLinksOf(type, sendable) };
+export function entryToRecord(type: string, sendable: Record<string, unknown>, seq: number | null, prior?: HeldEntry): HeldEntry | null {
+	if (seq === null) return null;
+	const kept = prior && prior.seq === seq ? prior.links : {};
+	return { seq, links: { ...kept, ...heldLinksOf(type, sendable) } };
 }

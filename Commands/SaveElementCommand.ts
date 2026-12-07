@@ -660,7 +660,7 @@ export class SaveElementCommand {
         // The links a landed save records at the number it leaves the note at: what the note holds, less every link that did not
         // travel; never the server's answer. No number recorded: no entry.
         const keepLinks = async (seq: number | null, leftOutIds?: string[]): Promise<void> => {
-            await recordHeldLinks(this.app, worldName, { [elementUuid]: entryToRecord(type, withoutLinks(type, payload, leftOutIds), seq) });
+            await recordHeldLinks(this.app, worldName, { [elementUuid]: entryToRecord(type, withoutLinks(type, payload, leftOutIds), seq, heldAll[elementUuid]) });
         };
         const withNulls = withNoteNulls(sendable, servedNotes);
         // Whether the lens changes is judged as keel would store it (a note the note lacks stays, unless a null removes it); what goes out is the lens as the note holds it, with the nulls.

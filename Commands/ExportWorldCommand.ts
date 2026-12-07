@@ -421,7 +421,7 @@ export class ExportWorldCommand {
                     const body = withGroupCleared(linkSendable, knownSeq !== null && knownSeqs[heldKey(item.id)] === knownSeq);
                     const saved = await client.update(item.type, item.id, body, { ifMatch: knownSeq });
                     seqs[item.id] = changeSeqOf(saved);
-                    heldEntries[item.id] = entryToRecord(item.type, item.payload, seqs[item.id]);
+                    heldEntries[item.id] = entryToRecord(item.type, item.payload, seqs[item.id], heldRecord[item.id]);
                     const sentKeys = noteKeysOf(body.x_lens);
                     if (sentKeys) sentLensKeys[item.id] = sentKeys;
                     seqs[heldKey(item.id)] = holdsGroup(item.payload) ? changeSeqOf(saved) : null;
