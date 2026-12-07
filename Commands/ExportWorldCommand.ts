@@ -10,7 +10,7 @@ import { changeSeqOf, heldKey, readChangeSeqIndex, recordChangeSeqs } from '../v
 import { readServedLensNotes, recordServedLensNotes } from '../vault/served-lens-notes';
 import { noteKeysOf } from '../vault/served-lens-notes-core';
 import { readHeldLinks, recordHeldLinks, type HeldLinksRecord } from '../vault/held-links';
-import { linksToRecord, withoutUnchangedLinks, type HeldLinks } from '../vault/held-links-core';
+import { entryToRecord, heldAt, withoutUnchangedLinks, type HeldEntry } from '../vault/held-links-core';
 import { groupKeysById, groupMarkClears, holdsUnsavedEdits, markKey } from '../vault/note-mark-core';
 import { staleUploadMessage } from '../sync/stale-save';
 import { LOCAL_WORLD_SYNC_MESSAGE, READ_ONLY_WORLD_MESSAGE, resolveWorldKey, splitWorldsByWrite } from '../vault/world-key';
@@ -409,19 +409,19 @@ export class ExportWorldCommand {
             const sentLensKeys: Record<string, string[]> = {};
             const heldRecord = run.heldLinks ?? await readHeldLinks(this.app, worldFolder);
             // The links each update that landed records: what its note holds, less the links stripped above (they never travelled).
-            const heldEntries: Record<string, HeldLinks | null> = Object.fromEntries([...landed].map((id) => [id, null]));
+            const heldEntries: Record<string, HeldEntry | null> = Object.fromEntries([...landed].map((id) => [id, null]));
             for (const item of toUpdate) {
                 const name = item.payload.name ? String(item.payload.name) : item.id;
                 try {
                     // As Save does: a note with no group, whose number and mark agree (it showed the group the world holds), clears it.
                     const knownSeq = knownSeqs[item.id] ?? null;
                     // As Save does: a link field whose ids are the ones its note was pulled or saved with is left out, so a link the world
-                    // holds and the note was never shown stays. Only with the If-Match number, which keel checks before it writes.
-                    const linkSendable = withoutUnchangedLinks(item.type, item.payload, knownSeq !== null ? heldRecord[item.id] : undefined).payload;
+                    // holds and the note was never shown stays. Only an entry at the If-Match number, which keel checks before it writes.
+                    const linkSendable = withoutUnchangedLinks(item.type, item.payload, heldAt(heldRecord[item.id], knownSeq)).payload;
                     const body = withGroupCleared(linkSendable, knownSeq !== null && knownSeqs[heldKey(item.id)] === knownSeq);
                     const saved = await client.update(item.type, item.id, body, { ifMatch: knownSeq });
-                    heldEntries[item.id] = linksToRecord(item.type, item.payload, heldRecord[item.id]);
                     seqs[item.id] = changeSeqOf(saved);
+                    heldEntries[item.id] = entryToRecord(item.type, item.payload, seqs[item.id]);
                     const sentKeys = noteKeysOf(body.x_lens);
                     if (sentKeys) sentLensKeys[item.id] = sentKeys;
                     seqs[heldKey(item.id)] = holdsGroup(item.payload) ? changeSeqOf(saved) : null;

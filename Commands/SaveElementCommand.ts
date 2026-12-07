@@ -9,7 +9,7 @@ import { changeSeqOf, heldKey, readChangeSeqIndex, recordChangeSeqs } from '../v
 import { readServedLensNotes, recordServedLensNotes } from '../vault/served-lens-notes';
 import { keysToRecord, lensAsKept, noteKeysOf, withNoteNulls } from '../vault/served-lens-notes-core';
 import { readHeldLinks, recordHeldLinks } from '../vault/held-links';
-import { heldBackDiffering, linksToRecord, withoutUnchangedLinks } from '../vault/held-links-core';
+import { entryToRecord, heldAt, heldBackDiffering, withoutUnchangedLinks } from '../vault/held-links-core';
 import { groupKeysById, groupMarkEntries, markKey, noteMark, sameUpToLayout, valueMark } from '../vault/note-mark-core';
 import { staleSaveMessage, unguardedSaveMessage } from '../sync/stale-save';
 import { carriesServerFields, dependsOnKeptMessage, diffPayload, getCategorySchema, holdsGroup, holdsTrimMark, keepServerEscapes, servedTrimmedFields, withGroupCleared, withServerFieldLines } from '../vault/element-transform';
@@ -654,12 +654,13 @@ export class SaveElementCommand {
         };
         // A link field whose ids are those the note was pulled or saved with is not the person's change: left out, so a link the
         // world holds and the note was never shown (an element hidden from this reader at the pull, in view again since) stays.
-        // Only with the number the save sends as If-Match, as the lens record above.
-        const linkRecord = knownSeq !== null ? heldAll[elementUuid] : undefined;
+        // Only an entry written at the number the save sends as If-Match: any other is no record, and the links go as before.
+        const linkRecord = heldAt(heldAll[elementUuid], knownSeq);
         const { payload: sendable, heldBack } = withoutUnchangedLinks(type, payload, linkRecord);
-        // The links a landed save records: what the note holds, less every link that did not travel; never the server's answer.
-        const keepLinks = async (leftOutIds?: string[]): Promise<void> => {
-            await recordHeldLinks(this.app, worldName, { [elementUuid]: linksToRecord(type, withoutLinks(type, payload, leftOutIds), heldAll[elementUuid]) });
+        // The links a landed save records at the number it leaves the note at: what the note holds, less every link that did not
+        // travel; never the server's answer. No number recorded: no entry.
+        const keepLinks = async (seq: number | null, leftOutIds?: string[]): Promise<void> => {
+            await recordHeldLinks(this.app, worldName, { [elementUuid]: entryToRecord(type, withoutLinks(type, payload, leftOutIds), seq) });
         };
         const withNulls = withNoteNulls(sendable, servedNotes);
         // Whether the lens changes is judged as keel would store it (a note the note lacks stays, unless a null removes it); what goes out is the lens as the note holds it, with the nulls.
@@ -682,7 +683,7 @@ export class SaveElementCommand {
                 return this.staleRefusal(elementUuid, category, String(label), manual);
             }
             await keepServed();
-            await keepLinks();
+            await keepLinks(serverSeq);
             if (serverSeq !== null) await this.recordSeqs(worldName, [elementUuid], serverSeq, holdsGroup(payload));
             await this.refreshServerFields(activeFile, current, content, worldName, elementUuid, category, v2.unresolvedLinks.length > 0 || v2.ambiguousLinks.length > 0);
             const renameNote = await this.pendingRenameNote(activeFile, worldName, elementUuid, elementData.name, manual);
@@ -726,7 +727,7 @@ export class SaveElementCommand {
             leftOutNotice(plan);
             if (Object.keys(toSend).length === 0) {
                 await keepServed();
-                await keepLinks(plan.leftOutIds);
+                await keepLinks(serverSeq, plan.leftOutIds);
                 if (serverSeq !== null) await this.recordSeqs(worldName, [elementUuid], serverSeq, holdsGroup(payload));
                 await this.refreshServerFields(activeFile, current, content, worldName, elementUuid, category, v2.unresolvedLinks.length > 0 || v2.ambiguousLinks.length > 0 || (plan.leftOutIds?.length ?? 0) > 0);
                 const renameNote = await this.pendingRenameNote(activeFile, worldName, elementUuid, elementData.name, manual);
@@ -745,7 +746,7 @@ export class SaveElementCommand {
             const saved = await client.update(type, elementUuid, toSend, { ifMatch: knownSeq });
             // What the note holds is what it was shown at the world's copy now: the next removal is worked out against it.
             await keepServed();
-            await keepLinks(plan.leftOutIds);
+            await keepLinks(changeSeqOf(saved), plan.leftOutIds);
             // The answer's change_seq guards the next save; an answer without
             // one clears the old number, which is no longer the element's.
             await this.recordSeqs(worldName, [elementUuid], changeSeqOf(saved), holdsGroup(payload));
