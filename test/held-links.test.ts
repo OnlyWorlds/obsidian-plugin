@@ -278,8 +278,8 @@ test("★ a record write that fails after a landed Save leaves an entry at the o
 	assert.deepEqual(undo.sent[0]?.friends, [VEE]);
 });
 
-test("★ a save with nothing to send that takes a newer number keeps no entry for a field it could not send (a half-typed link)", async () => {
-	// Pulled [V, W] at 5; another writer removes W (6); the note holds V, W and a typo no note answers.
+test("★ a save with nothing to send while a link field is uncompared (a half-typed link) takes no newer number: the fixed link is refused as stale", async () => {
+	// Pulled [V, W] at 5; another writer removes W (6); the note holds V, W and a typo no note answers, so friends is never compared.
 	const notes = (fr: string) => ({ ...cast, "Character/Xan.md": note(XAN, "Xan"), "Character/Ana.md": note(ANA, "Ana", fr) });
 	const typo = await harnessSave({
 		notes: { ...notes(friends("Vee", "Wen", "Xann")), ...heldFile({ [ANA]: at(5, { friends: [VEE, WEN] }) }) },
@@ -289,17 +289,18 @@ test("★ a save with nothing to send that takes a newer number keeps no entry f
 	});
 	assert.deepEqual(typo.sent, [], typo.notices.join(" | "));
 	assert.equal(typo.result.ok, true);
-	assert.equal((await readJson(typo.app, SEQ_PATH))[ANA], 6, "the number is adopted, as before this change (the field was not sent)");
+	assert.equal((await readJson(typo.app, SEQ_PATH))[ANA], 5, "the note took a read one of its fields was never compared with");
 	const entry = (await readJson(typo.app, HELD_PATH))[ANA];
-	assert.deepEqual(entry, at(6, {}), "friends could not be sent: no entry for it at 6");
-	// The person fixes the typo: friends has no entry at 6, so it is sent as the note holds it, as before this change.
+	assert.deepEqual(entry, at(5, { friends: [VEE, WEN] }), "the links record moved with no number");
+	// The person fixes the typo: the note is still at 5, so the save is refused as stale and W, which the other writer removed, is not sent back.
 	const fixed = await harnessSave({
 		notes: { ...notes(friends("Vee", "Wen", "Xan")), ...heldFile({ [ANA]: entry }) },
 		save: "Character/Ana.md",
-		seqs: { [ANA]: 6 },
+		seqs: { [ANA]: 5 },
 		server: { [ANA]: anaOnServer({ friends: [VEE], change_seq: 6 }), ...castOnServer, [XAN]: { name: "Xan" } },
 	});
-	assert.deepEqual(fixed.sent[0]?.friends, [VEE, WEN, XAN], fixed.notices.join(" | "));
+	assert.deepEqual(fixed.sent, [], fixed.notices.join(" | "));
+	assert.ok(fixed.notices.some((n) => n.includes(STALE)), fixed.notices.join(" | "));
 });
 
 test("★ a half-typed link saved at the same number keeps the field's entry: deleting it again sends nothing over the world's", async () => {

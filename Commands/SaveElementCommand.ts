@@ -683,9 +683,19 @@ export class SaveElementCommand {
                 return this.staleRefusal(elementUuid, category, String(label), manual);
             }
             await keepServed();
-            await keepLinks(serverSeq);
-            // The note is current at the read's number, and holds that read's seal when the number moves (keepAtRead).
-            await this.keepAtRead(activeFile, current, content, worldName, elementUuid, category, knownSeq, holdsGroup(payload), v2.unresolvedLinks.length > 0 || v2.ambiguousLinks.length > 0);
+            // The note takes this read (its number, its links' record, the server's lines) only where it can be that read. On an
+            // element that moved past the note's number it is not, when a seal is in play (the note's belongs to its older read,
+            // the read's to values the note does not hold) or when a link field went uncompared (unresolved or ambiguous): it
+            // keeps its number, the next edit is refused as stale, and Download writes the values and the seal together. With
+            // no seal on either side and every link compared, the note takes the read as before. A note with no number takes it
+            // too: left without one, its next save would go unguarded.
+            const anotherRead = knownSeq !== null && serverSeq !== null && serverSeq !== knownSeq
+                && (v2.leftOutSeal !== undefined || leftOutSealOf(current?.[LEFT_OUT_SEAL_KEY]) !== undefined || v2.unresolvedLinks.length > 0 || v2.ambiguousLinks.length > 0);
+            if (!anotherRead) {
+                await keepLinks(serverSeq);
+                if (serverSeq !== null) await this.recordSeqs(worldName, [elementUuid], serverSeq, holdsGroup(payload));
+                await this.refreshServerFields(activeFile, current, content, worldName, elementUuid, category, v2.unresolvedLinks.length > 0 || v2.ambiguousLinks.length > 0);
+            }
             const renameNote = await this.pendingRenameNote(activeFile, worldName, elementUuid, elementData.name, manual);
             // A field held back (the trim mark) that differs is not up to date: the not-sent notice said so, or said it already.
             if (heldDiffers.length === 0 || renameNote) new Notice(`${category} "${label}" already up to date.${renameNote}`, renameNote ? 8000 : undefined);
@@ -726,9 +736,12 @@ export class SaveElementCommand {
                 : changed;
             leftOutNotice(plan);
             if (Object.keys(toSend).length === 0) {
+                // The stale check above lets only a note with no number, a read with no number, or a read at the note's own number
+                // come here: the read never moves a numbered note's number on this path, so the path above's condition never holds.
                 await keepServed();
                 await keepLinks(serverSeq, plan.leftOutIds);
-                await this.keepAtRead(activeFile, current, content, worldName, elementUuid, category, knownSeq, holdsGroup(payload), v2.unresolvedLinks.length > 0 || v2.ambiguousLinks.length > 0 || (plan.leftOutIds?.length ?? 0) > 0);
+                if (serverSeq !== null) await this.recordSeqs(worldName, [elementUuid], serverSeq, holdsGroup(payload));
+                await this.refreshServerFields(activeFile, current, content, worldName, elementUuid, category, v2.unresolvedLinks.length > 0 || v2.ambiguousLinks.length > 0 || (plan.leftOutIds?.length ?? 0) > 0);
                 const renameNote = await this.pendingRenameNote(activeFile, worldName, elementUuid, elementData.name, manual);
                 if (heldDiffers.length === 0 || renameNote) new Notice(`${category} "${label}" already up to date.${renameNote}`, renameNote ? 8000 : undefined);
                 return { ok: true, outcome: 'unchanged' };
@@ -1223,32 +1236,6 @@ export class SaveElementCommand {
     }
 
     /**
-     * A save with nothing to send leaves the note at the number of the copy it read before (its GET, `current`). The seal moves
-     * exactly when the number moves: at a number the note was not at, the read's seal goes into the note, or the note's own
-     * goes when the read carries none, in one write with the server's lines and before the number is recorded, so a note that
-     * could not take it keeps its old number with its old seal. At the note's own number the seal is left alone, whatever the
-     * read carries: after an unhide the read's seal no longer names the id, and the note never showed it.
-     */
-    private async keepAtRead(file: TFile, current: Record<string, unknown> | null, sent: string, worldName: string, id: string, category: string, knownSeq: number | null, holdsTheGroup: boolean, partial: boolean): Promise<void> {
-        const serverSeq = changeSeqOf(current);
-        const moves = serverSeq !== null && serverSeq !== knownSeq;
-        if (moves && current) {
-            try {
-                await this.app.vault.process(file, (now) => {
-                    const next = withServerFieldLines(now, current, true);
-                    if (next !== now) this.plugin.autoSync?.markSelfWrite(file.path);
-                    return next;
-                });
-            } catch (error) {
-                console.error(`OnlyWorlds: could not write the read's seal into ${file.path}; the note keeps its number`, error);
-                return;
-            }
-        }
-        if (serverSeq !== null) await this.recordSeqs(worldName, [id], serverSeq, holdsTheGroup);
-        await this.refreshServerFields(file, current, sent, worldName, id, category, partial, moves);
-    }
-
-    /**
      * Rewrite the note's seven server keys from the element `body` the server
      * answered with (a PATCH's or a create's answer, or the copy read before a
      * save with nothing to send), by Download's rule: nulls left out, written
@@ -1258,18 +1245,17 @@ export class SaveElementCommand {
      * so auto-sync does not save it again. Never fails the save: a write that
      * fails is logged, and the next Download writes them.
      */
-    private async refreshServerFields(file: TFile, body: unknown, sent: string, worldName: string, id: string, category: string, partial = false, takeSeal = false): Promise<void> {
+    private async refreshServerFields(file: TFile, body: unknown, sent: string, worldName: string, id: string, category: string, partial = false): Promise<void> {
         try {
             // The server's lines are replaced in the bytes the note holds at the write, never in an older read: text typed since
             // stays, and that note then differs from the world's render and is not marked.
             await this.app.vault.process(file, (current) => {
-                const next = carriesServerFields(body) ? withServerFieldLines(current, body, takeSeal) : current;
+                const next = carriesServerFields(body) ? withServerFieldLines(current, body) : current;
                 if (next !== current) this.plugin.autoSync?.markSelfWrite(file.path);
                 return next;
             });
-            // What the note holds when nothing was typed since the save read it: those bytes with the server's lines (and the
-            // read's seal, when the note took it), so the mark is judged with the seal then in the note.
-            const unchanged = carriesServerFields(body) ? withServerFieldLines(sent, body, takeSeal) : sent;
+            // What the note holds when nothing was typed since the save read it: those bytes with the server's lines.
+            const unchanged = carriesServerFields(body) ? withServerFieldLines(sent, body) : sent;
             // The note's mark (vault/note-mark-core.ts) claims the world holds these very bytes, so it is recorded only where the
             // pull's own render of the world's answer, made over the note as it is now, is the note byte for byte: a pull would
             // then write nothing the note lacks. A send can leave out what the note holds (a text property beside its section, a
