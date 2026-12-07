@@ -44,7 +44,11 @@ export class ValidateWorldCommand {
     validateFrontmatterElement(category: string, fileName: string, content: string) {
         this.checkedCount++;
         const displayName = fileName.replace(/\.md$/, '');
-        if (unparsedNoteRefusal(displayName, content, 'sent')) this.unreadProperties.push(`(${category}) ${displayName}`);
+        if (unparsedNoteRefusal(displayName, content, 'sent')) {
+            // Named only: its id and name cannot be judged from a block that does not parse, and nothing sends it.
+            this.unreadProperties.push(`(${category}) ${displayName}`);
+            return;
+        }
         // Read as the YAML reader reads them (a quoted key, a comment after the value), as Copy and Upload collect.
         const fm = parseRawFrontmatterScalars(content, ['id', 'name']);
         const parsed = parseRawFrontmatter(content.replace(/^\s+/, ''));

@@ -66,6 +66,16 @@ test("Validate names the note and adds no error, so the rest of the world can st
 	assert.match(__notices.join(" | "), /Gela: its properties could not be read, so Upload and Copy leave it out/);
 });
 
+test("when the broken line is the name itself, Validate still adds no error", async () => {
+	const { app, vault } = makeApp();
+	await vault.seed(`${W}/World.md`, "# World Overview: W\n");
+	await vault.seed(`${W}/Elements/Location/Gela.md`, `---\nname: Gela: the city\nid: ${BAD}\n---\n`);
+	const cmd = new ValidateWorldCommand(app, {} as never, new WorldService(app), false);
+	await cmd.execute("W");
+	assert.equal(cmd.errorCount, 0, JSON.stringify(cmd.errors));
+	assert.deepEqual(cmd.unreadProperties, ["(Location) Gela"]);
+});
+
 test("a broken note with Windows line endings is named too", () => {
 	assert.match(String(unparsedNoteRefusal("x", BROKEN.replace(/\n/g, "\r\n"), "copied")), /was not copied/);
 });

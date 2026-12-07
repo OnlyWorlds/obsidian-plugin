@@ -281,7 +281,7 @@ export class ExportWorldCommand {
                 }
             }
             for (const id of localIds) guarded.add(id);
-            const serverOnly = [...serverIds].filter(id => !localIds.has(id) && !run.knownOfIds.has(id) && !run.unparsedIds.has(id)).length;
+            const serverOnly = [...serverIds].filter(id => !localIds.has(id) && !run.knownOfIds.has(id) && !run.unparsedIds.has(id) && !run.stubIds.has(id)).length;
 
             // Deleted on onlyworlds.com: the walk's own deletes, plus the list a
             // save or Download kept. Their kept notes are never recreated
@@ -314,7 +314,9 @@ export class ExportWorldCommand {
             // this world's server): a link to it is refused, so it is left out.
             // One keel serves stays linked.
             const knownOfAbsent = [...run.knownOfIds].filter(id => !serverIds.has(id));
-            const stripIds = [...[...leftOut.deleted].filter(id => !leftOut.recreate.has(id)), ...hiddenIds, ...leftViewIds, ...knownOfAbsent, ...trimmedIds];
+            // A stub whose element the feed serves again (unhidden since the pull) is still not sent, but a link to it stays: keel
+            // puts back only links to what is still hidden, so a link left out here would be removed.
+            const stripIds = [...[...leftOut.deleted].filter(id => !leftOut.recreate.has(id)), ...[...hiddenIds].filter(id => latestOp.get(id) !== 'upsert'), ...leftViewIds, ...knownOfAbsent, ...trimmedIds];
             if (stripIds.length > 0) {
                 const strip = (type: string, fields: Record<string, unknown>) => {
                     const out = withoutLinks(type, fields, stripIds);
@@ -609,7 +611,7 @@ export class ExportWorldCommand {
                     const unparsed = unparsedNoteRefusal(`${category} "${file.basename}"`, fileContent, 'sent');
                     if (unparsed) {
                         run.refusedNotes.push(unparsed);
-                        run.unparsedIds.add(ownFrontmatterId(fileContent) as string);
+                        run.unparsedIds.add(String(ownFrontmatterId(fileContent)).replace(/^["']|["']$/g, ''));
                         return {};
                     }
                     // The span reader takes only a note in the old layout and nothing else
