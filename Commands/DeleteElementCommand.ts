@@ -4,6 +4,7 @@ import { elementNoteType, readElement, readFrontmatter } from '../vault/element-
 import { LOCAL_WORLD_SYNC_MESSAGE, READ_ONLY_WORLD_MESSAGE, resolveWorldKey } from '../vault/world-key';
 import { isStaleWrite, V2ApiError } from '../client-v2';
 import { readChangeSeq, readChangeSeqIndex, heldKey, recordChangeSeqs } from '../vault/change-seq-index';
+import { recordServedLensNotes } from '../vault/served-lens-notes';
 import { groupKeysById, groupMarkClears, markKey } from '../vault/note-mark-core';
 import { staleDeleteMessage } from '../sync/stale-save';
 
@@ -112,6 +113,7 @@ export class DeleteElementCommand {
                 const ifMatch = await readChangeSeq(this.app, worldName, elementId);
                 await client.deleteElement(category.toLowerCase(), elementId, { ifMatch });
                 await recordChangeSeqs(this.app, worldName, { [elementId]: null, [heldKey(elementId)]: null, [markKey(elementId)]: null, ...groupMarkClears(elementId, groupKeysById(await readChangeSeqIndex(this.app, worldName))) });
+                await recordServedLensNotes(this.app, worldName, { [elementId]: null });
                 new Notice(`${category} "${elementName}" deleted from onlyworlds.com.`);
             } catch (error) {
                 // Changed on the server since the note was pulled: nothing was

@@ -307,10 +307,11 @@ test("a mark that arrives as a string (a hand-made folder) is one property, neve
 
 // --- creates, links, notices -------------------------------------------------------
 
-test("★ servedTrimmedFields: only link fields, and a lens's notes hold its whole x_lens; text, numbers and unknown names name nothing", () => {
+test("★ servedTrimmedFields: only link fields; a lens's trimmed notes hold nothing (keel keeps them, #714); text, numbers and unknown names name nothing", () => {
 	assert.deepEqual(servedTrimmedFields(["characters", "narrator"], "narrative"), ["characters", "narrator"]);
 	assert.deepEqual(servedTrimmedFields(["story", "supertype", "id", "name", "nonsense", 3], "narrative"), []);
-	assert.deepEqual(servedTrimmedFields(["characters", "notes"], "construct"), ["characters", "x_lens"]);
+	assert.deepEqual(servedTrimmedFields(["characters", "notes"], "construct"), ["characters"]);
+	assert.deepEqual(servedTrimmedFields(["notes"], "construct"), [], "keel puts back the notes this reader is not served: nothing of the lens is held for them");
 	assert.deepEqual(servedTrimmedFields(["notes"], "narrative"), [], "notes is a lens's only");
 	assert.deepEqual(servedTrimmedFields("characters", "narrative"), []);
 });
@@ -354,10 +355,10 @@ test("★ Upload: a create that would go out with no recipients is refused and n
 	assert.ok(!JSON.stringify(r.bulkSent).includes(EMPTY), `the empty letter was created: ${JSON.stringify(r.bulkSent)}`);
 	const all = r.notices.join(" | ");
 	assert.ok(all.includes('Narrative "Empty letter" was not created'), all);
-	assert.ok(/1 note you were shown with someone hidden kept its recipients, sender or lens settings as onlyworlds\.com holds them \(not sent\)/.test(all), all);
+	assert.ok(/1 note you were shown with someone hidden kept its recipients, sender or lens anchors as onlyworlds\.com holds them \(not sent\)/.test(all), all);
 });
 
-test("★ Upload: a lens whose mark names its notes keeps x_lens out of the update", async () => {
+test("★ Upload: a lens whose mark names its notes sends x_lens (keel keeps the notes it is not served); the anchors the mark names stay out", async () => {
 	const { harnessUpload } = await import("./support/upload-harness");
 	const LENS = "019e0000-0000-7000-8000-0000000007d1";
 	const lens =
@@ -369,7 +370,8 @@ test("★ Upload: a lens whose mark names its notes keeps x_lens out of the upda
 	});
 	const patch = r.patches[LENS] as Record<string, unknown> | undefined;
 	assert.ok(patch, `the lens was not sent: ${JSON.stringify(r.calls)}`);
-	assert.ok(!("x_lens" in patch) && !("characters" in patch) && !JSON.stringify(patch).includes("served_trimmed"), JSON.stringify(patch));
+	assert.deepEqual(patch.x_lens, { notes: { [IRE]: "watch her" } }, JSON.stringify(patch));
+	assert.ok(!("characters" in patch) && !JSON.stringify(patch).includes("served_trimmed"), JSON.stringify(patch));
 	assert.equal(patch.description, "Who to watch, now more closely.");
 });
 
@@ -403,4 +405,19 @@ test("★ Download then Save: a body with a tenth key gives a note that never se
 	const parsed = await readElement(app, file);
 	assert.ok(parsed);
 	assert.ok(!JSON.stringify(parsed.fields).includes("tenth"), JSON.stringify(parsed.fields));
+});
+
+test("★ Download records the keys of the notes a lens was served with (.ow-lens-notes.json); a lens without notes clears its entry (keel #717)", async () => {
+	const LENS = "019e0000-0000-7000-8000-0000000007d9";
+	const { app } = makeApp();
+	const lens = { type: "construct", id: LENS, name: "A lens", supertype: "Lens", x_lens: { depth: 1, notes: { [IRE]: "watch her" } }, ...SERVED };
+	await download(app, [upsert("character", IRE_BODY), upsert("construct", lens)], 12);
+	const path = "OnlyWorlds/Worlds/Barovia/.ow-lens-notes.json";
+	assert.deepEqual(JSON.parse(await app.vault.adapter.read(path)), { [LENS]: [IRE] });
+	await download(app, [upsert("construct", { ...lens, change_seq: 13, x_lens: { depth: 1 } })], 13);
+	assert.deepEqual(JSON.parse(await app.vault.adapter.read(path)), {}, "a pull of the lens without notes takes its record away");
+	await download(app, [upsert("construct", { ...lens, change_seq: 14 })], 14);
+	assert.deepEqual(JSON.parse(await app.vault.adapter.read(path)), { [LENS]: [IRE] }, "recorded again");
+	await download(app, [{ op: "delete", type: "construct", id: LENS, change_seq: 15, updated_at: SERVED.updated_at }], 15);
+	assert.deepEqual(JSON.parse(await app.vault.adapter.read(path)), {}, "a deleted lens's record goes with its number");
 });

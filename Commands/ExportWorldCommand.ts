@@ -7,11 +7,13 @@ import { ValidateWorldCommand } from './ValidateWorldCommand';
 import { decodeHtmlEntities } from '../Scripts/htmlEntities';
 import { bulkSlotWhy, isStaleWrite, toV2Payload, V2ApiError, V2Client } from '../client-v2';
 import { changeSeqOf, heldKey, readChangeSeqIndex, recordChangeSeqs } from '../vault/change-seq-index';
+import { readServedLensNotes, recordServedLensNotes } from '../vault/served-lens-notes';
+import { noteKeysOf } from '../vault/served-lens-notes-core';
 import { groupKeysById, groupMarkClears, holdsUnsavedEdits, markKey } from '../vault/note-mark-core';
 import { staleUploadMessage } from '../sync/stale-save';
 import { LOCAL_WORLD_SYNC_MESSAGE, READ_ONLY_WORLD_MESSAGE, resolveWorldKey, splitWorldsByWrite } from '../vault/world-key';
 import { duplicateIds, emittedIdKey, notUuidIdRefusal, ownConflictMessage, trimmedCreateRefusal, readElement, readRefusal, unreadableStopMessage, worldElementNotesFromBytes } from '../vault/element-file';
-import { holdsGroup, isOldSpanNote, parseRawFrontmatterScalars, servedTrimmedFields, splitNote, withGroupCleared } from '../vault/element-transform';
+import { holdsGroup, holdsTrimMark, isOldSpanNote, parseRawFrontmatterScalars, servedTrimmedFields, splitNote, withGroupCleared } from '../vault/element-transform';
 import { parseWorldUnits, pushWorldUnits, WORLD_UNIT_FIELDS, WorldUnits } from '../vault/world-units';
 import type OnlyWorldsPlugin from '../main';
 import { ambiguousLinksMessage, withoutLinks } from './SaveElementCommand';
@@ -59,6 +61,8 @@ export class UploadRun {
     knownOfNames = new Map<string, string>();
     /** The fields each note's trim mark names (servedTrimmedFields), by id: readElement keeps them out of its fields, so no update sends them, and a marked note is never created. */
     trimmedNames = new Map<string, string[]>();
+    /** The ids of the notes whose trim mark makes them a reader's partial copy (holdsTrimMark): never created. */
+    trimmedMarked = new Set<string>();
     /** Each marked note's `Type "note name"`, for the summary and a refused create. */
     trimmedLabels = new Map<string, string>();
     /** The world's change_seq index as it stood before this run read any note: the If-Match of each PATCH, so a Save made while the upload waits is refused as stale, never overwritten. */
@@ -286,7 +290,7 @@ export class ExportWorldCommand {
             const trimmedIds: string[] = [];
             for (let i = toCreate.length - 1; i >= 0; i--) {
                 const id = String(toCreate[i].element.id ?? '');
-                if ((run.trimmedNames.get(id) ?? []).length === 0) continue;
+                if (!run.trimmedMarked.has(id)) continue;
                 trimmedRefused.push(trimmedCreateRefusal(run.trimmedLabels.get(id) ?? id));
                 trimmedIds.push(id);
                 toCreate.splice(i, 1);
@@ -393,6 +397,8 @@ export class ExportWorldCommand {
             const stale: string[] = [];
             let updated = 0;
             const progressEvery = 50;
+            // The notes an update sent for a lens: what the person holds now, added to what the record already says they were served.
+            const sentLensKeys: Record<string, string[]> = {};
             for (const item of toUpdate) {
                 const name = item.payload.name ? String(item.payload.name) : item.id;
                 try {
@@ -401,6 +407,8 @@ export class ExportWorldCommand {
                     const body = withGroupCleared(item.payload, knownSeq !== null && knownSeqs[heldKey(item.id)] === knownSeq);
                     const saved = await client.update(item.type, item.id, body, { ifMatch: knownSeq });
                     seqs[item.id] = changeSeqOf(saved);
+                    const sentKeys = noteKeysOf(body.x_lens);
+                    if (sentKeys) sentLensKeys[item.id] = sentKeys;
                     seqs[heldKey(item.id)] = holdsGroup(item.payload) ? changeSeqOf(saved) : null;
                     const mark = keptMark(item.id);
                     seqs[markKey(item.id)] = mark; // the note is not refreshed: its mark stays only where it still matches
@@ -420,6 +428,12 @@ export class ExportWorldCommand {
                 }
             }
             await recordChangeSeqs(this.app, worldFolder, seqs);
+            // A created id has no pulled copy: no record of served lens notes (Upload sends no null, and a later Save has nothing to compare with).
+            const lensRecord = await readServedLensNotes(this.app, worldFolder);
+            const lensEntries: Record<string, string[] | null> = Object.fromEntries([...landed].map((id) => [id, null]));
+            // An update that landed adds the notes it sent to the lens's record (Upload sends no null): a note added here can be removed by a later Save.
+            for (const [id, keys] of Object.entries(sentLensKeys)) lensEntries[id] = [...new Set([...(lensRecord[id] ?? []), ...keys])].sort();
+            await recordServedLensNotes(this.app, worldFolder, lensEntries);
 
             // The world's own units (standard 00.31.00): sent only when World.md
             // changed them. Never aborts the sweep: the elements already landed.
@@ -441,7 +455,7 @@ export class ExportWorldCommand {
                 summary += ` ${serverOnly} element${serverOnly === 1 ? '' : 's'} exist only on the server (not deleted).`;
             }
             if (trimmedLeft > 0) {
-                summary += ` ${trimmedLeft} note${trimmedLeft === 1 ? '' : 's'} you were shown with someone hidden kept ${trimmedLeft === 1 ? 'its' : 'their'} recipients, sender or lens settings as onlyworlds.com holds them (not sent).`;
+                summary += ` ${trimmedLeft} note${trimmedLeft === 1 ? '' : 's'} you were shown with someone hidden kept ${trimmedLeft === 1 ? 'its' : 'their'} recipients, sender or lens anchors as onlyworlds.com holds them (not sent).`;
             }
             if (linksStripped > 0) {
                 summary += ` Links to ${strippedNames.join(', ')} left out of ${linksStripped} note${linksStripped === 1 ? '' : 's'}.`;
@@ -625,8 +639,9 @@ export class ExportWorldCommand {
                             if (parsed.dependsOnKept) run.dependsOnKept.push(file.basename);
                             run.sentBytes.set(String(parsed.id), fileContent);
                             const names = servedTrimmedFields(parsed.servedTrimmed, parsed.category);
-                            if (names.length > 0) {
-                                run.trimmedNames.set(String(parsed.id), names);
+                            if (names.length > 0) run.trimmedNames.set(String(parsed.id), names);
+                            if (holdsTrimMark(parsed.servedTrimmed, parsed.category)) {
+                                run.trimmedMarked.add(String(parsed.id));
                                 run.trimmedLabels.set(String(parsed.id), `${category} "${parsed.name}"`);
                             }
                             return { id: parsed.id, ...parsed.fields };
