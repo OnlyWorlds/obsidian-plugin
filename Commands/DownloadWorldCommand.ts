@@ -24,6 +24,8 @@ import { readFolderSidecar, writeFolderSidecar } from '../vault/folder-sidecar';
 import { writeWorldJsonFile } from '../vault/world-json-file';
 import { isRevokedAnswer, WORLD_KEY_REVOKED_DOWNLOAD } from '../vault/revoked-words';
 import { asChangeSeq, changeSeqOf, pastedSeqIds, UNREADABLE_FLAG, heldKey, readChangeSeqIndex, recordChangeSeqs } from '../vault/change-seq-index';
+import { recordServedLensNotes } from '../vault/served-lens-notes';
+import { noteKeysOf } from '../vault/served-lens-notes-core';
 import { groupKeysById, groupMarkClears, groupMarkEntries, copiedMessage, leftAsTypedMessage, notWrittenMessage, markKey, noteMark, removedGroupKeys } from '../vault/note-mark-core';
 import { inKeptFolder, KeptCopies, KeptCopyFailed, stoppedMessage } from '../vault/kept-copy';
 import type OnlyWorldsPlugin from '../main';
@@ -275,7 +277,8 @@ export class DownloadWorldCommand {
                         const arriving = row?.element && typeof row.element === 'object' ? (row.element as Record<string, unknown>).x_properties : null;
                         seqs[heldKey(id)] = arriving && typeof arriving === 'object' && !Array.isArray(arriving) && Object.keys(arriving).length > 0 ? seqs[id] : null;
                     }
-                    for (const change of latest.values()) if (change.op === 'delete') { seqs[change.id] = null; seqs[heldKey(change.id)] = null; }
+                    const lensGone: Record<string, null> = {};
+                    for (const change of latest.values()) if (change.op === 'delete') { seqs[change.id] = null; seqs[heldKey(change.id)] = null; lensGone[change.id] = null; }
                     const knownGroups = groupKeysById(await readChangeSeqIndex(this.app, uniqueWorldName));
                     // A hidden row keeps its note's mark: the stub below copies the note by it first, then records the stub's.
                     for (const change of latest.values()) if (change.op === 'delete') {
@@ -283,6 +286,7 @@ export class DownloadWorldCommand {
                         Object.assign(seqs, groupMarkClears(change.id, knownGroups));
                     }
                     await recordChangeSeqs(this.app, uniqueWorldName, seqs);
+                    await recordServedLensNotes(this.app, uniqueWorldName, lensGone);
                     // A note the run could not write (a copy it could not keep, or a write that threw) stopped it:
                     // what it wrote is recorded above, the cursor stays where it was (the next Download brings the
                     // same changes), and the notice says which note was not changed. The world's folder holds what
@@ -858,6 +862,8 @@ export class DownloadWorldCommand {
         let stopped: { label: string; error: unknown } | null = null;
         // The mark of the bytes each landed note's write put there: the next pull's measure of what a person has typed since.
         const written: Record<string, number | null> = {};
+        // The keys of a lens's notes each note written now holds: what a later Save may send a null for (served-lens-notes-core.ts).
+        const servedLens: Record<string, string[] | null> = {};
         // The notes that changed each time their write came to them, left as the person has them.
         const left: string[] = [];
         // The notes whose write threw (not a failed copy), each left as it was, with the reason: the run goes on past them.
@@ -973,6 +979,7 @@ export class DownloadWorldCommand {
                     // The note's mark is the hash of the bytes the write put there, never a later read: text typed after the
                     // write is the person's, and the next pull copies it.
                     written[markKey(id)] = noteMark(wrote.text);
+                    servedLens[id] = noteKeysOf((element as { x_lens?: unknown }).x_lens);   // none: the note holds no served notes now, its record goes
                     // And the group's entries the note now holds as the world's, each at the value it holds.
                     Object.assign(written, groupMarkEntries(id, plan.knownOf ? null : (element as { x_properties?: unknown }).x_properties, parseRawFrontmatter(wrote.text) ?? {}, knownGroups));
                 }
@@ -980,6 +987,7 @@ export class DownloadWorldCommand {
             completed = stopped === null;
         } finally {
             await recordChangeSeqs(this.app, worldName, completed && copies.unreadable ? { ...written, [UNREADABLE_FLAG]: null } : written);
+            await recordServedLensNotes(this.app, worldName, servedLens);
             if (copies.copied.length > 0) new Notice(copiedMessage(copies.copied), 20000);
             if (left.length > 0) new Notice(leftAsTypedMessage(left), 20000);
             if (failed.length > 0) new Notice(notWrittenMessage(failed), 20000);

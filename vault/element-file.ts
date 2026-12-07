@@ -164,7 +164,7 @@ export interface ParsedElement {
 }
 
 /**
- * Why a note is never created on the server: it carries the trim mark (servedTrimmedFields names a field), so it
+ * Why a note is never created on the server: it carries the trim mark (holdsTrimMark: a field is held back, or a lens's notes are named), so it
  * is a reader's partial copy of an element (a Message with a recipient hidden from them, a lens with a hidden
  * anchor). Created from it, the element would reach or read different people: an empty `characters` addresses
  * every member, a lost anchor turns a lens into a filter.

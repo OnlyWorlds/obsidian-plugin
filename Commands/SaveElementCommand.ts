@@ -6,9 +6,11 @@ import { categoryOfFolder, isNoteNameFor, sanitizeFileName, WorldService } from 
 import { categoryFolderType, isUnderElements, mayBeElementNote } from '../vault/category-folder';
 import { bulkSlotWhy, isStaleWrite, toV2Payload, V2ApiError } from '../client-v2';
 import { changeSeqOf, heldKey, readChangeSeqIndex, recordChangeSeqs } from '../vault/change-seq-index';
+import { readServedLensNotes, recordServedLensNotes } from '../vault/served-lens-notes';
+import { keysToRecord, lensAsKept, noteKeysOf, withNoteNulls } from '../vault/served-lens-notes-core';
 import { groupKeysById, groupMarkEntries, markKey, noteMark, sameUpToLayout, valueMark } from '../vault/note-mark-core';
 import { staleSaveMessage, unguardedSaveMessage } from '../sync/stale-save';
-import { carriesServerFields, dependsOnKeptMessage, diffPayload, getCategorySchema, holdsGroup, keepServerEscapes, servedTrimmedFields, withGroupCleared, withServerFieldLines } from '../vault/element-transform';
+import { carriesServerFields, dependsOnKeptMessage, diffPayload, getCategorySchema, holdsGroup, holdsTrimMark, keepServerEscapes, servedTrimmedFields, withGroupCleared, withServerFieldLines } from '../vault/element-transform';
 import { CreateFirstModal, cannotTellLine, type CannotTellReason, type CreateFirstItem } from '../Modals/CreateFirstModal';
 import { forgetDeleted, readDeletedOnServer, storedDeleted, type DeletedListClient, type DeletedView } from '../sync/deleted-on-server';
 import { HIDDEN_NOT_SAVED, LEFT_VIEW_NOT_SAVED, isHiddenId, isLeftViewId, isStubNote } from '../sync/hidden-on-server';
@@ -260,7 +262,7 @@ function strippedFirsts(plan: CreateFirstPlan): PendingCreate[] {
 
 /** What a save says when a field the note's trim mark names differs from the world's: it was not sent (servedTrimmedFields). */
 export function trimmedNotSentMessage(label: string, fields: string[]): string {
-    const list = fields.map((f) => (f === 'x_lens' ? `the lens's settings and notes ("x_lens")` : `"${f}"`)).join(' and ');
+    const list = fields.map((f) => `"${f}"`).join(' and ');
     const them = fields.length === 1 ? 'it' : 'them';
     return `${label}: ${list} not sent. You were shown ${them} with someone hidden from you, so onlyworlds.com keeps its own; Download world to see what it holds now.`;
 }
@@ -350,6 +352,8 @@ export class SaveElementCommand {
             return this.fail("The current file is not a valid OnlyWorlds element note.");
         }
         const seqIndex = await readChangeSeqIndex(this.app, placed.worldName);
+        // Read with the numbers, before the text: the keys a lens note held when it was last pulled or saved (served-lens-notes-core.ts).
+        const servedAll = await readServedLensNotes(this.app, placed.worldName);
         const content = await this.app.vault.read(activeFile);
         const pathInfo = await this.extractPathInfo(activeFile.path, content);
         if (!pathInfo || pathInfo.worldName !== placed.worldName) {
@@ -508,7 +512,7 @@ export class SaveElementCommand {
             const gone = this.isGone(error);
             if (gone || this.isNotFound(error)) {
                 // A note with the trim mark is a reader's partial copy: never created, refused before any question (trimmedCreateRefusal).
-                if (servedTrimmedFields(v2?.servedTrimmed, category).length > 0) {
+                if (holdsTrimMark(v2?.servedTrimmed, category)) {
                     const why = trimmedCreateRefusal(`${category} "${label}"`);
                     if (!manual && trimmedCreateShown.has(activeFile.path)) return { ok: false, reason: why };
                     if (!manual) trimmedCreateShown.add(activeFile.path);
@@ -605,12 +609,14 @@ export class SaveElementCommand {
                         if (together.refused) return this.fail(`Could not create ${category}: ${together.refused}`, 12000);
                         // /bulk answers no change_seq: any number kept for these ids is not theirs now.
                         await this.recordSeqs(worldName, [...firsts.map((f) => f.id), elementUuid], null);
+                        await this.forgetServedNotes(worldName, [...firsts.map((f) => f.id), elementUuid]);
                         if (recreated) await forgetDeleted(this.plugin, view?.worldId ?? (await worldIdOf(client)), [elementUuid]);
                         const extra = createFirstNotes(together.replaced, plan);
                         new Notice(`${createdFirstMessage(firsts)} ${category} created.${extra}`, extra ? 15000 : 8000);
                         return { ok: true, outcome: 'created' };
                     }
                     const created = await client.create(type, { id: elementUuid, ...sendPayload });
+                    await this.forgetServedNotes(worldName, [elementUuid]);
                     await this.recordSeqs(worldName, [elementUuid], changeSeqOf(created), holdsGroup(payload));
                     await this.refreshServerFields(activeFile, created, content, worldName, elementUuid, category, v2.unresolvedLinks.length > 0 || v2.ambiguousLinks.length > 0 || (plan.leftOutIds?.length ?? 0) > 0);
                     if (recreated) await forgetDeleted(this.plugin, view?.worldId ?? (await worldIdOf(client)), [elementUuid]);
@@ -631,7 +637,19 @@ export class SaveElementCommand {
         // read took off a `###` or fence line (a note from before the escape
         // holds `\### x` as typed) keeps the server's value (the keeper's
         // amendment to items 1 and 3).
-        const changed = keepServerEscapes(diffPayload(withGroupCleared(payload, groupHeld), current ?? {}), current ?? {});
+        // A lens's note the person removed since the pull goes out as its key with null (keel #717: a note leaves only so); worked out
+        // against the keys the note held when it was pulled or saved, never against the world's now. No record: no null.
+        // Only with the number the save sends as If-Match (a note with none has no pulled copy to compare with), and only for a key the world still holds.
+        const worldNoteKeys = noteKeysOf(current?.x_lens) ?? [];
+        const servedNotes = knownSeq !== null ? servedAll[elementUuid]?.filter((k) => worldNoteKeys.includes(k)) : undefined;
+        const keepServed = async (): Promise<void> => {
+            const keys = keysToRecord(payload.x_lens);
+            if (keys !== undefined) await recordServedLensNotes(this.app, worldName, { [elementUuid]: keys });
+        };
+        const withNulls = withNoteNulls(payload, servedNotes);
+        // Whether the lens changes is judged as keel would store it (a note the note lacks stays, unless a null removes it); what goes out is the lens as the note holds it, with the nulls.
+        let changed = keepServerEscapes(diffPayload(withGroupCleared(lensAsKept(withNulls, current?.x_lens), groupHeld), current ?? {}), current ?? {});
+        if (changed.x_lens !== undefined && withNulls.x_lens !== undefined) changed = { ...changed, x_lens: withNulls.x_lens };
         // A field the trim mark names is never in an update: say so when the note's differs from the world's.
         const heldDiffers = current && v2?.heldTrimmed ? Object.keys(diffPayload(toV2Payload(v2.heldTrimmed), current)) : [];
         const trimmedSeen = `${activeFile.path}\u0000${heldDiffers.join(',')}`;
@@ -642,6 +660,7 @@ export class SaveElementCommand {
         // The note holds what the server holds: it is current at the server's change_seq.
         const serverSeq = changeSeqOf(current);
         if (Object.keys(changed).length === 0) {
+            await keepServed();
             if (serverSeq !== null) await this.recordSeqs(worldName, [elementUuid], serverSeq, holdsGroup(payload));
             await this.refreshServerFields(activeFile, current, content, worldName, elementUuid, category, v2.unresolvedLinks.length > 0 || v2.ambiguousLinks.length > 0);
             const renameNote = await this.pendingRenameNote(activeFile, worldName, elementUuid, elementData.name, manual);
@@ -682,6 +701,7 @@ export class SaveElementCommand {
                 : changed;
             leftOutNotice(plan);
             if (Object.keys(toSend).length === 0) {
+                await keepServed();
                 if (serverSeq !== null) await this.recordSeqs(worldName, [elementUuid], serverSeq, holdsGroup(payload));
                 await this.refreshServerFields(activeFile, current, content, worldName, elementUuid, category, v2.unresolvedLinks.length > 0 || v2.ambiguousLinks.length > 0 || (plan.leftOutIds?.length ?? 0) > 0);
                 const renameNote = await this.pendingRenameNote(activeFile, worldName, elementUuid, elementData.name, manual);
@@ -692,10 +712,13 @@ export class SaveElementCommand {
                 const together = await this.createTogether(client, strippedFirsts(plan));
                 if (together.refused) return this.fail(`${category} "${label}" not saved: ${together.refused}`, 12000);
                 await this.recordSeqs(worldName, firsts.map((f) => f.id), null);
+                await this.forgetServedNotes(worldName, firsts.map((f) => f.id));
                 firstExtra = createFirstNotes(together.replaced, plan);
                 firstNote = `${createdFirstMessage(firsts)}${firstExtra} `;
             }
             const saved = await client.update(type, elementUuid, toSend, { ifMatch: knownSeq });
+            // What the note holds is what it was shown at the world's copy now: the next removal is worked out against it.
+            await keepServed();
             // The answer's change_seq guards the next save; an answer without
             // one clears the old number, which is no longer the element's.
             await this.recordSeqs(worldName, [elementUuid], changeSeqOf(saved), holdsGroup(payload));
@@ -848,7 +871,7 @@ export class SaveElementCommand {
                     return;
                 }
                 // A target with the trim mark is a reader's partial copy: never created, so the save stops and names it.
-                if (servedTrimmedFields(parsed.servedTrimmed, parsed.category).length > 0) {
+                if (holdsTrimMark(parsed.servedTrimmed, parsed.category)) {
                     refused = trimmedCreateRefusal(`${capitalize(parsed.category)} "${parsed.name}"`);
                     overflow = true;
                     return;
@@ -1052,6 +1075,11 @@ export class SaveElementCommand {
     }
 
     /** Record `seq` (null clears) as the change_seq of each id's note; a save that landed clears its stale notice. */
+    /** Elements this save created have no pulled copy: no record of the lens notes they were served (served-lens-notes-core.ts). */
+    private async forgetServedNotes(worldName: string, ids: string[]): Promise<void> {
+        await recordServedLensNotes(this.app, worldName, Object.fromEntries(ids.map((id) => [id, null])));
+    }
+
     private async recordSeqs(worldName: string, ids: string[], seq: number | null, holdsTheGroup = false): Promise<void> {
         const entries: Record<string, number | null> = {};
         for (const id of ids) {

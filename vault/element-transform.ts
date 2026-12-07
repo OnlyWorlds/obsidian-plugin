@@ -172,14 +172,23 @@ export function servedTrimmedFields(value: unknown, category: string): string[] 
 	const out: string[] = [];
 	for (const name of value) {
 		if (typeof name !== "string") continue;
-		// A lens's notes ride inside its `x_lens` (keel LENS_FIELD, LENS_NOTES): the whole extension is held, or an update would
-		// replace it with the notes this reader was shown.
-		const field = name === "notes" && normalizeCategory(category) === "construct" ? "x_lens" : name;
-		// Only a link field is trimmed (a Message's addressing, a lens's anchors); a mark naming text or a number names nothing.
-		const isLink = field === "x_lens" || (hasOwn(schema, field) && (schema[field].type === "single_link" || schema[field].type === "multi_link"));
-		if (isLink && !out.includes(field)) out.push(field);
+		// A lens's trimmed `notes` hold nothing: they ride inside its `x_lens`, and keel puts back the notes its writer is not served
+		// (keel #714), so an update may send the extension as shown. Only a link field is trimmed (a Message's addressing, a lens's
+		// anchors); a mark naming text, a number or the lens's notes names no field to hold.
+		const isLink = hasOwn(schema, name) && (schema[name].type === "single_link" || schema[name].type === "multi_link");
+		if (isLink && !out.includes(name)) out.push(name);
 	}
 	return out;
+}
+
+/**
+ * True when a note's trim mark makes it a reader's partial copy, which is never created on the server: it names a field held back
+ * (servedTrimmedFields), or it names a lens's `notes` (nothing of the lens is held back for those, since keel keeps the notes a
+ * write leaves out, but the copy is still partial).
+ */
+export function holdsTrimMark(value: unknown, category: string): boolean {
+	if (servedTrimmedFields(value, category).length > 0) return true;
+	return Array.isArray(value) && value.includes("notes") && normalizeCategory(category) === "construct";
 }
 
 /** True for one of the server's keys a note keeps (SERVER_FIELDS). */
