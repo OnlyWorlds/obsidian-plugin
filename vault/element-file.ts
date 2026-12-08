@@ -1513,9 +1513,10 @@ export async function linkTargetsFromBytes(
  *     (case-insensitive, as Obsidian matches). A path-qualified link, or no
  *     match, falls back to Obsidian's resolution, accepted only if the note it
  *     finds is of the target type.
- *   - target `any` (a Pin's `element_id`): the name across every type; one
- *     match resolves, more than one is AMBIGUOUS_LINK (left out, named), none
- *     falls back to Obsidian's resolution.
+ *   - target `any` (a Pin's `element_id`, a tool's `x_` key): the name across every
+ *     type; one match resolves, more than one is AMBIGUOUS_LINK (left out, named),
+ *     none falls back to Obsidian's resolution, accepted only if the note it finds
+ *     is an element note of some type (a plain note with an `id` property is not).
  *   - no target (unknown category): Obsidian's resolution, as before.
  *
  * The note's frontmatter `id` is the resolved value; no note or no id yields
@@ -1548,7 +1549,8 @@ export function buildWikilinkResolver(
 	const obsidian = (name: string, target?: string): string | null => {
 		const dest = app.metadataCache.getFirstLinkpathDest(name, sourcePath);
 		if (!dest) return null;
-		if (target && target !== "any" && typeOf(dest) !== target) return null;
+		// `any` is any ELEMENT type, never any note: a plain note that holds an `id` property is no element's.
+		if (target === "any" ? typeOf(dest) === null : target && typeOf(dest) !== target) return null;
 		return idOf(dest);
 	};
 	const worldName = worldNotePath(sourcePath)?.worldName ?? null;
