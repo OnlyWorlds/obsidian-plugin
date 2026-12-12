@@ -148,6 +148,16 @@ export function buildBasesFile(input: BasesFileInput): string {
 
 	const order = (keys: string[]): string[] => ["    order:", ...keys.map((k) => `      - ${k}`)];
 	lines.push("views:");
+	// First, so a phone opens on it: the newest-touched notes of the whole world as cards (a table of four columns is
+	// clunky on a phone), the way a recent-files launcher reads. Sorted on the file's modified time, 60 at most.
+	lines.push("  - type: cards");
+	lines.push(`    name: ${yq("Recent")}`);
+	lines.push("    sort:");
+	lines.push("      - property: file.mtime");
+	lines.push("        direction: DESC");
+	lines.push("    limit: 60");
+	lines.push(...order(["file.name", "formula.element_type"]));
+	lines.push("    image: note.image_url");
 	lines.push("  - type: table");
 	lines.push(`    name: ${yq("All elements")}`);
 	lines.push(...order(["file.name", "formula.element_type", "note.supertype", "note.subtype"]));

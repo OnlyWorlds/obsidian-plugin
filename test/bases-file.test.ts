@@ -66,6 +66,16 @@ properties:
   author:
     displayName: "Author"
 views:
+  - type: cards
+    name: "Recent"
+    sort:
+      - property: file.mtime
+        direction: DESC
+    limit: 60
+    order:
+      - file.name
+      - formula.element_type
+    image: note.image_url
   - type: table
     name: "All elements"
     order:
@@ -142,9 +152,23 @@ test("the Bases file is valid YAML under both parsers, with the shape Bases read
 		assert.deepEqual(doc.filters.and, ['file.inFolder("OnlyWorlds/Worlds/Hyperion/Elements")', 'file.ext == "md"']);
 		assert.deepEqual(
 			doc.views.map((v) => `${v.type}:${v.name}`),
-			["table:All elements", "table:Characters", "cards:Characters (cards)", "table:Laws", "cards:Laws (cards)"]
+			["cards:Recent", "table:All elements", "table:Characters", "cards:Characters (cards)", "table:Laws", "cards:Laws (cards)"]
 		);
-		assert.equal(doc.views[2].image, "note.image_url");
+		assert.equal(doc.views[3].image, "note.image_url");
+	}
+});
+
+test("the first view is Recent: cards on the newest-modified notes of the whole world, 60 at most, under both parsers (a phone opens on it)", () => {
+	const text = buildBasesFile(HYPERION);
+	for (const parse of [jsYaml.load, yaml2Parse] as Array<(s: string) => unknown>) {
+		const doc = parse(text) as { views: Array<{ type: string; name: string; sort?: Array<{ property: string; direction: string }>; limit?: number; filters?: unknown; order: string[] }> };
+		const first = doc.views[0];
+		assert.equal(first.type, "cards");
+		assert.equal(first.name, "Recent");
+		assert.deepEqual(first.sort, [{ property: "file.mtime", direction: "DESC" }]);
+		assert.equal(first.limit, 60);
+		assert.equal("filters" in first, false, "the whole world: only the file's global filter applies");
+		assert.deepEqual(first.order, ["file.name", "formula.element_type"]);
 	}
 });
 
@@ -186,7 +210,7 @@ test("a world folder with an apostrophe still yields valid YAML and the exact pa
 	for (const parse of [jsYaml.load, yaml2Parse] as Array<(s: string) => unknown>) {
 		const doc = parse(text) as { filters: { and: string[] }; views: Array<{ name: string; filters?: { or: string[] } }> };
 		assert.equal(doc.filters.and[0], `file.inFolder("OnlyWorlds/Worlds/Tess's World/Elements")`);
-		assert.equal(doc.views[1].filters?.or[0], `file.inFolder("OnlyWorlds/Worlds/Tess's World/Elements/Character")`);
+		assert.equal(doc.views[2].filters?.or[0], `file.inFolder("OnlyWorlds/Worlds/Tess's World/Elements/Character")`);
 	}
 });
 
