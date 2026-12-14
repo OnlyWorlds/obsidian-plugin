@@ -107,7 +107,7 @@ export function keptCopyName(name: string, when: Date): string {
  */
 export function asKeptCopy(text: string): string {
 	// The block may follow a byte-order mark or blank space, as the readers of an element's id allow.
-	const open = /^[﻿\s]*---\r?\n/.exec(text);
+	const open = /^[\uFEFF\s]*---\r?\n/.exec(text);
 	if (!open) return text;
 	const rest = text.slice(open[0].length);
 	const close = /\r?\n---[ \t]*(\r?\n|$)/.exec(rest);

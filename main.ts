@@ -216,7 +216,7 @@ export default class OnlyWorldsPlugin extends Plugin {
               let createElementModal = new CreateElementModal(
                   this.app, 
                   (worldName, category, elementName) => {
-                      new CreateElementCommand(this.app, this.manifest, this.worldService).execute(category, elementName, worldName);
+                      void new CreateElementCommand(this.app, this.manifest, this.worldService).execute(category, elementName, worldName);
                   },
                   this.worldService,
                   this.settings.defaultCategory
@@ -389,7 +389,7 @@ export default class OnlyWorldsPlugin extends Plugin {
                   let createElementModal = new CreateElementModal(
                       this.app,
                       (worldName, cat, elementName) => {
-                          new CreateElementCommand(this.app, this.manifest, this.worldService).execute(cat, elementName, worldName);
+                          void new CreateElementCommand(this.app, this.manifest, this.worldService).execute(cat, elementName, worldName);
                       },
                       this.worldService,
                       category // Pre-select this specific category

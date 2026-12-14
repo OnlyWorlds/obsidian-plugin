@@ -62,11 +62,9 @@ export class ValidateResultModal extends Modal {
         }
 
         const errorKeys = Object.keys(this.errors) as (keyof typeof this.errors)[];
-        let totalErrors = 0;
         errorKeys.forEach(key => {
             const errorList = this.errors[key];
             if (errorList.length > 0) {
-                totalErrors += errorList.length;
                 const errorSection = contentEl.createDiv();
                 const header = errorSection.createEl('h3', { text: `${this.formatTitle(key)}` });
                 header.setAttr('title', this.errorTooltips[key]); // Set tooltip

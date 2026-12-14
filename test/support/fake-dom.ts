@@ -40,6 +40,10 @@ export class FakeEl {
 	addClass(c: string): void {
 		this.classes.push(c);
 	}
+	toggleClass(c: string, on: boolean): void {
+		this.classes = this.classes.filter((x) => x !== c);
+		if (on) this.classes.push(c);
+	}
 	setAttribute(k: string, v: string): void {
 		this.attrs[k] = v;
 	}

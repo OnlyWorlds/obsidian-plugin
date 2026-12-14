@@ -55,19 +55,14 @@ export class ValidateExportResultModal extends Modal {
          } else {
             contentEl.createEl('p', { text: `No issues detected. ${this.worldName} is ready for upload.` });
             // The warning's weight is its styling (the same warning edge the update-format modal uses), not its punctuation.
-            const warn = contentEl.createDiv();
-            warn.style.borderLeft = '3px solid var(--text-warning)';
-            warn.style.padding = '8px 12px';
-            warn.style.margin = '12px 0';
+            const warn = contentEl.createDiv({ cls: 'ow-warning-block' });
             warn.createEl('strong', { text: 'This will overwrite the world stored on onlyworlds.com.' });
         }
     
         const errorKeys = Object.keys(this.errors) as (keyof typeof this.errors)[];
-        let totalErrors = 0;
         errorKeys.forEach(key => {
             const errorList = this.errors[key];
             if (errorList.length > 0) {
-                totalErrors += errorList.length;
                 const errorSection = contentEl.createDiv();
                 const header = errorSection.createEl('h3', { text: `${this.formatTitle(key)}` });
                 header.setAttr('title', this.errorTooltips[key]); // Set tooltip
@@ -78,10 +73,7 @@ export class ValidateExportResultModal extends Modal {
         });
         
         // Create button container for consistent layout
-        const buttonContainer = contentEl.createEl('div');
-        buttonContainer.style.display = 'flex';
-        buttonContainer.style.justifyContent = 'space-between';
-        buttonContainer.style.marginTop = '20px';
+        const buttonContainer = contentEl.createDiv({ cls: 'ow-button-row' });
         
         // Cancel Button (always shown)
         const cancelButton = buttonContainer.createEl('button', { text: 'Cancel' });
@@ -91,8 +83,7 @@ export class ValidateExportResultModal extends Modal {
         
         // Export Button (only shown if validation passed)
         if (this.errorCount === 0) {
-            const exportButton = buttonContainer.createEl('button', { text: 'Upload' });
-            exportButton.style.marginLeft = '8px';
+            const exportButton = buttonContainer.createEl('button', { text: 'Upload', cls: 'ow-button-gap' });
             exportButton.addEventListener('click', () => {
                 this.exportCallback?.();
                 this.close();

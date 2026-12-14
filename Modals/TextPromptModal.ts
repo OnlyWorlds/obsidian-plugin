@@ -2,9 +2,7 @@ import { App, Modal } from 'obsidian';
 import { applyMobileModal, suppressAutofocus } from './mobile';
 
 /**
- * A minimal one-line text prompt. `NameInputModal` is element-creation shaped
- * (it takes a category and its button reads CREATE), so this is the generic
- * sibling for anything else that needs a single string.
+ * A minimal one-line text prompt, for anything that needs a single string.
  */
 export class TextPromptModal extends Modal {
 	private value = '';
@@ -24,8 +22,8 @@ export class TextPromptModal extends Modal {
 		const input = this.contentEl.createEl('input', {
 			type: 'text',
 			placeholder: this.placeholder,
+			cls: 'ow-full-width',
 		});
-		input.style.width = '100%';
 		input.addEventListener('input', (e: Event) => {
 			this.value = (e.target as HTMLInputElement).value;
 		});
@@ -33,12 +31,10 @@ export class TextPromptModal extends Modal {
 			if (e.key === 'Enter') this.submit();
 		});
 
-		const row = this.contentEl.createDiv();
-		row.style.marginTop = '12px';
+		const row = this.contentEl.createDiv({ cls: 'ow-prompt-row' });
 		const ok = row.createEl('button', { text: this.submitLabel });
 		ok.addEventListener('click', () => this.submit());
-		const cancel = row.createEl('button', { text: 'Cancel' });
-		cancel.style.marginLeft = '8px';
+		const cancel = row.createEl('button', { text: 'Cancel', cls: 'ow-button-gap' });
 		cancel.addEventListener('click', () => this.close());
 
 		if (!suppressAutofocus()) window.setTimeout(() => input.focus(), 0);

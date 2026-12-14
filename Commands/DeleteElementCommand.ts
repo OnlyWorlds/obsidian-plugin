@@ -1,13 +1,14 @@
 import { App, Modal, Notice, TFile } from 'obsidian';
 import type OnlyWorldsPlugin from '../main';
 import { elementNoteType, readElement, readFrontmatter } from '../vault/element-file';
-import { LOCAL_WORLD_SYNC_MESSAGE, READ_ONLY_WORLD_MESSAGE, resolveWorldKey } from '../vault/world-key';
+import { READ_ONLY_WORLD_MESSAGE, resolveWorldKey } from '../vault/world-key';
 import { isStaleWrite, V2ApiError } from '../client-v2';
 import { readChangeSeq, readChangeSeqIndex, heldKey, recordChangeSeqs } from '../vault/change-seq-index';
 import { recordServedLensNotes } from '../vault/served-lens-notes';
 import { recordHeldLinks } from '../vault/held-links';
 import { groupKeysById, groupMarkClears, markKey } from '../vault/note-mark-core';
 import { staleDeleteMessage } from '../sync/stale-save';
+import { moveToTrash } from '../vault/trash';
 
 /** What removing a known-of note says. */
 export const KNOWN_OF_DELETED = 'Note moved to trash. It was known of, so nothing was deleted on onlyworlds.com.';
@@ -66,7 +67,7 @@ export class DeleteElementCommand {
         // read key may still remove a note of their own vault.
         if (v2?.knownOf) {
             new DeleteConfirmModal(this.app, elementName, category, 'known-of', () => {
-                void this.app.fileManager.trashFile(activeFile).then(() => new Notice(KNOWN_OF_DELETED, 8000));
+                void moveToTrash(this.app, activeFile).then(() => new Notice(KNOWN_OF_DELETED, 8000));
             }).open();
             return;
         }
@@ -87,7 +88,7 @@ export class DeleteElementCommand {
             const resolved = await resolveWorldKey(this.app, worldName, this.plugin.settings.apiKey);
             if (resolved.source === 'local-world') {
                 // Local-only world: nothing exists server-side; just trash the note.
-                await this.app.fileManager.trashFile(activeFile as TFile);
+                await moveToTrash(this.app, activeFile);
                 new Notice('Note moved to trash (local-only world — nothing to delete on onlyworlds.com).');
                 return;
             }
@@ -133,8 +134,8 @@ export class DeleteElementCommand {
                     return; // server delete failed for a real reason — keep the note
                 }
             }
-            // Respect the user's trash preference (system trash / .trash / permanent).
-            await this.app.fileManager.trashFile(activeFile as TFile);
+            // The person's trash setting where Obsidian can say it; a recoverable trash where it cannot (moveToTrash).
+            await moveToTrash(this.app, activeFile);
             new Notice('Note moved to trash.');
         }).open();
     }
@@ -171,10 +172,8 @@ class DeleteConfirmModal extends Modal {
             ? 'This moves the note to trash (local-only world — nothing exists on onlyworlds.com). Links from other elements to it will dangle.'
             : 'This permanently deletes the element from onlyworlds.com and moves this note to trash. Links from other elements to it will dangle.' });
         contentEl.createEl('p', { text: `Type the element name to confirm:` });
-        const input = contentEl.createEl('input', { type: 'text' });
-        input.style.width = '100%';
-        const btn = contentEl.createEl('button', { text: this.reach === 'known-of' ? 'Move to trash' : 'Delete permanently' });
-        btn.style.marginTop = '10px';
+        const input = contentEl.createEl('input', { type: 'text', cls: 'ow-full-width' });
+        const btn = contentEl.createEl('button', { text: this.reach === 'known-of' ? 'Move to trash' : 'Delete permanently', cls: 'ow-delete-confirm' });
         btn.disabled = true;
         input.addEventListener('input', () => {
             btn.disabled = input.value.trim() !== this.elementName;

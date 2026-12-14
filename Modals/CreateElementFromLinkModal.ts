@@ -1,4 +1,4 @@
-import { App, DropdownComponent, Modal, normalizePath, Notice, TFile, TFolder } from 'obsidian';
+import { App, DropdownComponent, Modal, normalizePath, Notice, TFolder } from 'obsidian';
 import { applyMobileModal } from './mobile';
 import { Category } from '../enums';
 import { WorldService } from '../Scripts/WorldService';
@@ -26,15 +26,11 @@ export class CreateElementFromLinkModal extends Modal {
         contentEl.addClass('create-element-modal');
 
         // World Selection Section
-        const worldLabel = contentEl.createEl('label', { text: 'World' });
-        worldLabel.style.display = 'block';
-        worldLabel.style.marginBottom = '4px';
-        worldLabel.style.fontWeight = 'bold';
+        contentEl.createEl('label', { text: 'World', cls: 'ow-field-label' });
         
         const worldFolders = await this.getWorldFolders();
         const worldDropdown = new DropdownComponent(contentEl);
-        worldDropdown.selectEl.style.width = '100%';
-        worldDropdown.selectEl.style.marginBottom = '15px';
+        worldDropdown.selectEl.addClass('ow-field-input');
 
         worldFolders.forEach(folder => {
             worldDropdown.addOption(folder, folder);
@@ -50,18 +46,13 @@ export class CreateElementFromLinkModal extends Modal {
         }
 
         // Category Selection Section (with autocomplete)
-        const categoryLabel = contentEl.createEl('label', { text: 'Category' });
-        categoryLabel.style.display = 'block';
-        categoryLabel.style.marginBottom = '4px';
-        categoryLabel.style.fontWeight = 'bold';
+        contentEl.createEl('label', { text: 'Category', cls: 'ow-field-label' });
         
         const categoryInput = contentEl.createEl('input', {
             type: 'text',
             placeholder: 'Type to select a category...',
-            cls: 'create-element-category-input'
+            cls: 'create-element-category-input ow-field-input'
         });
-        categoryInput.style.width = '100%';
-        categoryInput.style.marginBottom = '15px';
 
         // Create datalist for autocomplete
         const dataListId = 'categories-list';
@@ -87,42 +78,32 @@ export class CreateElementFromLinkModal extends Modal {
         }
 
         // Element Name Section
-        const nameLabel = contentEl.createEl('label', { text: 'Element name' });
-        nameLabel.style.display = 'block';
-        nameLabel.style.marginBottom = '4px';
-        nameLabel.style.fontWeight = 'bold';
+        contentEl.createEl('label', { text: 'Element name', cls: 'ow-field-label' });
         
         const nameInput = contentEl.createEl('input', {
             type: 'text',
             placeholder: 'Enter element name...',
-            cls: 'create-element-name-input'
+            cls: 'create-element-name-input ow-field-input ow-field-last'
         });
-        nameInput.style.width = '100%';
-        nameInput.style.marginBottom = '20px';
         
         // Set default name based on category if provided
         if (this.defaultCategory) {
             nameInput.value = `new ${this.defaultCategory.toLowerCase()}`;
             // Focus and select the text for easy replacement
-            setTimeout(() => {
+            window.setTimeout(() => {
                 nameInput.focus();
                 nameInput.select();
             }, 50);
         }
 
         // Button Container
-        const buttonContainer = contentEl.createEl('div');
-        buttonContainer.style.display = 'flex';
-        buttonContainer.style.justifyContent = 'space-between';
-        buttonContainer.style.marginTop = '20px';
+        const buttonContainer = contentEl.createDiv({ cls: 'ow-button-row' });
 
         // Cancel Button
         const cancelButton = contentEl.createEl('button', {
             text: 'Cancel',
-            cls: 'create-element-cancel-btn'
+            cls: 'create-element-cancel-btn ow-button-fill ow-button-gap-right'
         });
-        cancelButton.style.flex = '1';
-        cancelButton.style.marginRight = '10px';
         cancelButton.addEventListener('click', () => {
             this.close();
         });
@@ -130,9 +111,8 @@ export class CreateElementFromLinkModal extends Modal {
         // Create Button
         const createButton = contentEl.createEl('button', {
             text: 'Create',
-            cls: 'mod-cta create-element-create-btn'
+            cls: 'mod-cta create-element-create-btn ow-button-fill'
         });
-        createButton.style.flex = '1';
         createButton.addEventListener('click', async () => {
             const worldName = worldDropdown.getValue();
             const category = categoryInput.value.trim();

@@ -440,6 +440,205 @@
     margin-top: 20px;
 }
 
+/* ==========================================================================
+   The dialogs' layout, once set from code on each element (element.style),
+   kept here as classes with the same values. An inline style beat every
+   Obsidian rule; where an Obsidian rule sets the same property on the same
+   element (select and .dropdown set margin: 0, .setting-item-name its weight,
+   a disabled input its opacity, a modal's first setting row drops its top
+   border, the mobile footer sizes its buttons), the selector here is more
+   specific than that rule, so the dialog looks as it did.
+   ========================================================================== */
+.ow-field-label {
+    display: block;
+    margin-bottom: 4px;
+    font-weight: bold;
+}
+
+.ow-field-label.ow-field-label-spaced {
+    margin-top: 15px;
+}
+
+input.ow-field-input,
+select.ow-field-input {
+    width: 100%;
+    margin-bottom: 15px;
+}
+
+input.ow-field-input.ow-field-last,
+select.ow-field-input.ow-field-last {
+    margin-bottom: 20px;
+}
+
+select.ow-field-input.ow-field-tight {
+    margin-bottom: 10px;
+}
+
+.ow-full-width {
+    width: 100%;
+}
+
+.ow-button-row {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 20px;
+}
+
+.ow-button-row-center {
+    display: flex;
+    justify-content: center;
+}
+
+.ow-button-gap {
+    margin-left: 8px;
+}
+
+.ow-button-gap-right {
+    margin-right: 10px;
+}
+
+/* Two buttons sharing a row equally; the mobile footer's own `flex` would win otherwise. */
+.ow-button-fill,
+.ow-mobile-modal .ow-mobile-modal-footer button.ow-button-fill {
+    flex: 1;
+}
+
+.ow-dialog-note {
+    font-size: 0.85em;
+    font-style: italic;
+    margin-bottom: 20px;
+}
+
+.ow-dialog-note.ow-dialog-note-tight {
+    margin-bottom: 8px;
+}
+
+.ow-dialog-desc {
+    font-size: 0.9em;
+    margin-bottom: 15px;
+}
+
+.ow-dialog-small {
+    font-size: 0.9em;
+}
+
+hr.ow-divider {
+    margin: 20px 0 15px 0;
+}
+
+.ow-warning-block {
+    border-left: 3px solid var(--text-warning);
+    padding: 8px 12px;
+    margin: 12px 0;
+}
+
+.ow-prompt-row {
+    margin-top: 12px;
+}
+
+.ow-format-row {
+    margin-top: 16px;
+}
+
+.ow-delete-confirm {
+    margin-top: 10px;
+}
+
+/* World data paste */
+.ow-paste-subtext {
+    font-size: 0.9em;
+    color: var(--text-muted);
+    margin-bottom: 15px;
+    margin-top: 5px;
+}
+
+/* PIN fields: the hint under the Download dialog's PIN, a read-only key's faded PIN, the PIN dialog's error */
+.ow-pin-hint {
+    font-size: 0.8em;
+    margin-top: -14px;
+    margin-bottom: 15px;
+    color: var(--text-muted);
+}
+
+.ow-faded,
+.modal-content input.ow-faded:disabled {
+    opacity: 0.4;
+}
+
+.ow-pin-error {
+    color: var(--text-error);
+    font-size: 0.8em;
+    margin-top: 5px;
+}
+
+/* The result dialog (ApiResponseModal) */
+.ow-response-header {
+    display: flex;
+    align-items: center;
+    margin-bottom: 20px;
+}
+
+.ow-response-icon {
+    font-size: 24px;
+    margin-right: 10px;
+}
+
+.ow-response-message {
+    margin-bottom: 15px;
+}
+
+.ow-response-details {
+    background-color: #f5f5f5;
+    padding: 10px;
+    border-radius: 5px;
+    margin-bottom: 15px;
+}
+
+.ow-response-note {
+    font-size: 0.9em;
+    font-style: italic;
+    margin-top: 5px;
+}
+
+/* The element picker for a link field (ElementSelectionModal); the list scrolls on its own on desktop only */
+.ow-picker-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 0.75em;
+}
+
+.ow-picker-search {
+    width: 100%;
+    margin-bottom: 0.75em;
+}
+
+.ow-picker-list {
+    max-height: 50vh;
+    overflow-y: auto;
+}
+
+.ow-picker-footer {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 0.75em;
+}
+
+/* Setting rows: a picked or group-heading name in bold, a field that already has links dimmed */
+.setting-item-name.ow-name-strong {
+    font-weight: 600;
+}
+
+.setting-item-name.ow-name-dim {
+    opacity: 0.7;
+}
+
+/* Manage fields: each group's header row opens with a rule, the first one included */
+.modal:not(.mod-settings) .modal-content .setting-item.ow-field-group-head:not(.setting-item-heading) {
+    border-top: 1px solid var(--background-modifier-border);
+    padding-top: 10px;
+}
+
 /* The two copies of a doubled field (ChooseCopyModal): whole, wrapped, scrolled when long, and selectable. */
 .ow-copy-text {
 	white-space: pre-wrap;

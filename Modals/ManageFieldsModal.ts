@@ -134,9 +134,8 @@ export class ManageFieldsModal extends Modal {
 			const head = new Setting(container)
 				.setName(`${name}  (${on}/${rows.length})`)
 				.setDesc(rows[0].where === 'body' ? 'body sections' : 'note properties');
-			head.settingEl.style.borderTop = '1px solid var(--background-modifier-border)';
-			head.settingEl.style.paddingTop = '10px';
-			head.nameEl.style.fontWeight = '600';
+			head.settingEl.addClass('ow-field-group-head');
+			head.nameEl.addClass('ow-name-strong');
 			this.countEls.set(name, head.nameEl);
 			head.addButton((b) =>
 				b.setButtonText('All').onClick(() => {

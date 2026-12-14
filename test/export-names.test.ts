@@ -162,6 +162,18 @@ test("a name that fails is refused alone; its neighbour is still written", () =>
 	assert.deepEqual([...refused.keys()].sort(), ["NUL", "a*b"]);
 });
 
+test("the 22 device names are the whole list: an unnamed `com¹` or `com0` is planned to its file and not refused", () => {
+	// COM0 and the superscript-digit forms are not among the 22 (folder format 0.3.30): an id is refused for what the list names, never for what resembles it.
+	const els = [
+		{ type: "character", id: "com¹", name: "" },
+		{ type: "character", id: "com0", name: "" },
+	];
+	const paths = planElementPaths(els);
+	assert.equal(paths.get("com¹"), "elements/character/com¹.json");
+	assert.equal(paths.get("com0"), "elements/character/com0.json");
+	assert.equal(refuseFileNames(els, paths).size, 0);
+});
+
 // --- the real export ----------------------------------------------------------
 
 test("★ an export on a real disk leaves out ids no disk holds and writes the rest", async () => {

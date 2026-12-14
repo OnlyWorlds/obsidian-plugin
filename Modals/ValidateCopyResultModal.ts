@@ -57,11 +57,9 @@ export class ValidateCopyResultModal extends Modal {
         }
     
         const errorKeys = Object.keys(this.errors) as (keyof typeof this.errors)[];
-        let totalErrors = 0;
         errorKeys.forEach(key => {
             const errorList = this.errors[key];
             if (errorList.length > 0) {
-                totalErrors += errorList.length;
                 const errorSection = contentEl.createDiv();
                 const header = errorSection.createEl('h3', { text: `${this.formatTitle(key)}` });
                 header.setAttr('title', this.errorTooltips[key]); // Set tooltip
@@ -72,10 +70,7 @@ export class ValidateCopyResultModal extends Modal {
         });
     
         // Create button container for consistent layout
-        const buttonContainer = contentEl.createEl('div');
-        buttonContainer.style.display = 'flex';
-        buttonContainer.style.justifyContent = 'space-between';
-        buttonContainer.style.marginTop = '20px';
+        const buttonContainer = contentEl.createDiv({ cls: 'ow-button-row' });
         
         // Cancel Button (always shown)
         const cancelButton = buttonContainer.createEl('button', { text: 'Cancel' });
@@ -85,8 +80,7 @@ export class ValidateCopyResultModal extends Modal {
         
         // Copy Button (only shown if validation passed)
         if (this.errorCount === 0) {
-            const copyButton = buttonContainer.createEl('button', { text: 'Copy' });
-            copyButton.style.marginLeft = '8px';
+            const copyButton = buttonContainer.createEl('button', { text: 'Copy', cls: 'ow-button-gap' });
             copyButton.addEventListener('click', () => {
                 this.exportCallback?.();
                 this.close();

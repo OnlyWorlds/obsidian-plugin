@@ -1,4 +1,4 @@
-import { App, Notice, TFile, TFolder } from 'obsidian';
+import { App, Notice, TFile } from 'obsidian';
 import {
 	bodyTextFields,
 	fieldToHeading,

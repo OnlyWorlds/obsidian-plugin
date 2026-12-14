@@ -35,39 +35,26 @@ export class ApiResponseModal extends Modal {
         // Use custom title if provided, otherwise use default
         const title = this.success ? 'Success' : (this.customTitle || 'Error');
         
-        const header = contentEl.createEl('div');
-        header.style.display = 'flex';
-        header.style.alignItems = 'center';
-        header.style.marginBottom = '20px';
+        const header = contentEl.createDiv({ cls: 'ow-response-header' });
         
-        const iconEl = header.createEl('span', { text: icon });
-        iconEl.style.fontSize = '24px';
-        iconEl.style.marginRight = '10px';
+        header.createSpan({ text: icon, cls: 'ow-response-icon' });
         
         header.createEl('h3', { text: title });
         
         // Create message
-        const messageEl = contentEl.createEl('p', { text: this.message });
-        messageEl.style.marginBottom = '15px';
+        contentEl.createEl('p', { text: this.message, cls: 'ow-response-message' });
         
         // Create details section if available and showDetails is true
         if (this.success && this.details && this.showDetails) {
-            const detailsContainer = contentEl.createEl('div');
-            detailsContainer.style.backgroundColor = '#f5f5f5';
-            detailsContainer.style.padding = '10px';
-            detailsContainer.style.borderRadius = '5px';
-            detailsContainer.style.marginBottom = '15px';
+            const detailsContainer = contentEl.createDiv({ cls: 'ow-response-details' });
             
             if (this.details.api_key) {
-                const apiKeyRow = detailsContainer.createEl('div');
+                const apiKeyRow = detailsContainer.createDiv();
                 apiKeyRow.createEl('strong', { text: 'API key: ' });
                 apiKeyRow.createSpan({ text: this.details.api_key });
                 
                 // Add a note about the API key
-                const note = contentEl.createEl('p');
-                note.style.fontSize = '0.9em';
-                note.style.fontStyle = 'italic';
-                note.style.marginTop = '5px';
+                const note = contentEl.createEl('p', { cls: 'ow-response-note' });
                 note.textContent = 'This API key is required to access your world. Save it somewhere safe.';
             }
         } else if (this.success && this.details && !this.showDetails && this.details.api_key) {
@@ -75,9 +62,7 @@ export class ApiResponseModal extends Modal {
         }
         
         // Create close button
-        const buttonContainer = contentEl.createEl('div');
-        buttonContainer.style.display = 'flex';
-        buttonContainer.style.justifyContent = 'center';
+        const buttonContainer = contentEl.createDiv({ cls: 'ow-button-row-center' });
         
         const closeButton = buttonContainer.createEl('button', { text: 'Close' });
         closeButton.addEventListener('click', () => {

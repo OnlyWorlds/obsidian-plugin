@@ -65,7 +65,7 @@ export class FieldSelectionModal extends Modal {
 					})
 				);
 			// Dim fields that already have links so empty ones stand out.
-			if (field.count > 0) setting.nameEl.style.opacity = '0.7';
+			if (field.count > 0) setting.nameEl.addClass('ow-name-dim');
 		}
 		applyMobileModal(this);
 	}

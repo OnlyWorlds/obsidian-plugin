@@ -9,7 +9,6 @@ import { duplicateIds, emittedIdKey, notUuidIdRefusal, ownConflictMessage, ownFr
 import { isOldSpanNote } from '../vault/element-transform';
 import { isHiddenId, isStubNote, type HiddenListHost } from '../sync/hidden-on-server';
 import { parseWorldUnits } from '../vault/world-units';
-import { isInCategoryFolder } from '../vault/category-folder';
 
 /** One Copy's reading of a world's element notes (worldElementNotesFromBytes): each note's type, bytes and front-matter id. */
 type ListedNote = { file: TFile; category: string; content: string; id: string | null };
@@ -100,7 +99,7 @@ export class CopyWorldCommand {
                 }
 
                 // Copy to clipboard: the world's JSON alone, never the mark.
-                navigator.clipboard.writeText(worldDataJSON);
+                void navigator.clipboard.writeText(worldDataJSON);
 
                 // Modal confirmation removed
                 new Notice(kept
@@ -289,7 +288,6 @@ export class CopyWorldCommand {
     }
     
     private parseWorldFile(content: string): Record<string, any> {
-        let currentSection: string | null = null;
         const data: Record<string, any> = {};
     
         const sectionPattern = /^##\s*(.+)$/; // Pattern to identify sections
@@ -299,7 +297,6 @@ export class CopyWorldCommand {
         lines.forEach(line => {
             const sectionMatch = line.match(sectionPattern);
             if (sectionMatch) {
-                currentSection = this.toSnakeCase(sectionMatch[1]);
                 return;
             }
     
@@ -335,7 +332,7 @@ export class CopyWorldCommand {
                         try {
                             // Parse as JSON array
                             data[key] = JSON.parse(value);
-                        } catch (e) {
+                        } catch {
                             // If parsing fails, fall back to comma-separated string
                             data[key] = value.split(',').map(item => item.trim());
                         }
@@ -411,7 +408,6 @@ export class CopyWorldCommand {
     }
 
     async parseTemplate(content: string, listing: ListedNote[]): Promise<Record<string, any>> {
-        let currentSection: string | null = null;
         const data: Record<string, any> = {};
     
         const sectionPattern = /^##\s*(.+)$/; // Pattern to identify sections
@@ -421,7 +417,6 @@ export class CopyWorldCommand {
         for (const line of lines) {
             const sectionMatch = line.match(sectionPattern);
             if (sectionMatch) {
-                currentSection = this.toSnakeCase(sectionMatch[1]); 
                 continue;
             }
     

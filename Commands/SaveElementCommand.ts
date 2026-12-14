@@ -3,7 +3,7 @@ import type OnlyWorldsPlugin from '../main';
 import { elementNoteType, likelyMisnamedMessage, noteIdIn, ownConflictMessage, trimmedCreateRefusal, parseRawFrontmatter, flushOpenEditors, readElement, readRefusal, renderElementNote, withOneCopy } from '../vault/element-file';
 import { LOCAL_WORLD_SYNC_MESSAGE, READ_ONLY_WORLD_MESSAGE, resolveWorldKey } from '../vault/world-key';
 import { categoryOfFolder, isNoteNameFor, sanitizeFileName, WorldService } from '../Scripts/WorldService';
-import { categoryFolderType, isUnderElements, mayBeElementNote } from '../vault/category-folder';
+import { isUnderElements, mayBeElementNote } from '../vault/category-folder';
 import { bulkSlotWhy, isStaleWrite, toV2Payload, V2ApiError } from '../client-v2';
 import { changeSeqOf, heldKey, PASTED_SEQ, readChangeSeqIndex, recordChangeSeqs } from '../vault/change-seq-index';
 import { readServedLensNotes, recordServedLensNotes } from '../vault/served-lens-notes';
@@ -12,7 +12,7 @@ import { readHeldLinks, recordHeldLinks } from '../vault/held-links';
 import { entryToRecord, heldAt, heldBackDiffering, withoutUnchangedLinks } from '../vault/held-links-core';
 import { groupKeysById, groupMarkEntries, markKey, noteMark, sameUpToLayout, valueMark } from '../vault/note-mark-core';
 import { staleSaveMessage, unguardedSaveMessage } from '../sync/stale-save';
-import { carriesServerFields, dependsOnKeptMessage, diffPayload, getCategorySchema, holdsGroup, holdsTrimMark, keepServerEscapes, LEFT_OUT_SEAL_KEY, leftOutSealOf, servedTrimmedFields, withGroupCleared, withLeftOutSeal, withServerFieldLines } from '../vault/element-transform';
+import { carriesServerFields, dependsOnKeptMessage, diffPayload, getCategorySchema, holdsGroup, holdsTrimMark, isOldSpanNote, keepServerEscapes, LEFT_OUT_SEAL_KEY, leftOutSealOf, withGroupCleared, withLeftOutSeal, withServerFieldLines } from '../vault/element-transform';
 import { CreateFirstModal, cannotTellLine, type CannotTellReason, type CreateFirstItem } from '../Modals/CreateFirstModal';
 import { forgetDeleted, readDeletedOnServer, storedDeleted, type DeletedListClient, type DeletedView } from '../sync/deleted-on-server';
 import { HIDDEN_NOT_SAVED, LEFT_VIEW_NOT_SAVED, isHiddenId, isLeftViewId, isStubNote } from '../sync/hidden-on-server';
@@ -52,15 +52,19 @@ export type SaveResult =
  * the world's note file names in lower case. Round C, 10: it named "Export
  * World", which resolves links the same way and so never helps.
  */
-export function unresolvedLinksMessage(links: string[], noteNames: Set<string>): string {
+export function unresolvedLinksMessage(links: string[], noteNames: Set<string>, oldLayout = false): string {
     const leaf = (l: string) => l.slice(l.lastIndexOf('/') + 1).replace(/\.md$/i, '').toLowerCase();
     const list = (xs: string[]) => xs.slice(0, 3).join(', ') + (xs.length > 3 ? ` +${xs.length - 3} more` : '');
     const missing = links.filter((l) => !noteNames.has(leaf(l)));
     const noted = links.filter((l) => noteNames.has(leaf(l)));
     const parts = [`Not saved to those links: ${list(links)}.`];
     if (missing.length) parts.push(`No note in this world is named ${list(missing)}: create it or correct the link.`);
-    if (noted.length) parts.push(`${list(noted)} ${noted.length === 1 ? 'has a note' : 'have notes'} with no element id yet, or of another type than the field takes.`);
-    parts.push('Then save again.');
+    // A note in the old layout resolves only links to notes that have front matter, so beside another old-layout
+    // note saving again never helps. No command is named: each one that rewrites such a note can drop a link.
+    const stuck = oldLayout && noted.length > 0;
+    if (stuck) parts.push(`This note is in the old layout and cannot link ${list(noted)}; the link on onlyworlds.com is left as it is.`);
+    else if (noted.length) parts.push(`${list(noted)} ${noted.length === 1 ? 'has a note' : 'have notes'} with no element id yet, or of another type than the field takes.`);
+    if (!stuck || missing.length) parts.push('Then save again.');
     return parts.join(' ');
 }
 
@@ -432,7 +436,7 @@ export class SaveElementCommand {
             // the fix. Upload World resolves links the same way, so it never
             // helps here and is not named (round C, 10).
             if (v2.unresolvedLinks.length > 0) {
-                new Notice(unresolvedLinksMessage([...new Set(v2.unresolvedLinks)], this.worldNoteNames(worldName)), 12000);
+                new Notice(unresolvedLinksMessage([...new Set(v2.unresolvedLinks)], this.worldNoteNames(worldName), isOldSpanNote(content)), 12000);
             }
             // A generic link field (a Pin's element) whose name matches notes of
             // more than one type is never guessed: left out, and named here.

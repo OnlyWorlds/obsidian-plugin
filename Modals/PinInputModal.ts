@@ -56,13 +56,10 @@ export class PinInputModal extends Modal {
                         const errorEl = contentEl.querySelector('.pin-error');
                         if (errorEl) errorEl.remove();
                         
-                        const error = contentEl.createEl('div', { 
+                        contentEl.createDiv({ 
                             text: 'Enter a 4-digit PIN (1000 to 9999)', 
-                            cls: 'pin-error' 
+                            cls: 'pin-error ow-pin-error' 
                         });
-                        error.style.color = 'var(--text-error)';
-                        error.style.fontSize = '0.8em';
-                        error.style.marginTop = '5px';
                     }
                 }))
             .addButton(btn => btn

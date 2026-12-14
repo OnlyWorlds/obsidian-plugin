@@ -1,5 +1,5 @@
 {
-  "about": "Pairs of elements a world folder writer refuses, and pairs it writes: the npm SDK's folder writer (folderFiles, so worldFolderFiles and convertKanka) and the Python package's write_folder. The same bytes in both repositories; both suites hold its sha256. After the collision rule (folder spec 3.2) has named every file in one type folder, two final file names that are one name under OW-18's fold (NFC, then simple case folding, both at Unicode 15.1: the SDK's foldName, the Python package's _fold_name; the collision rule compares short names by the same fold) are refused, since a case-insensitive disk may keep one file for both: the refusal names the type, the two ids in code point order and their file names as JSON text, in the words given here (a TypeError in the SDK, a ValueError in Python), and no file is written. A written case gives every file's path but world.json, in code point order. Cases written by hand.",
+  "about": "Groups of two or more elements a world folder writer refuses, and groups it writes: the npm SDK's folder writer (folderFiles, so worldFolderFiles and convertKanka) and the Python package's write_folder. The same bytes in both repositories; both suites hold its sha256. After the collision rule (folder spec 3.2) has named every file in one type folder, two final file names that are one name under OW-18's fold (NFC, then simple case folding, both at Unicode 15.1: the SDK's foldName, the Python package's _fold_name; the collision rule compares short names by the same fold) are refused, since a case-insensitive disk may keep one file for both: the refusal names the type, two ids in code point order (of the elements whose file names are one name once folded, the first two) and their file names as JSON text, in the words given here (a TypeError in the SDK, a ValueError in Python), and no file is written. A written case gives every file's path but world.json, in code point order. Cases written by hand.",
   "version": 1,
   "refused": [
     {
@@ -241,6 +241,106 @@
         }
       ],
       "message": "character element ids \"ς1\" and \"σ1\" give the file names \"bob--ς1.json\" and \"bob--σ1.json\", which are one name once folded (NFC, then simple case folding), so a case-insensitive disk (NTFS, APFS) may keep one file for both."
+    },
+    {
+      "elements": [
+        {
+          "type": "character",
+          "id": "Ab1",
+          "name": ""
+        },
+        {
+          "type": "character",
+          "id": "ab1",
+          "name": ""
+        },
+        {
+          "type": "character",
+          "id": "zz1",
+          "name": ""
+        }
+      ],
+      "message": "character element ids \"Ab1\" and \"ab1\" give the file names \"Ab1.json\" and \"ab1.json\", which are one name once folded (NFC, then simple case folding), so a case-insensitive disk (NTFS, APFS) may keep one file for both."
+    },
+    {
+      "elements": [
+        {
+          "type": "character",
+          "id": "AB1",
+          "name": ""
+        },
+        {
+          "type": "character",
+          "id": "Ab1",
+          "name": ""
+        },
+        {
+          "type": "character",
+          "id": "ab1",
+          "name": ""
+        }
+      ],
+      "message": "character element ids \"AB1\" and \"Ab1\" give the file names \"AB1.json\" and \"Ab1.json\", which are one name once folded (NFC, then simple case folding), so a case-insensitive disk (NTFS, APFS) may keep one file for both."
+    },
+    {
+      "elements": [
+        {
+          "type": "character",
+          "id": "X0000000-1111",
+          "name": "Bob"
+        },
+        {
+          "type": "character",
+          "id": "x0000000-1111",
+          "name": "Bob"
+        },
+        {
+          "type": "character",
+          "id": "bob--X0000000-1111",
+          "name": ""
+        }
+      ],
+      "message": "character element ids \"bob--X0000000-1111\" and \"x0000000-1111\" give the file names \"bob--X0000000-1111.json\" and \"bob--x0000000-1111.json\", which are one name once folded (NFC, then simple case folding), so a case-insensitive disk (NTFS, APFS) may keep one file for both."
+    },
+    {
+      "elements": [
+        {
+          "type": "character",
+          "id": "X0000000-1111",
+          "name": "Bob"
+        },
+        {
+          "type": "character",
+          "id": "x0000000-1111",
+          "name": "Bob"
+        },
+        {
+          "type": "character",
+          "id": "bob--x0000000-1111",
+          "name": ""
+        }
+      ],
+      "message": "character element ids \"bob--x0000000-1111\" and \"x0000000-1111\" give the file names \"bob--x0000000-1111.json\" and \"bob--x0000000-1111.json\", which are one name once folded (NFC, then simple case folding), so a case-insensitive disk (NTFS, APFS) may keep one file for both."
+    },
+    {
+      "elements": [
+        {
+          "type": "character",
+          "id": "X0000000-1111",
+          "name": "Bob"
+        },
+        {
+          "type": "character",
+          "id": "x0000000-1111",
+          "name": "Bob"
+        },
+        {
+          "type": "character",
+          "id": "bob--000-1111",
+          "name": ""
+        }
+      ],
+      "message": "character element ids \"X0000000-1111\" and \"bob--000-1111\" give the file names \"bob--000-1111.json\" and \"bob--000-1111.json\", which are one name once folded (NFC, then simple case folding), so a case-insensitive disk (NTFS, APFS) may keep one file for both."
     }
   ],
   "written": [
@@ -422,6 +522,48 @@
       "paths": [
         "elements/character/bob--12345678.json",
         "elements/character/bob--𝐚-12345678.json"
+      ]
+    },
+    {
+      "elements": [
+        {
+          "type": "character",
+          "id": "aaaa-11111111",
+          "name": "Bob"
+        },
+        {
+          "type": "character",
+          "id": "bbbb-11111111",
+          "name": "Bob"
+        },
+        {
+          "type": "character",
+          "id": "cccc-11111111",
+          "name": "Bob"
+        }
+      ],
+      "paths": [
+        "elements/character/bob--11111111.json",
+        "elements/character/bob--bbbb-11111111.json",
+        "elements/character/bob--cccc-11111111.json"
+      ]
+    },
+    {
+      "elements": [
+        {
+          "type": "character",
+          "id": "a1",
+          "name": ""
+        },
+        {
+          "type": "character",
+          "id": "ａ1",
+          "name": ""
+        }
+      ],
+      "paths": [
+        "elements/character/a1.json",
+        "elements/character/ａ1.json"
       ]
     }
   ]

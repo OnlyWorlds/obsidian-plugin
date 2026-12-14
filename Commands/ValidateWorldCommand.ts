@@ -1,5 +1,5 @@
 import { ValidateResultModal } from '../Modals/ValidateResultModal';
-import { App, normalizePath, Notice, PluginManifest, TFile, TFolder } from 'obsidian';
+import { App, normalizePath, Notice, PluginManifest, TFolder } from 'obsidian';
 import { WorldService, sanitizeFileName } from '../Scripts/WorldService';
 import { isSpanFormat, parseRawFrontmatterScalars } from '../vault/element-transform';
 import { elementNoteType, ownFrontmatterId, parseRawFrontmatter, unparsedNoteRefusal } from '../vault/element-file';
@@ -154,8 +154,6 @@ export class ValidateWorldCommand {
         }
         this.checkedCount++;
 
-        let idFound = false;
-        let nameFound = false;
         const lines = content.split('\n');
         const displayName = fileName.replace('.md', '');
     
@@ -228,8 +226,6 @@ export class ValidateWorldCommand {
                 if (!idValue) {
                     this.errorCount++;
                     this.errors.missingIdErrors.push(`(${category}) ${displayName} has error in Id: field is empty`);
-                } else {
-                    idFound = true;
                 }
             }
     
@@ -240,8 +236,6 @@ export class ValidateWorldCommand {
                 if (!nameValue || nameValue !== displayName) {
                     this.errorCount++;
                     this.errors.nameMismatchErrors.push(`(${category}) ${displayName} has error in Name: field does not match file name`);
-                } else {
-                    nameFound = true;
                 }
             }
         });

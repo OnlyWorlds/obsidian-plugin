@@ -17,8 +17,9 @@ import { ExportFolderCommand } from "../Commands/ExportFolderCommand";
 const DIR = path.join(__dirname, "..", "..", "test", "fixtures", "folder-writer");
 const HASH: Record<string, string> = {
 	"id-tail": "9684866e",
-	"unsafe-ids": "de446111",
-	"case-collide": "6458bd08",
+	"unsafe-ids": "e7adc2d8",
+	"case-collide": "8786bbaf",
+	"one-id-twice": "3d1b6af8",
 };
 const W = "OnlyWorlds/Worlds/W";
 const TYPE: Record<string, string> = { character: "Character", location: "Location" };
@@ -98,6 +99,24 @@ async function refused(file: string, cases: { elements: El[] }[]) {
 	}
 }
 
+/**
+ * A refused case whose elements may hold a bystander (serial 156): the ids the case's message names (its first two quoted ids) must be
+ * refused and named by a refusal, the companion written, and the number of element files must be every element not refused plus the
+ * companion. A refused element is read from its note's place (`n<i>.md`, the order the notes are seeded in).
+ */
+async function refusedByNote(file: string, cases: { elements: El[]; message?: string }[]) {
+	for (const c of cases) {
+		const r = await run([...c.elements, COMPANION]);
+		const refusedIdx = new Set(r.failed.map((f) => Number(/n(\d+)\.md$/.exec(f.path)?.[1])).filter((n) => Number.isInteger(n) && n < c.elements.length));
+		const refusedIds = new Set([...refusedIdx].map((i) => c.elements[i].id));
+		const quoted = [...(c.message ?? "").matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => JSON.parse(`"${m[1]}"`) as string).slice(0, 2);
+		const namedOk = quoted.length === 2 && quoted.every((id) => refusedIds.has(id) && named(r, id));
+		const wroteOk = r.written.includes(COMPANION_PATH) && r.written.length === c.elements.length - refusedIdx.size + 1 && !r.threw;
+		count(file + " refused", namedOk && wroteOk,
+			`refused ${show(ids(c.elements))}: message names ${show(quoted.join(" | "))}; refused ${show([...refusedIds].join(" | "))}; wrote ${show(r.written.join(","))}${r.threw ? " threw " + r.threw : ""}`);
+	}
+}
+
 test("serial 150 replay: id-tail, unsafe-ids and case-collide through Export as OnlyWorlds folder", async () => {
 	const tail = load("id-tail");
 	await written("id-tail", tail.written.map((c: any) => ({ elements: [{ id: c.id, name: c.name }], paths: [c.path] })));
@@ -110,7 +129,20 @@ test("serial 150 replay: id-tail, unsafe-ids and case-collide through Export as 
 	await refused("unsafe-ids with a name", named1.map((id) => ({ elements: [{ id, name: "Bob" }] })));
 	const collide = load("case-collide");
 	await written("case-collide", collide.written);
-	await refused("case-collide", collide.refused);
+	// Serial 156's cases hold a bystander beside the colliding elements: the standard's writer refuses the whole folder, naming the
+	// first two colliding ids; this export refuses by note and writes the rest. So a refused case here passes when the ids its message
+	// names are refused and named, no file is written for them, and every other element is written or refused by the same rule.
+	await refusedByNote("case-collide", collide.refused);
+	// Serial 156: one id under two types is written under none of them. The plugin refuses both notes by id alone before it plans a path
+	// (a person's notes, naming the notes and not the id: the standard's ruling, OW Council #2798), so only the refused cases run here; the
+	// written ones (one id twice in one type, as last given) are for a writer handed elements, which this export is not.
+	const twice = load("one-id-twice");
+	for (const c of twice.refused as { elements: El[] }[]) {
+		const r = await run([...c.elements, COMPANION]);
+		count("one-id-twice refused", JSON.stringify(r.written) === JSON.stringify([COMPANION_PATH]) && !r.threw,
+			`refused ${show(ids(c.elements))}: wrote ${show(r.written.join(","))}${r.threw ? " threw " + r.threw : ""}`);
+		count("one-id-twice named", r.failed.length >= c.elements.length && r.failed.every((f) => /another note holds the same id/.test(f.reason) || !f.reason), `named ${show(ids(c.elements))}: refusals read ${show(r.failed.map((f) => f.reason).join(" / ").slice(0, 160))}`);
+	}
 	console.log(Object.entries(tally).map(([k, v]) => `${k} ${v.pass}/${v.total}`).join(" · "));
 	for (const d of diffs) console.log("DIFF " + d);
 	assert.deepEqual(diffs, []);

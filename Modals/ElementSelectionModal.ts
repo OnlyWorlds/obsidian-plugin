@@ -65,11 +65,7 @@ export class ElementSelectionModal extends Modal {
         contentEl.empty();
 
         // Header: title + create-new button.
-        const header = contentEl.createDiv();
-        header.style.display = 'flex';
-        header.style.alignItems = 'center';
-        header.style.justifyContent = 'space-between';
-        header.style.marginBottom = '0.75em';
+        const header = contentEl.createDiv({ cls: 'ow-picker-header' });
         header.createEl('h2', {
             text: this.multi ? `Link ${this.fieldName}` : `Set ${this.fieldName}`,
         });
@@ -86,9 +82,8 @@ export class ElementSelectionModal extends Modal {
         const search = contentEl.createEl('input', {
             type: 'text',
             placeholder: `Search ${this.elementType}...`,
+            cls: 'ow-picker-search',
         });
-        search.style.width = '100%';
-        search.style.marginBottom = '0.75em';
         search.value = this.filter;
         search.addEventListener('input', () => {
             this.filter = search.value.toLowerCase();
@@ -100,15 +95,12 @@ export class ElementSelectionModal extends Modal {
 
         // Footer: Done (multi only — single closes on pick).
         if (this.multi) {
-            const footer = contentEl.createDiv();
-            footer.style.display = 'flex';
-            footer.style.justifyContent = 'flex-end';
-            footer.style.marginTop = '0.75em';
+            const footer = contentEl.createDiv({ cls: 'ow-picker-footer' });
             const done = footer.createEl('button', { text: 'Done', cls: 'mod-cta' });
             done.addEventListener('click', () => this.emitAndClose());
         }
 
-        if (!suppressAutofocus()) setTimeout(() => search.focus(), 0);
+        if (!suppressAutofocus()) window.setTimeout(() => search.focus(), 0);
     }
 
     private listContainer: HTMLDivElement;
@@ -121,10 +113,7 @@ export class ElementSelectionModal extends Modal {
         // 50vh measures the LAYOUT viewport, which iOS does not shrink for the
         // keyboard, so the cap would be wrong anyway. Let the list run long and
         // let the modal scroll it.
-        if (!Platform.isMobile) {
-            c.style.maxHeight = '50vh';
-            c.style.overflowY = 'auto';
-        }
+        if (!Platform.isMobile) c.addClass('ow-picker-list');
 
         const matches = this.elements.filter((e) =>
             !this.filter || e.name.toLowerCase().includes(this.filter)
@@ -154,7 +143,7 @@ export class ElementSelectionModal extends Modal {
                 );
             } else {
                 // Single link: radio-style. Show current with a check; pick sets + closes.
-                if (checked) row.nameEl.style.fontWeight = '600';
+                if (checked) row.nameEl.addClass('ow-name-strong');
                 row.addButton((b) =>
                     b.setButtonText(checked ? 'Linked ✓' : 'Set').onClick(() => {
                         this.selectedIds = new Set([element.id]);
@@ -182,7 +171,7 @@ export class ElementSelectionModal extends Modal {
             async (worldName, category, elementName) => {
                 await new CreateElementCommand(this.app, this.manifest, this.worldService)
                     .execute(category, elementName, worldName, false);
-                await new Promise((resolve) => setTimeout(resolve, 500));
+                await new Promise((resolve) => window.setTimeout(resolve, 500));
                 await this.refreshElementList();
             },
             this.worldService,

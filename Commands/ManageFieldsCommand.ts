@@ -5,8 +5,6 @@ import {
 	headingToFieldKey,
 	parseElementBody,
 	buildElementBody,
-	isExtensionKey,
-	stripExtensionPrefix,
 	normalizeCategory,
 	getCategorySchema,
 	isEmptyFieldValue,
@@ -135,7 +133,6 @@ export class ManageFieldsCommand {
 		const content = await this.app.vault.read(file);
 		// A dialog opened before the note became known of: still refused.
 		if (refusedForKnownOf(content)) return;
-		const fmBlock = extractFrontmatterBlock(content);
 		// The fields are rebuilt; the generated section goes back last as it was.
 		const { body, section } = ownBody(content);
 		const parsed = parseElementBody(body, category);
@@ -288,14 +285,9 @@ export class ManageFieldsCommand {
 	}
 }
 
-// Both delegate to splitNote/joinNote (element-transform), the single place that
+// The helpers here delegate to splitNote/joinNote (element-transform), the single place that
 // knows where frontmatter ends. They tolerate a block that does not start at
 // byte 0 — see the corruption note on splitNote — and re-emit it correctly.
-function extractFrontmatterBlock(content: string): string {
-	const fm = splitNote(content).frontmatter;
-	return fm ? `${fm}\n` : '';
-}
-
 /** The body less the spine list's generated section, and that section as it was ("" when the note has none). */
 function ownBody(content: string): { body: string; section: string } {
 	return withoutDependsOn(splitNote(content).body);

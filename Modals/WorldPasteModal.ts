@@ -15,10 +15,7 @@ export class WorldPasteModal extends Modal {
         
         // Add subtext under the header
         const subtext = contentEl.createEl('p', { text: 'Paste a JSON world data object here. It will additively overwrite any existing world that has the same API key. ' });
-        subtext.style.fontSize = '0.9em';
-        subtext.style.color = 'var(--text-muted)';
-        subtext.style.marginBottom = '15px';
-        subtext.style.marginTop = '5px';
+        subtext.addClass('ow-paste-subtext');
 
         // Create a textarea element with specific class
         let inputArea = contentEl.createEl('textarea', {
@@ -64,7 +61,7 @@ export class WorldPasteModal extends Modal {
         try {
             JSON.parse(str);
             return true; // Simplified for brevity, implement actual validation logic as needed
-        } catch (e) {
+        } catch {
             return false;
         }
     }

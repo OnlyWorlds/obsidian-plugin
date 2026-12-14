@@ -2018,6 +2018,9 @@ export function apiDataToFrontmatter(
 		if (key === LEFT_OUT_SEAL_KEY) continue; // the seal: written below, with the values it came with
 		if (writesAsSection(key, value, category, [...Object.keys(data), ...(opts.siblingKeys ?? [])])) continue;
 		if (isExtensionKey(key)) {
+			// An extension key that holds null says what the key left out says: unset (the standard's ruling `extension-null-is-unset`, folder format 0.3.31, serial 158). A reader
+			// reads the two alike, so the note gets no line for it. A line a PERSON emptied by hand (`x_mood:`) is another act and still reads as a clear.
+			if (value === null) continue;
 			// Verbatim, kept even when empty (R3 exception); a whole value of
 			// element ids is written as links (3.13.0, extensionLinksOut).
 			content[key] = extensionLinksOut(value, resolve, opts.resolveIdToRealName);
@@ -2298,7 +2301,7 @@ export function spanLabelToKey(label: string): string {
 		.trim()
 		.replace(/([a-z])([A-Z])/g, "$1_$2")
 		.toLowerCase()
-		.replace(/[\s\-]+/g, "_")
+		.replace(/[\s-]+/g, "_")
 		.replace(/_+/g, "_");
 }
 

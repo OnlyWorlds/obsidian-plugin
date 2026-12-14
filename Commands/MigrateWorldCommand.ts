@@ -318,13 +318,13 @@ class WorldPickModal extends Modal {
 		const { contentEl } = this;
 		contentEl.empty();
 		contentEl.createEl('h2', { text: 'Migrate world notes to frontmatter' });
-		const p = contentEl.createEl('p', {
+		contentEl.createEl('p', {
 			text:
 				'Converts this world\'s element notes from the old span format to YAML frontmatter. ' +
 				'A full backup is made first (OW-backup-<world>-<timestamp>/). Running again is safe — ' +
 				'already-migrated notes are skipped.',
+			cls: 'ow-dialog-small',
 		});
-		p.style.fontSize = '0.9em';
 		for (const world of this.worlds) {
 			new Setting(contentEl).setName(world).addButton((b) =>
 				b

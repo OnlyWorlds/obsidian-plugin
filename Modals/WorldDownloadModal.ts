@@ -82,39 +82,28 @@ export class WorldDownloadModal extends Modal {
         }
 
         // Add description text
-        const description = contentEl.createEl('p', {
+        contentEl.createEl('p', {
             text: "Paste a write key or a read key from the world's Access page. A read key needs no PIN.",
+            cls: 'ow-dialog-desc',
         });
-        description.style.fontSize = '0.9em';
-        description.style.marginBottom = '15px';
 
         // API Key Input Section
-        const keyLabel = contentEl.createEl('label', { text: 'API key' });
-        keyLabel.style.display = 'block';
-        keyLabel.style.marginBottom = '4px';
-        keyLabel.style.fontWeight = 'bold';
+        contentEl.createEl('label', { text: 'API key', cls: 'ow-field-label' });
         
         const keyInput = contentEl.createEl('input', {
             type: 'text',
             placeholder: '',
-            cls: 'api-key-input'
+            cls: 'api-key-input ow-field-input'
         });
-        keyInput.style.width = '100%';
-        keyInput.style.marginBottom = '15px';
 
         // PIN Input Section
-        const pinLabel = contentEl.createEl('label', { text: 'PIN' });
-        pinLabel.style.display = 'block';
-        pinLabel.style.marginBottom = '4px';
-        pinLabel.style.fontWeight = 'bold';
+        const pinLabel = contentEl.createEl('label', { text: 'PIN', cls: 'ow-field-label' });
         
         const pinInput = contentEl.createEl('input', {
             type: 'password',
             placeholder: '',
-            cls: 'pin-input'
+            cls: 'pin-input ow-field-input ow-field-last'
         });
-        pinInput.style.width = '100%';
-        pinInput.style.marginBottom = '20px';
         
         // Add min/max attributes for 4-digit validation
         pinInput.setAttribute('min', '1000');
@@ -131,21 +120,16 @@ export class WorldDownloadModal extends Modal {
 
         // Live: a read-only key needs no PIN — grey the PIN field out so the UX
         // reads "you don't need this" rather than blocking on a PIN they lack.
-        const pinHint = contentEl.createEl('p', { text: '' });
-        pinHint.style.fontSize = '0.8em';
-        pinHint.style.marginTop = '-14px';
-        pinHint.style.marginBottom = '15px';
-        pinHint.style.color = 'var(--text-muted)';
+        const pinHint = contentEl.createEl('p', { text: '', cls: 'ow-pin-hint' });
         const syncPinState = () => {
             const pinless = isPinlessReadKey(keyInput.value);
             pinInput.disabled = pinless;
-            pinInput.style.opacity = pinless ? '0.4' : '1';
+            pinInput.toggleClass('ow-faded', pinless);
+            pinLabel.toggleClass('ow-faded', pinless);
             if (pinless) {
                 pinInput.value = '';
-                pinLabel.style.opacity = '0.4';
                 pinHint.setText('Read-only key — no PIN needed.');
             } else {
-                pinLabel.style.opacity = '1';
                 pinHint.setText('');
             }
         };
@@ -153,10 +137,7 @@ export class WorldDownloadModal extends Modal {
         syncPinState();
 
         // Button Container
-        const buttonContainer = contentEl.createEl('div');
-        buttonContainer.style.display = 'flex';
-        buttonContainer.style.justifyContent = 'space-between';
-        buttonContainer.style.marginTop = '20px';
+        const buttonContainer = contentEl.createDiv({ cls: 'ow-button-row' });
         
         // Cancel Button
         const cancelButton = buttonContainer.createEl('button', { text: 'Cancel' });
@@ -166,8 +147,7 @@ export class WorldDownloadModal extends Modal {
         });
         
         // Import Button
-        const importButton = buttonContainer.createEl('button', { text: 'Download' });
-        importButton.style.marginLeft = '8px';
+        const importButton = buttonContainer.createEl('button', { text: 'Download', cls: 'ow-button-gap' });
         importButton.addEventListener('click', () => {
             this.validateAndSubmit(keyInput.value, pinInput.value);
         });

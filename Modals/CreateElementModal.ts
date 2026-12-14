@@ -26,15 +26,11 @@ export class CreateElementModal extends Modal {
         contentEl.addClass('create-element-modal');
 
         // World Selection Section
-        const worldLabel = contentEl.createEl('label', { text: 'World' });
-        worldLabel.style.display = 'block';
-        worldLabel.style.marginBottom = '4px';
-        worldLabel.style.fontWeight = 'bold';
+        contentEl.createEl('label', { text: 'World', cls: 'ow-field-label' });
         
         const worldFolders = await this.getWorldFolders();
         const worldDropdown = new DropdownComponent(contentEl);
-        worldDropdown.selectEl.style.width = '100%';
-        worldDropdown.selectEl.style.marginBottom = '15px';
+        worldDropdown.selectEl.addClass('ow-field-input');
 
         worldFolders.forEach(folder => {
             worldDropdown.addOption(folder, folder);
@@ -50,18 +46,13 @@ export class CreateElementModal extends Modal {
         }
 
         // Category Selection Section (with autocomplete)
-        const categoryLabel = contentEl.createEl('label', { text: 'Category' });
-        categoryLabel.style.display = 'block';
-        categoryLabel.style.marginBottom = '4px';
-        categoryLabel.style.fontWeight = 'bold';
+        contentEl.createEl('label', { text: 'Category', cls: 'ow-field-label' });
         
         const categoryInput = contentEl.createEl('input', {
             type: 'text',
             placeholder: 'Type to select a category...',
-            cls: 'create-element-category-input'
+            cls: 'create-element-category-input ow-field-input'
         });
-        categoryInput.style.width = '100%';
-        categoryInput.style.marginBottom = '15px';
 
         // Create datalist for autocomplete
         const dataListId = 'categories-list';
@@ -80,24 +71,16 @@ export class CreateElementModal extends Modal {
         }
 
         // Element Name Section
-        const nameLabel = contentEl.createEl('label', { text: 'Element name' });
-        nameLabel.style.display = 'block';
-        nameLabel.style.marginBottom = '4px';
-        nameLabel.style.fontWeight = 'bold';
+        contentEl.createEl('label', { text: 'Element name', cls: 'ow-field-label' });
         
         const nameInput = contentEl.createEl('input', {
             type: 'text',
             placeholder: 'Enter element name...',
-            cls: 'create-element-name-input'
+            cls: 'create-element-name-input ow-field-input ow-field-last'
         });
-        nameInput.style.width = '100%';
-        nameInput.style.marginBottom = '20px';
 
         // Button Container
-        const buttonContainer = contentEl.createEl('div');
-        buttonContainer.style.display = 'flex';
-        buttonContainer.style.justifyContent = 'space-between';
-        buttonContainer.style.marginTop = '20px';
+        const buttonContainer = contentEl.createDiv({ cls: 'ow-button-row' });
         
         // Cancel Button
         const cancelButton = buttonContainer.createEl('button', { text: 'Cancel' });
@@ -106,8 +89,7 @@ export class CreateElementModal extends Modal {
         });
         
         // Create Button
-        const createButton = buttonContainer.createEl('button', { text: 'Create' });
-        createButton.style.marginLeft = '8px';
+        const createButton = buttonContainer.createEl('button', { text: 'Create', cls: 'ow-button-gap' });
         createButton.addEventListener('click', () => {
             const selectedCategory = this.validateCategory(categoryInput.value, categories, dataListEl);
             if (selectedCategory) {
