@@ -1,7 +1,7 @@
 {
 	"id": "onlyworlds-builder",
 	"name": "OnlyWorlds Builder",
-	"version": "3.32.3",
+	"version": "3.32.4",
 	"minAppVersion": "1.4.0",
 	"description": "Build and sync OnlyWorlds worlds as notes in your vault.",
 	"author": "Titus",
