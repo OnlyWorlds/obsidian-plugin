@@ -36,7 +36,7 @@ const SPAN = (id: string, name: string, text: string, indent = "") =>
 	`${indent}- <span class="text-field" data-tooltip="Text">Name</span>: ${name}\n` +
 	`${indent}- <span class="text-field" data-tooltip="Text">Description</span>: ${text}\n`;
 
-type MigrationReport = { converted: string[]; skipped: string[]; failed: { path: string; reason: string }[]; unresolvedLinks: { path: string; names: string[] }[] };
+type MigrationReport = { converted: string[]; skipped: string[]; failed: { path: string; reason: string }[] };
 
 async function migrate(app: App): Promise<MigrationReport | null> {
 	__modals.length = 0;
@@ -155,16 +155,16 @@ test("★ Upload world sends a note with its own id under that id, though its pr
 
 // --- 4 Migrate's links reach every readable old note ------------------------------------
 
-test("★ Migrate resolves a link to an old note it leaves for the person, as before", async () => {
+test("★ Migrate finds a link to an old note it leaves for the person, and leaves the linking note too: that note has no type, so the link cannot be carried", async () => {
 	const { app, vault } = makeApp();
+	const ana = `## Base\n${ID_LINE(A)}\n- <span class="text-field" data-tooltip="Text">Name</span>: Ana\n- <span class="link-field" data-tooltip="Single Location">Location</span>: [[Home]]\n`;
 	await seedAll(vault, {
-		[`${E}/Character/Ana.md`]: `## Base\n${ID_LINE(A)}\n- <span class="text-field" data-tooltip="Text">Name</span>: Ana\n- <span class="link-field" data-tooltip="Single Location">Location</span>: [[Home]]\n`,
+		[`${E}/Character/Ana.md`]: ana,
 		[`${E}/Places/Home.md`]: SPAN(B, "Home", "Where Ana lives."),
 	});
-	const r = await migrate(app);
-	assert.deepEqual(r?.converted, [`${E}/Character/Ana.md`], JSON.stringify(r));
-	assert.deepEqual(r?.unresolvedLinks, [], JSON.stringify(r?.unresolvedLinks));
-	assert.match(vault.contentAt(`${E}/Character/Ana.md`) ?? "", /^location: .*Home/m, vault.contentAt(`${E}/Character/Ana.md`));
+	await migrate(app);
+	assert.equal(vault.contentAt(`${E}/Character/Ana.md`), ana, "converted with a link today's reader cannot follow");
+	assert.ok(__notices.some((n) => n.includes("Ana.md") && n.includes("Home is outside the type folders") && n.includes("Places/Home.md")), __notices.join(" | "));
 });
 
 // --- 5 front matter the line-keeping edit cannot keep: refused, never rebuilt ------------
