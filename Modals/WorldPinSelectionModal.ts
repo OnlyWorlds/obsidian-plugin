@@ -23,21 +23,16 @@ export class WorldPinSelectionModal extends Modal {
 
         // Add description text
         const description = contentEl.createEl('p');
-        description.innerHTML = `Select the world to export, then enter your OnlyWorlds PIN to verify permission.`;
-        description.style.fontSize = '0.9em';
-        description.style.marginBottom = '15px';
+        description.setText(`Select the world to export, then enter your OnlyWorlds PIN to verify permission.`);
+        description.addClass('ow-dialog-desc');
 
         // World Selection Section
-        const worldLabel = contentEl.createEl('label', { text: 'World' });
-        worldLabel.style.display = 'block';
-        worldLabel.style.marginBottom = '4px';
-        worldLabel.style.fontWeight = 'bold';
+        contentEl.createEl('label', { text: 'World', cls: 'ow-field-label' });
         
         const worldFolders = this.worlds ?? await this.getWorldFolders();
         const dropdown = new DropdownComponent(contentEl);
         dropdown.selectEl.addClass('pin-selection-dropdown');
-        dropdown.selectEl.style.width = '100%';
-        dropdown.selectEl.style.marginBottom = '15px';
+        dropdown.selectEl.addClass('ow-field-input');
 
         worldFolders.forEach(folder => {
             dropdown.addOption(folder, folder);
@@ -50,18 +45,13 @@ export class WorldPinSelectionModal extends Modal {
         }
 
         // PIN Input Section
-        const pinLabel = contentEl.createEl('label', { text: 'PIN' });
-        pinLabel.style.display = 'block';
-        pinLabel.style.marginBottom = '4px';
-        pinLabel.style.fontWeight = 'bold';
+        contentEl.createEl('label', { text: 'PIN', cls: 'ow-field-label' });
         
         const input = contentEl.createEl('input', {
             type: 'password',
             placeholder: '',
-            cls: 'pin-selection-input'
+            cls: 'pin-selection-input ow-field-input ow-field-last'
         });
-        input.style.width = '100%';
-        input.style.marginBottom = '20px';
         
         // Add min/max attributes for 4-digit validation
         input.setAttribute('min', '1000');
@@ -77,10 +67,7 @@ export class WorldPinSelectionModal extends Modal {
         });
 
         // Button Container
-        const buttonContainer = contentEl.createEl('div');
-        buttonContainer.style.display = 'flex';
-        buttonContainer.style.justifyContent = 'space-between';
-        buttonContainer.style.marginTop = '20px';
+        const buttonContainer = contentEl.createDiv({ cls: 'ow-button-row' });
         
         // Cancel Button
         const cancelButton = buttonContainer.createEl('button', { text: 'Cancel' });
@@ -89,8 +76,7 @@ export class WorldPinSelectionModal extends Modal {
         });
         
         // Export Button
-        const exportButton = buttonContainer.createEl('button', { text: 'Validate' });
-        exportButton.style.marginLeft = '8px';
+        const exportButton = buttonContainer.createEl('button', { text: 'Validate', cls: 'ow-button-gap' });
         exportButton.addEventListener('click', () => {
             this.validateAndSubmit(input.value, dropdown.getValue());
         });

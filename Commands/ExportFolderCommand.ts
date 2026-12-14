@@ -428,7 +428,7 @@ export class ExportFolderCommand {
 			const payload = { ...el.payload };
 			if (typeof payload[bodyField] === "string") {
 				payload[bodyField] = wikilinksToOwMentions(
-					payload[bodyField] as string,
+					payload[bodyField],
 					(n) => {
 						const dest = this.app.metadataCache.getFirstLinkpathDest(n, el.path);
 						const picked = dest ? byPath.get(dest.path) : undefined;
@@ -566,9 +566,7 @@ export class ExportFolderCommand {
 		destDir: string,
 		plan: { files: PlannedFile[]; failed: { path: string; reason: string }[]; hidden: number; idNote: string | null; records: RecordsPlan | null }
 	): Promise<void> {
-		// eslint-disable-next-line @typescript-eslint/no-var-requires
 		const fs = require("fs/promises") as typeof import("fs/promises");
-		// eslint-disable-next-line @typescript-eslint/no-var-requires
 		const path = require("path") as typeof import("path");
 
 		const target = joinExternal(destDir, folderName, path.sep);
@@ -691,7 +689,6 @@ async function pickDirectoryNative(): Promise<string | null> {
 /** require() that never throws — returns undefined if the module isn't present. */
 function tryRequire(id: string): any {
 	try {
-		// eslint-disable-next-line @typescript-eslint/no-var-requires
 		return require(id);
 	} catch {
 		return undefined;
@@ -708,10 +705,10 @@ class WorldPickModal extends Modal {
 		const { contentEl } = this;
 		contentEl.empty();
 		contentEl.createEl("h2", { text: "Export as OnlyWorlds folder" });
-		const p = contentEl.createEl("p", {
+		contentEl.createEl("p", {
 			text: "Pick a world to export as a conformant OnlyWorlds folder.",
+			cls: "ow-dialog-small",
 		});
-		p.style.fontSize = "0.9em";
 		for (const world of this.worlds) {
 			new Setting(contentEl).setName(world).addButton((b) =>
 				b
@@ -825,17 +822,17 @@ class PastePathModal extends Modal {
 		const { contentEl } = this;
 		contentEl.empty();
 		contentEl.createEl("h2", { text: "Paste destination folder" });
-		const p = contentEl.createEl("p", {
+		contentEl.createEl("p", {
 			text:
 				"No system folder picker was available. Paste the ABSOLUTE path of the " +
 				"destination folder (e.g. your Atlas root).",
+			cls: "ow-dialog-small",
 		});
-		p.style.fontSize = "0.9em";
 
 		new Setting(contentEl).setName("Absolute path").addText((t) => {
 			t.setPlaceholder("C:\\Users\\you\\Desktop\\TESTOWFOLDER\\onlyworlds-atlas");
 			t.onChange((v) => (this.value = v.trim()));
-			t.inputEl.style.width = "100%";
+			t.inputEl.addClass("ow-full-width");
 		});
 
 		new Setting(contentEl)
@@ -895,8 +892,7 @@ class ExportReportModal extends Modal {
 		where.createEl("strong", { text: "Folder: " });
 		where.appendText(this.dest.display);
 
-		const next = contentEl.createEl("p");
-		next.style.fontSize = "0.9em";
+		const next = contentEl.createEl("p", { cls: "ow-dialog-small" });
 		if (this.dest.kind === "external") {
 			next.appendText("Open Atlas to see it — if you wrote into your Atlas root, it appears on next open.");
 		} else {

@@ -305,7 +305,7 @@ export class WorldService {
                             return numberedName; // Same world, use this name
                         }
                     }
-                } catch (error) {
+                } catch {
                     // If can't read, continue to next number
                 }
             }

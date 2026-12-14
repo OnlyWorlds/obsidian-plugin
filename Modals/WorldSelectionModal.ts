@@ -18,21 +18,16 @@ export class WorldSelectionModal extends Modal {
 
         // Add description text
         const description = contentEl.createEl('p');
-        description.innerHTML = `Select the world to copy.`;
-        description.style.fontSize = '0.9em';
-        description.style.marginBottom = '15px';
+        description.setText(`Select the world to copy.`);
+        description.addClass('ow-dialog-desc');
 
         // World Selection Section
-        const worldLabel = contentEl.createEl('label', { text: 'World' });
-        worldLabel.style.display = 'block';
-        worldLabel.style.marginBottom = '4px';
-        worldLabel.style.fontWeight = 'bold';
+        contentEl.createEl('label', { text: 'World', cls: 'ow-field-label' });
         
         const worldFolders = await this.getWorldFolders();
         const dropdown = new DropdownComponent(contentEl);
         dropdown.selectEl.addClass('world-selection-dropdown');
-        dropdown.selectEl.style.width = '100%';
-        dropdown.selectEl.style.marginBottom = '15px';
+        dropdown.selectEl.addClass('ow-field-input');
 
         worldFolders.forEach(folder => {
             dropdown.addOption(folder, folder);
@@ -42,10 +37,7 @@ export class WorldSelectionModal extends Modal {
         }
 
         // Button Container
-        const buttonContainer = contentEl.createEl('div');
-        buttonContainer.style.display = 'flex';
-        buttonContainer.style.justifyContent = 'space-between';
-        buttonContainer.style.marginTop = '20px';
+        const buttonContainer = contentEl.createDiv({ cls: 'ow-button-row' });
         
         // Cancel Button
         const cancelButton = buttonContainer.createEl('button', { text: 'Cancel' });
@@ -54,8 +46,7 @@ export class WorldSelectionModal extends Modal {
         });
         
         // Validate Button
-        const validateButton = buttonContainer.createEl('button', { text: 'Validate' });
-        validateButton.style.marginLeft = '8px';
+        const validateButton = buttonContainer.createEl('button', { text: 'Validate', cls: 'ow-button-gap' });
         validateButton.addEventListener('click', () => {
             this.close();
             this.onChoose(dropdown.getValue());

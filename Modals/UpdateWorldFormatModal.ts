@@ -59,10 +59,7 @@ export class UpdateWorldFormatModal extends Modal {
 		ul.createEl('li', { text: `Existing text is never deleted — only moved` });
 
 		if (review.length) {
-			const warn = contentEl.createDiv();
-			warn.style.borderLeft = '3px solid var(--text-warning)';
-			warn.style.padding = '8px 12px';
-			warn.style.margin = '12px 0';
+			const warn = contentEl.createDiv({ cls: 'ow-warning-block' });
 			warn.createEl('strong', { text: `${review.length} note(s) skipped. Check these yourself` });
 			// The paragraph explains only the notes listed by their path. A note with a sentence of its own
 			// (an open code fence, the plugin's old layout) says its reason on its own line.
@@ -96,8 +93,7 @@ export class UpdateWorldFormatModal extends Modal {
 			}
 		}
 
-		const row = contentEl.createDiv();
-		row.style.marginTop = '16px';
+		const row = contentEl.createDiv({ cls: 'ow-format-row' });
 		const go = row.createEl('button', { text: `Update ${willChange.length} note(s)` });
 		go.classList.add('mod-cta');
 		go.disabled = willChange.length === 0;
@@ -105,8 +101,7 @@ export class UpdateWorldFormatModal extends Modal {
 			this.close();
 			this.onConfirm();
 		});
-		const cancel = row.createEl('button', { text: 'Cancel' });
-		cancel.style.marginLeft = '8px';
+		const cancel = row.createEl('button', { text: 'Cancel', cls: 'ow-button-gap' });
 		cancel.addEventListener('click', () => this.close());
 		applyMobileModal(this);
 	}

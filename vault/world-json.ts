@@ -90,7 +90,11 @@ export const WORLD_MD_LINES: readonly WorldLine[] = [
 // 0.3.17 to 0.3.28 came in release by release before it (the hidden and trim
 // marks, too-deep files, the id tail and the file names a writer refuses, the
 // world's own fields).
-export const FOLDER_FORMAT_VERSION = "0.3.29";
+// 0.3.31 since schema-dist serial 158: an extension key that holds null reads as the key left out (the writer of a note makes no line for it). 0.3.30 since schema-dist serial 156: the 22 device names are the whole list, an id given twice in one type is one
+// element as last given, one id under two types is written under none, and a collision group names at least its first two
+// by code point. This plugin's export refuses two notes of one id before it plans a path (ExportFolderCommand.ts), so it is
+// not a writer handed elements for those two rules; the stamp moves with the replay of the three files.
+export const FOLDER_FORMAT_VERSION = "0.3.31";
 
 /**
  * The `exported_as` line (spec §4.2, v0.3.9): which slice of the world this

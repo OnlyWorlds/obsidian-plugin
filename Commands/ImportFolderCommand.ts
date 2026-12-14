@@ -1,4 +1,4 @@
-import { App, Modal, Notice, Setting, TFile, TFolder, normalizePath } from "obsidian";
+import { App, Modal, Notice, Setting, TFile, normalizePath } from "obsidian";
 import { ownFrontmatterId, pickNoteForId, writeElement } from "../vault/element-file";
 import { mayBeElementNote } from "../vault/category-folder";
 import { recordHeldLinks } from "../vault/held-links";
@@ -154,7 +154,6 @@ export class ImportFolderCommand {
 		// The folder is one safe path segment of the name;
 		// the world keeps its real name in World.md and on export.
 		const targetWorld = safeWorldFolderName(worldName);
-		const worldFolderPath = normalizePath(`OnlyWorlds/Worlds/${targetWorld}`);
 		const existingId = await this.readWorldIdMarker(targetWorld);
 		if (existingId && existingId !== worldId) {
 			new Notice(
@@ -278,7 +277,7 @@ export class ImportFolderCommand {
 					// its `(1)` basename, never the bare name two notes share
 					// (round C, 3): `[[Twin (1)|Twin]]`, the label kept.
 					payload[bodyField] = owMentionsToWikilinks(
-						payload[bodyField] as string,
+						payload[bodyField],
 						(i) => {
 							const ref = idIndex.get(i);
 							const note = idToName.get(i);
@@ -517,12 +516,12 @@ class FolderPickModal extends Modal {
 		const { contentEl } = this;
 		contentEl.empty();
 		contentEl.createEl("h2", { text: "Import OnlyWorlds folder" });
-		const p = contentEl.createEl("p", {
+		contentEl.createEl("p", {
 			text:
 				"Pick a folder (one containing a world.json) to import as frontmatter notes. " +
 				"Existing notes are never overwritten — matching ids are skipped.",
+			cls: "ow-dialog-small",
 		});
-		p.style.fontSize = "0.9em";
 		for (const dir of this.candidates) {
 			new Setting(contentEl).setName(dir || "(vault root)").addButton((b) =>
 				b

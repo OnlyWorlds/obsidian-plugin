@@ -1,5 +1,5 @@
 {
-  "about": "Element ids a world folder writer refuses and ids it writes: the npm SDK's folder writer (worldFolderFiles, convertKanka) and the Python package's write_folder. The same bytes in both repositories; both suites hold its sha256. An id is refused when used as <id>.json it would not be one plain file name: it is empty, it holds / or a backslash, it holds a colon (on Windows C:evil.json is a path on drive C), it holds a control character U+0000 to U+001F, or it is . or .. (checked in that order), or a world file's name check refuses the one segment <id>.json (<>\"|?*, every other control character, a Windows device name; folder spec §3.2), so a folder that writes always packs, whatever the name, since the collision rule can fall back to the full id. A refusal names the type, the id as JSON text and the why given here; no file is written. A written case gives the file's path. Cases written by hand.",
+  "about": "Element ids a world folder writer refuses and ids it writes: the npm SDK's folder writer (worldFolderFiles, convertKanka) and the Python package's write_folder. The same bytes in both repositories; both suites hold its sha256. An id is refused when used as <id>.json it would not be one plain file name: it is empty, it holds / or a backslash, it holds a colon (on Windows C:evil.json is a path on drive C), it holds a control character U+0000 to U+001F, or it is . or .. (checked in that order), or a world file's name check refuses the one segment <id>.json (<>\"|?*, every other control character, a Windows device name (the 22: CON, PRN, AUX, NUL, COM1 to COM9 and LPT1 to LPT9, compared with the part of the base name before its first dot, its ASCII letters in upper case, and no other: COM0, LPT0 and the forms ending in a superscript one, two or three are written), half of a surrogate pair, whose cases are in lone-surrogate-ids.cases.json; folder spec §3.2), so a folder that writes always packs, whatever the name, since the collision rule can fall back to the full id. A refusal names the type, the id as JSON text and the why given here; no file is written. A written case gives the file's path. Cases written by hand.",
   "version": 1,
   "refused": [
     {
@@ -121,6 +121,81 @@
       "id": "a*b-longer-id",
       "name": "Bob",
       "why": "as \"a*b-longer-id.json\" it holds a reserved or control character"
+    },
+    {
+      "id": "a<b",
+      "name": "",
+      "why": "as \"a<b.json\" it holds a reserved or control character"
+    },
+    {
+      "id": "a>b",
+      "name": "",
+      "why": "as \"a>b.json\" it holds a reserved or control character"
+    },
+    {
+      "id": "a\"b",
+      "name": "",
+      "why": "as \"a\\\"b.json\" it holds a reserved or control character"
+    },
+    {
+      "id": "a|b",
+      "name": "",
+      "why": "as \"a|b.json\" it holds a reserved or control character"
+    },
+    {
+      "id": "a|b",
+      "name": "Bob",
+      "why": "as \"a|b.json\" it holds a reserved or control character"
+    },
+    {
+      "id": "c-",
+      "name": "",
+      "why": "as \"c-.json\" it holds a reserved or control character"
+    },
+    {
+      "id": "c-",
+      "name": "",
+      "why": "as \"c-.json\" it holds a reserved or control character"
+    },
+    {
+      "id": "nul",
+      "name": "",
+      "why": "as \"nul.json\" it is a Windows device name"
+    },
+    {
+      "id": "prn",
+      "name": "",
+      "why": "as \"prn.json\" it is a Windows device name"
+    },
+    {
+      "id": "aux",
+      "name": "",
+      "why": "as \"aux.json\" it is a Windows device name"
+    },
+    {
+      "id": "com1",
+      "name": "",
+      "why": "as \"com1.json\" it is a Windows device name"
+    },
+    {
+      "id": "lpt9",
+      "name": "",
+      "why": "as \"lpt9.json\" it is a Windows device name"
+    },
+    {
+      "id": "con.txt",
+      "name": "",
+      "why": "as \"con.txt.json\" it is a Windows device name"
+    },
+    {
+      "id": "nul.tar.gz",
+      "name": "Bob",
+      "why": "as \"nul.tar.gz.json\" it is a Windows device name"
+    },
+    {
+      "id": "nul.",
+      "name": "",
+      "why": "as \"nul..json\" it is a Windows device name"
     }
   ],
   "written": [
@@ -148,6 +223,61 @@
       "id": "a.",
       "name": "",
       "path": "elements/character/a..json"
+    },
+    {
+      "id": "abc�",
+      "name": "",
+      "path": "elements/character/abc�.json"
+    },
+    {
+      "id": "abc😀",
+      "name": "",
+      "path": "elements/character/abc😀.json"
+    },
+    {
+      "id": "com0",
+      "name": "",
+      "path": "elements/character/com0.json"
+    },
+    {
+      "id": "console",
+      "name": "",
+      "path": "elements/character/console.json"
+    },
+    {
+      "id": "com10",
+      "name": "",
+      "path": "elements/character/com10.json"
+    },
+    {
+      "id": "nul-x",
+      "name": "",
+      "path": "elements/character/nul-x.json"
+    },
+    {
+      "id": "a.con",
+      "name": "",
+      "path": "elements/character/a.con.json"
+    },
+    {
+      "id": "com¹",
+      "name": "",
+      "path": "elements/character/com¹.json"
+    },
+    {
+      "id": "lpt³",
+      "name": "",
+      "path": "elements/character/lpt³.json"
+    },
+    {
+      "id": "com²",
+      "name": "Bob",
+      "path": "elements/character/bob--com².json"
+    },
+    {
+      "id": "lpt0",
+      "name": "",
+      "path": "elements/character/lpt0.json"
     }
   ]
 }

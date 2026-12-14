@@ -1,3 +1,4 @@
 test/fixtures/folder-writer/*.json -text
 vault/server-fields.json -text
 test/fixtures/folder-reader/*.json -text
+test/fixtures/folder-reader/**/*.json -text

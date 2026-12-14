@@ -1,0 +1,85 @@
+{
+  "about": "Two world folders and four pairs of element bodies, each with whether a comparer counts the two the same, the rule under the README's \"Reading schema.json\": an extension key that holds null says what the key left out says, unset, and a reader reads the two alike. Only null reads so: an extension key that holds an empty string, an empty list or an empty object holds a value. In `folders`, `a` and `b` are world folders, each a path from this file's folder; the two differ only in one element file, whose `x_properties` and `x_mood` hold null in `with-null` and are left out in `absent`. In `bodies`, `a` and `b` are the same element's body, differing in `x_mood`, a key no profile reads, so its values differ as written. A comparer passes a case when its answer is the case's `equal`. Cases written by hand.",
+  "version": 1,
+  "folders": [
+    {
+      "name": "two extension keys that hold null, against the same keys left out",
+      "a": "null-extension-key/with-null",
+      "b": "null-extension-key/absent",
+      "equal": true
+    }
+  ],
+  "bodies": [
+    {
+      "name": "an extension key that holds an empty string holds a value",
+      "a": {
+        "id": "0199b000-0000-7000-8000-0000000000c1",
+        "type": "character",
+        "name": "Kassad",
+        "description": "A soldier.",
+        "x_mood": ""
+      },
+      "b": {
+        "id": "0199b000-0000-7000-8000-0000000000c1",
+        "type": "character",
+        "name": "Kassad",
+        "description": "A soldier."
+      },
+      "equal": false
+    },
+    {
+      "name": "an extension key that holds an empty list holds a value",
+      "a": {
+        "id": "0199b000-0000-7000-8000-0000000000c1",
+        "type": "character",
+        "name": "Kassad",
+        "description": "A soldier.",
+        "x_mood": []
+      },
+      "b": {
+        "id": "0199b000-0000-7000-8000-0000000000c1",
+        "type": "character",
+        "name": "Kassad",
+        "description": "A soldier."
+      },
+      "equal": false
+    },
+    {
+      "name": "an extension key that holds an empty object holds a value",
+      "a": {
+        "id": "0199b000-0000-7000-8000-0000000000c1",
+        "type": "character",
+        "name": "Kassad",
+        "description": "A soldier.",
+        "x_mood": {}
+      },
+      "b": {
+        "id": "0199b000-0000-7000-8000-0000000000c1",
+        "type": "character",
+        "name": "Kassad",
+        "description": "A soldier."
+      },
+      "equal": false
+    },
+    {
+      "name": "a null inside the value of a key no profile reads",
+      "a": {
+        "id": "0199b000-0000-7000-8000-0000000000c1",
+        "type": "character",
+        "name": "Kassad",
+        "description": "A soldier.",
+        "x_mood": {
+          "tone": null
+        }
+      },
+      "b": {
+        "id": "0199b000-0000-7000-8000-0000000000c1",
+        "type": "character",
+        "name": "Kassad",
+        "description": "A soldier.",
+        "x_mood": {}
+      },
+      "equal": false
+    }
+  ]
+}

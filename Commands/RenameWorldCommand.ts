@@ -1,9 +1,8 @@
-import { App, Notice, requestUrl, normalizePath, TFile, TFolder } from 'obsidian';
+import { App, Notice, normalizePath, TFile, TFolder } from 'obsidian';
 import { WorldRenameModal } from '../Modals/WorldRenameModal';
 import { READ_ONLY_WORLD_MESSAGE, resolveWorldKey, splitWorldsByWrite } from '../vault/world-key';
 import { safeWorldFolderName } from '../vault/world-name';
 import { moveWorldBasesFileAfterRename } from '../vault/bases-writer';
-import { WorldService } from '../Scripts/WorldService';
 import type OnlyWorldsPlugin from '../main';
 
 

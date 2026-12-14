@@ -32,7 +32,7 @@ import { groupKeysById, groupMarkClears, groupMarkEntries, copiedMessage, leftAs
 import { inKeptFolder, KeptCopies, KeptCopyFailed, stoppedMessage } from '../vault/kept-copy';
 import type OnlyWorldsPlugin from '../main';
 import { CreateCoreFilesCommand } from './CreateCoreFilesCommand';
-import { elementNoteType, parseElementPath, parseRawFrontmatter, pickNoteForId, flushOpenEditors, replaceNote, worldNoteIds, writeElementNote, type WrittenNote } from '../vault/element-file';
+import { elementNoteType, parseRawFrontmatter, pickNoteForId, flushOpenEditors, replaceNote, worldNoteIds, writeElementNote, type WrittenNote } from '../vault/element-file';
 import { isInCategoryFolder, mayBeElementNote } from '../vault/category-folder';
 import { idsInFrontmatter, parseRawFrontmatterScalars } from '../vault/element-transform';
 import { upsertWorldUnits, worldUnitsFromBody } from '../vault/world-units';
@@ -276,7 +276,7 @@ export class DownloadWorldCommand {
                         // number is the act's place in the feed while the element's own stays where it was (keel core/changes.py). The row's is the fallback.
                         seqs[id] = row ? changeSeqOf(row.element) ?? asChangeSeq(row.change_seq) : null;
                         // the note now shows the world's group, when the element has one
-                        const arriving = row?.element && typeof row.element === 'object' ? (row.element as Record<string, unknown>).x_properties : null;
+                        const arriving = row?.element && typeof row.element === 'object' ? row.element.x_properties : null;
                         seqs[heldKey(id)] = arriving && typeof arriving === 'object' && !Array.isArray(arriving) && Object.keys(arriving).length > 0 ? seqs[id] : null;
                     }
                     const lensGone: Record<string, null> = {};

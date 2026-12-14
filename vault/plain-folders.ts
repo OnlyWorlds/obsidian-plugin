@@ -1,6 +1,7 @@
 import { App, TAbstractFile, TFolder, normalizePath } from "obsidian";
 import { Category } from "../enums";
 import { categoryFolderType, isCountedCategoryFolder } from "./category-folder";
+import { moveToTrash } from "./trash";
 
 /**
  * The one-time rename of a world's counted type folders.
@@ -160,7 +161,7 @@ export async function renameCountedCategoryFolders(
 		if (refused) continue;
 		// The counted folder, emptied: removed only when the disk shows it empty
 		// (its files and folders lists both empty, hidden files included, which
-		// the vault does not list), to the trash the person chose. Anything left
+		// the vault does not list), to the trash (moveToTrash). Anything left
 		// on disk keeps it where it is: every reader and the Bases file see both
 		// spellings.
 		const onDisk = await diskListing(app, folder.path);
@@ -170,7 +171,7 @@ export async function renameCountedCategoryFolders(
 			continue;
 		}
 		try {
-			await app.fileManager.trashFile(folder);
+			await moveToTrash(app, folder);
 		} catch (error) {
 			console.info(`OnlyWorlds: left the emptied folder ${name} in place`, error);
 		}

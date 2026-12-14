@@ -1,6 +1,6 @@
 import { App, TFile, TFolder, normalizePath, parseYaml } from "obsidian";
 import { sanitizeFileName } from "../Scripts/WorldService";
-import { categoryFolderType, isElementId, isInCategoryFolder, isUnderElements, typeOfPlace, typeOfProperty, worldNotePath, inUnreadFolder, mayBeElementNote } from "./category-folder";
+import { isElementId, isInCategoryFolder, isUnderElements, typeOfPlace, typeOfProperty, worldNotePath, inUnreadFolder, mayBeElementNote } from "./category-folder";
 import {
 	frontmatterToPayloadFields,
 	apiDataToFrontmatter,
@@ -39,7 +39,6 @@ import {
 	hasOwn,
 	serverFieldsOf,
 	DEPENDS_ON_KEY,
-	DEPENDS_ON_CUSTOM_KEY,
 	dependsOnSection,
 	dependsOnOwnText,
 	withDependsOn,
@@ -510,7 +509,7 @@ export async function readElement(
 			...(ownConflicts.length ? { ownConflicts: [...new Set(ownConflicts)] } : {}),
 			knownOf,
 			serverFields: serverFieldsOf(fm),
-			...(typeof fm[HIDDEN_KEY] === "boolean" ? { hidden: fm[HIDDEN_KEY] as boolean } : {}),
+			...(typeof fm[HIDDEN_KEY] === "boolean" ? { hidden: fm[HIDDEN_KEY] } : {}),
 			...(fm[SERVED_TRIMMED_KEY] != null ? { servedTrimmed: fm[SERVED_TRIMMED_KEY] } : {}),
 			...(Object.keys(heldTrimmed).length > 0 ? { heldTrimmed } : {}),
 			...(leftOutSealOf(fm[LEFT_OUT_SEAL_KEY]) !== undefined ? { leftOutSeal: fm[LEFT_OUT_SEAL_KEY] as string } : {}),
@@ -524,8 +523,20 @@ export async function readElement(
 		const parsed = parseSpanNote(content);
 		if (!parsed.id) return null;
 		const resolver = buildVaultLinkResolver(app, pathInfo.worldName);
-		const { frontmatter, bodyValue } = spanFieldsToFrontmatter(parsed, category, resolver);
+		const { frontmatter, bodyValue, unresolved } = spanFieldsToFrontmatter(parsed, category, resolver);
 		const fields = frontmatterToPayloadFields(frontmatter, category);
+		// As for today's notes: a link field holding anything that resolves to no element is left out, never sent
+		// short or as null (either clears the server's link), and what it held is named.
+		for (const f of parsed.fields) {
+			if (f.kind !== "single_link" && f.kind !== "multi_link") continue;
+			const rest = f.raw.replace(/\[\[.*?\]\]/g, "").replace(/[,\s]/g, "");
+			const typed = rest !== "" && rest.toLowerCase() !== "none";
+			if (typed) unresolved.push(f.raw);
+			// Every name counts, a single-link field's second one too.
+			const missing = f.linkNames.filter((n) => !isElementId(n.toLowerCase()) && resolver(n) === null);
+			for (const n of missing) if (!unresolved.includes(n)) unresolved.push(n);
+			if (typed || missing.length > 0) delete fields[f.key];
+		}
 		const bodyField = bodyFieldForCategory(category);
 		if (bodyValue) fields[bodyField] = bodyValue;
 		if (!fields.name) fields.name = parsed.name ?? file.basename;
@@ -535,7 +546,7 @@ export async function readElement(
 			category,
 			worldName: pathInfo.worldName,
 			fields,
-			unresolvedLinks: [],
+			unresolvedLinks: unresolved,
 			ambiguousLinks: [],
 			knownOf: false,
 			serverFields: {},
@@ -745,7 +756,6 @@ export async function writeElementNote(
 	// the file one way and the [[link]] another, and the link dangles (gate
 	// finding, 2026-07-16: safeName was a weaker regex than sanitizeFileName).
 	const safeName = sanitizeFileName(name);
-	const bodyField = bodyFieldForCategory(cat);
 	const folder = opts.folderPath
 		? normalizePath(opts.folderPath)
 		: `OnlyWorlds/Worlds/${worldName}/Elements/${folderName}`;
@@ -856,6 +866,9 @@ export async function writeElementNote(
 	// The note's own `x_properties` (entries the pull kept there, or typed by hand) is the server's to replace only when the
 	// element arrives with a group; with none it stays, and the next save sends it.
 	if (OWN_PROPERTIES_KEY in data) ownedKeys.add(OWN_PROPERTIES_KEY);
+	// An extension key the data holds as null is unset by the server: the note's old line leaves with it, or the next
+	// save would send the old value back.
+	for (const [k, v] of Object.entries(data)) if (v === null && isExtensionKey(k)) ownedKeys.add(k);
 	if (schema) for (const k of Object.keys(schema)) ownedKeys.add(k);
 	// A section-only key (writesAsSection) is the section's: an old note's property copy of it goes with this write.
 	for (const k of customTextFields) ownedKeys.add(k);
@@ -1412,16 +1425,18 @@ async function findNoteById(
 }
 
 /**
- * Build a link-name -> id resolver over the vault's notes for a world. Reads
- * frontmatter id (falling back to a span id scrape for unmigrated notes).
- * Used when reading a legacy span note whose links are [[names]].
+ * Build a link-name -> id resolver over the vault's notes for a world, from
+ * each note's front matter id and name in the metadata cache. Used when
+ * reading a legacy span note whose links are [[names]]. Only an element note
+ * counts (elementNoteType, as buildWikilinkResolver): a plain note that holds
+ * an `id` and a `name` of its own is no link target.
  */
 function buildVaultLinkResolver(app: App, worldName: string): (name: string) => string | null {
 	const index = new Map<string, string>();
 	const files = app.vault.getMarkdownFiles().filter((f) => mayBeElementNote(f.path, worldName));
 	for (const f of files) {
 		const fm = app.metadataCache.getFileCache(f)?.frontmatter;
-		if (fm && typeof fm.id === "string" && typeof fm.name === "string") {
+		if (fm && typeof fm.id === "string" && typeof fm.name === "string" && elementNoteType(f.path, fm)) {
 			index.set(fm.name, fm.id);
 			index.set(f.basename, fm.id);
 		}
@@ -1593,12 +1608,6 @@ function stripFrontmatter(content: string): string {
 	if (!content.startsWith("---")) return content;
 	const close = frontmatterClose(content);
 	return close ? content.slice(close.after) : content;
-}
-
-function extractFrontmatterBlock(content: string): string {
-	if (!content.startsWith("---")) return "";
-	const close = frontmatterClose(content);
-	return close ? content.slice(0, close.end + 4) : "";
 }
 
 function capitalize(s: string): string {

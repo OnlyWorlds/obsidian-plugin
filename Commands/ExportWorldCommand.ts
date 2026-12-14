@@ -783,7 +783,6 @@ export class ExportWorldCommand {
     }
 
     private parseWorldFile(content: string): Record<string, string | string[]> {
-        let currentSection: string | null = null;
         const data: Record<string, string | string[]> = {};
     
         const sectionPattern = /^##\s*(.+)$/; // Pattern to identify sections
@@ -793,7 +792,6 @@ export class ExportWorldCommand {
         lines.forEach(line => {
             const sectionMatch = line.match(sectionPattern);
             if (sectionMatch) {
-                currentSection = this.toSnakeCase(sectionMatch[1]);
                 return;
             }
     
@@ -817,7 +815,7 @@ export class ExportWorldCommand {
                         try {
                             // Parse as JSON array
                             data[key] = JSON.parse(value);
-                        } catch (e) {
+                        } catch {
                             // If parsing fails, fall back to comma-separated string
                             data[key] = value.split(',').map(item => item.trim());
                         }
@@ -904,7 +902,6 @@ export class ExportWorldCommand {
     
     /** An old span note's fields; its [[links]] resolve against this run's listing (`listing`). */
     async parseTemplate(content: string, listing: ListedNote[], run: UploadRun): Promise<Record<string, unknown>> {
-        let currentSection: string | null = null;
         const data: Record<string, unknown> = {};
 
         const sectionPattern = /^##\s*(.+)$/; // Pattern to identify sections
@@ -915,7 +912,6 @@ export class ExportWorldCommand {
         for (const line of lines) {
             const sectionMatch = line.match(sectionPattern);
             if (sectionMatch) {
-                currentSection = this.toSnakeCase(sectionMatch[1]);
                 continue;
             }
 

@@ -29,3 +29,16 @@ test("★ the unresolved-link notice names the fix, never Export World or Upload
 	assert.match(n, /No note in this world is named Nowhere: create it or correct the link\./);
 	assert.match(n, /Krezk has a note with no element id yet, or of another type than the field takes\./);
 });
+
+test("★ an old-layout note's link to another old-layout note names the migration command, not only \"save again\"", async () => {
+	const span = (id: string, name: string, friends: string) =>
+		["## Base", `- <span class="text-field" data-tooltip="Text">Id</span>: ${id}`, `- <span class="text-field" data-tooltip="Text">Name</span>: ${name}`, `- <span class="multi-link-field" data-tooltip="Multi Character">Friends</span>: ${friends}`, ""].join("\n");
+	const r = await harnessSave({
+		notes: { "Character/Ireena.md": span(ID, "Ireena", "[[Strahd]]"), "Character/Strahd.md": span(KREZK, "Strahd", "") },
+		save: "Character/Ireena.md",
+		server: { [ID]: { name: "Ireena" } },
+	});
+	const n = r.notices.find((x) => x.startsWith("Not saved to those links")) ?? "";
+	assert.ok(n, r.notices.join(" | "));
+	assert.match(n, /Migrate world notes to frontmatter/);
+});

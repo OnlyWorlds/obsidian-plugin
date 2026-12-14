@@ -3,10 +3,9 @@
 	"name": "OnlyWorlds Builder",
 	"version": "3.32.3",
 	"minAppVersion": "1.4.0",
-	"description": "Build and sync OnlyWorlds worlds from Obsidian.",
+	"description": "Build and sync OnlyWorlds worlds as notes in your vault.",
 	"author": "Titus",
 	"authorUrl": "https://docs.onlyworlds.com",
 	"fundingUrl": "https://www.onlyworlds.com",
-	"isDesktopOnly": false,
-	"css": "styles.css"
+	"isDesktopOnly": false
 }

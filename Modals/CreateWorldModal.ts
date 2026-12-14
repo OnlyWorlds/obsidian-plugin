@@ -49,33 +49,24 @@ export class CreateWorldModal extends Modal {
         contentEl.createEl('h3', { text: 'Create new world' });
         
         // World Name Field
-        const nameLabel = contentEl.createEl('label', { text: 'World name' });
-        nameLabel.style.display = 'block';
-        nameLabel.style.marginTop = '15px';
-        nameLabel.style.marginBottom = '4px';
-        nameLabel.style.fontWeight = 'bold';
+        contentEl.createEl('label', { text: 'World name', cls: 'ow-field-label ow-field-label-spaced' });
         
         const nameInput = contentEl.createEl('input', {
             type: 'text',
             placeholder: '',
+            cls: 'ow-field-input',
         });
-        nameInput.style.width = '100%';
-        nameInput.style.marginBottom = '15px';
         nameInput.value = this.keptName;
         this.nameInput = nameInput;
 
         // PIN Field
-        const pinLabel = contentEl.createEl('label', { text: 'OnlyWorlds PIN' });
-        pinLabel.style.display = 'block';
-        pinLabel.style.marginBottom = '4px';
-        pinLabel.style.fontWeight = 'bold';
+        const pinLabel = contentEl.createEl('label', { text: 'OnlyWorlds PIN', cls: 'ow-field-label' });
         
         const pinInput = contentEl.createEl('input', {
             type: 'password',
             placeholder: '',
+            cls: 'ow-field-input',
         });
-        pinInput.style.width = '100%';
-        pinInput.style.marginBottom = '15px';
         
         // Add min/max attributes for 4-digit validation
         pinInput.setAttribute('min', '1000');
@@ -96,22 +87,17 @@ export class CreateWorldModal extends Modal {
         }
 
         // Description
-        const description = contentEl.createEl('p', {
+        contentEl.createEl('p', {
             text: this.account
                 ? `${signedInLabel(this.account.username)}: the world is created under that account. ` +
                   'The PIN is your account PIN; an account without one yet takes this one. ' +
                   'Or create a local-only world: everything stays in your vault.'
-                : this.signIn ? CREATE_SIGN_IN_BELOW : CREATE_SIGN_IN_FIRST
+                : this.signIn ? CREATE_SIGN_IN_BELOW : CREATE_SIGN_IN_FIRST,
+            cls: 'ow-dialog-note',
         });
-        description.style.fontSize = '0.85em';
-        description.style.fontStyle = 'italic';
-        description.style.marginBottom = '20px';
 
         // Button Container
-        const buttonContainer = contentEl.createEl('div');
-        buttonContainer.style.display = 'flex';
-        buttonContainer.style.justifyContent = 'space-between';
-        buttonContainer.style.marginTop = '20px';
+        const buttonContainer = contentEl.createDiv({ cls: 'ow-button-row' });
 
         // Cancel Button
         const cancelButton = buttonContainer.createEl('button', { text: 'Cancel' });
@@ -121,15 +107,13 @@ export class CreateWorldModal extends Modal {
         });
 
         // Local-Only Button — no account, no server call; name is the only requirement
-        const localButton = buttonContainer.createEl('button', { text: 'Create local-only' });
-        localButton.style.marginLeft = '8px';
+        const localButton = buttonContainer.createEl('button', { text: 'Create local-only', cls: 'ow-button-gap' });
         localButton.addEventListener('click', () => {
             this.validateAndSubmitLocal(nameInput.value);
         });
 
         // Create Button
-        const createButton = buttonContainer.createEl('button', { text: 'Create with account' });
-        createButton.style.marginLeft = '8px';
+        const createButton = buttonContainer.createEl('button', { text: 'Create with account', cls: 'ow-button-gap' });
         createButton.addEventListener('click', () => {
             this.validateAndSubmit(nameInput.value, pinInput.value);
         });
@@ -137,29 +121,21 @@ export class CreateWorldModal extends Modal {
         // Take-a-local-world-online section — only shown when local-only worlds exist.
         const localWorlds = await this.findLocalOnlyWorlds();
         if (localWorlds.length > 0) {
-            const divider = contentEl.createEl('hr');
-            divider.style.margin = '20px 0 15px 0';
+            contentEl.createEl('hr', { cls: 'ow-divider' });
 
-            const publishLabel = contentEl.createEl('label', { text: 'Or take a local world online' });
-            publishLabel.style.display = 'block';
-            publishLabel.style.marginBottom = '4px';
-            publishLabel.style.fontWeight = 'bold';
+            contentEl.createEl('label', { text: 'Or take a local world online', cls: 'ow-field-label' });
 
-            const publishDesc = contentEl.createEl('p', {
+            contentEl.createEl('p', {
                 text: this.account
                     ? 'Creates the world on onlyworlds.com under your account (the PIN above), ' +
                       'links this vault\'s copy to it, and uploads your elements.'
                     : 'Creates the world on onlyworlds.com under your account, links this vault\'s copy to it, ' +
                       'and uploads your elements. ' +
-                      (this.signIn ? 'Take online signs you in first.' : 'Sign in first (Settings, OnlyWorlds account).')
+                      (this.signIn ? 'Take online signs you in first.' : 'Sign in first (Settings, OnlyWorlds account).'),
+                cls: 'ow-dialog-note ow-dialog-note-tight',
             });
-            publishDesc.style.fontSize = '0.85em';
-            publishDesc.style.fontStyle = 'italic';
-            publishDesc.style.marginBottom = '8px';
 
-            const worldSelect = contentEl.createEl('select');
-            worldSelect.style.width = '100%';
-            worldSelect.style.marginBottom = '10px';
+            const worldSelect = contentEl.createEl('select', { cls: 'ow-field-input ow-field-tight' });
             for (const w of localWorlds) {
                 worldSelect.createEl('option', { text: w, value: w });
             }

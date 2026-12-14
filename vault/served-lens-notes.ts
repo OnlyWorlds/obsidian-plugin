@@ -17,7 +17,7 @@ function clean(parsed: unknown): ServedLensNotes {
 	const out: ServedLensNotes = {};
 	if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return out;
 	for (const [id, keys] of Object.entries(parsed as Record<string, unknown>)) {
-		if (Array.isArray(keys) && keys.every((k) => typeof k === "string")) out[id] = keys as string[];
+		if (Array.isArray(keys) && keys.every((k) => typeof k === "string")) out[id] = keys;
 	}
 	return out;
 }

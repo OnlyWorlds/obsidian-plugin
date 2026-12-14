@@ -1,0 +1,166 @@
+{
+  "about": "One element id given to a world folder writer more than once: the npm SDK's folder writer (folderFiles, so worldFolderFiles and convertKanka) and the Python package's write_folder. An id given two or more times in one type is one element, as it was last given (folder spec 4): the later body is the newer, since a walk of a world's elements in change order meets an element again when it was written during the walk. File names are made after that. An id given under two or more types is written under none of them, since an element does not change its type and a writer cannot pick between two elements: no file is written for that id, and the writer names it. Each case's elements are given to the writer in the order listed, and the order decides a written case's answer: a case is never run in another order. A written case gives every file's path but world.json, in code point order; a refused case gives, as ids, the ids the writer names. Cases written by hand.",
+  "version": 1,
+  "refused": [
+    {
+      "elements": [
+        {
+          "type": "character",
+          "id": "dup1",
+          "name": "Ann"
+        },
+        {
+          "type": "location",
+          "id": "dup1",
+          "name": "Bob"
+        }
+      ],
+      "ids": [
+        "dup1"
+      ]
+    },
+    {
+      "elements": [
+        {
+          "type": "location",
+          "id": "dup1",
+          "name": "Bob"
+        },
+        {
+          "type": "character",
+          "id": "dup1",
+          "name": "Ann"
+        }
+      ],
+      "ids": [
+        "dup1"
+      ]
+    },
+    {
+      "elements": [
+        {
+          "type": "character",
+          "id": "dup1",
+          "name": "Ann"
+        },
+        {
+          "type": "character",
+          "id": "dup1",
+          "name": "Bob"
+        },
+        {
+          "type": "location",
+          "id": "dup1",
+          "name": "Cid"
+        }
+      ],
+      "ids": [
+        "dup1"
+      ]
+    }
+  ],
+  "written": [
+    {
+      "elements": [
+        {
+          "type": "character",
+          "id": "dup1",
+          "name": "Ann"
+        },
+        {
+          "type": "character",
+          "id": "dup1",
+          "name": "Bob"
+        }
+      ],
+      "paths": [
+        "elements/character/bob--dup1.json"
+      ]
+    },
+    {
+      "elements": [
+        {
+          "type": "character",
+          "id": "dup1",
+          "name": "Bob"
+        },
+        {
+          "type": "character",
+          "id": "dup1",
+          "name": "Ann"
+        }
+      ],
+      "paths": [
+        "elements/character/ann--dup1.json"
+      ]
+    },
+    {
+      "elements": [
+        {
+          "type": "character",
+          "id": "dup1",
+          "name": "Ann"
+        },
+        {
+          "type": "character",
+          "id": "other1",
+          "name": "Cid"
+        },
+        {
+          "type": "character",
+          "id": "dup1",
+          "name": "Bob"
+        }
+      ],
+      "paths": [
+        "elements/character/bob--dup1.json",
+        "elements/character/cid--other1.json"
+      ]
+    },
+    {
+      "elements": [
+        {
+          "type": "character",
+          "id": "dup1",
+          "name": "Ann"
+        },
+        {
+          "type": "character",
+          "id": "dup1",
+          "name": "Bob"
+        },
+        {
+          "type": "character",
+          "id": "dup1",
+          "name": "Ann"
+        }
+      ],
+      "paths": [
+        "elements/character/ann--dup1.json"
+      ]
+    },
+    {
+      "elements": [
+        {
+          "type": "character",
+          "id": "aaaa-11111111",
+          "name": "Bob"
+        },
+        {
+          "type": "character",
+          "id": "bbbb-11111111",
+          "name": "Bob"
+        },
+        {
+          "type": "character",
+          "id": "aaaa-11111111",
+          "name": "Ann"
+        }
+      ],
+      "paths": [
+        "elements/character/ann--11111111.json",
+        "elements/character/bob--11111111.json"
+      ]
+    }
+  ]
+}

@@ -28,7 +28,6 @@ export function isSymlink(app: App, path: string): boolean {
 	const adapter = app.vault.adapter as { getFullPath?: (p: string) => string };
 	if (typeof adapter.getFullPath !== "function" || typeof require !== "function") return false;
 	try {
-		// eslint-disable-next-line @typescript-eslint/no-var-requires
 		const fs = require("fs") as typeof import("fs");
 		return fs.lstatSync(adapter.getFullPath(path)).isSymbolicLink();
 	} catch {
