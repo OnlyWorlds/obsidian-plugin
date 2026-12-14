@@ -30,7 +30,7 @@ test("★ the unresolved-link notice names the fix, never Export World or Upload
 	assert.match(n, /Krezk has a note with no element id yet, or of another type than the field takes\./);
 });
 
-test("★ an old-layout note's link to another old-layout note names the migration command, not only \"save again\"", async () => {
+test("★ an old-layout note's link to another old-layout note says the link is left as it is, and names no command that would rewrite the note", async () => {
 	const span = (id: string, name: string, friends: string) =>
 		["## Base", `- <span class="text-field" data-tooltip="Text">Id</span>: ${id}`, `- <span class="text-field" data-tooltip="Text">Name</span>: ${name}`, `- <span class="multi-link-field" data-tooltip="Multi Character">Friends</span>: ${friends}`, ""].join("\n");
 	const r = await harnessSave({
@@ -40,5 +40,6 @@ test("★ an old-layout note's link to another old-layout note names the migrati
 	});
 	const n = r.notices.find((x) => x.startsWith("Not saved to those links")) ?? "";
 	assert.ok(n, r.notices.join(" | "));
-	assert.match(n, /Migrate world notes to frontmatter/);
+	assert.match(n, /old layout and cannot link Strahd; the link on onlyworlds\.com is left as it is/);
+	assert.doesNotMatch(n, /Migrate|save again/i);
 });

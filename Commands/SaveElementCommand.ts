@@ -59,13 +59,12 @@ export function unresolvedLinksMessage(links: string[], noteNames: Set<string>, 
     const noted = links.filter((l) => noteNames.has(leaf(l)));
     const parts = [`Not saved to those links: ${list(links)}.`];
     if (missing.length) parts.push(`No note in this world is named ${list(missing)}: create it or correct the link.`);
-    // A note in the old layout resolves only links to notes that have front matter: beside another old-layout note
-    // saving again never helps, the migration command does (it backs the old notes up first).
-    if (noted.length && oldLayout) parts.push(`This note is in the old layout and cannot link ${list(noted)} yet. If ${noted.length === 1 ? 'that note is' : 'those notes are'} in the old layout too, run "Migrate world notes to frontmatter" (it backs the old notes up first); otherwise ${noted.length === 1 ? 'it has' : 'they have'} no element id, or the field takes another type. Then save again.`);
-    else {
-        if (noted.length) parts.push(`${list(noted)} ${noted.length === 1 ? 'has a note' : 'have notes'} with no element id yet, or of another type than the field takes.`);
-        parts.push('Then save again.');
-    }
+    // A note in the old layout resolves only links to notes that have front matter, so beside another old-layout
+    // note saving again never helps. No command is named: each one that rewrites such a note can drop a link.
+    const stuck = oldLayout && noted.length > 0;
+    if (stuck) parts.push(`This note is in the old layout and cannot link ${list(noted)}; the link on onlyworlds.com is left as it is.`);
+    else if (noted.length) parts.push(`${list(noted)} ${noted.length === 1 ? 'has a note' : 'have notes'} with no element id yet, or of another type than the field takes.`);
+    if (!stuck || missing.length) parts.push('Then save again.');
     return parts.join(' ');
 }
 
