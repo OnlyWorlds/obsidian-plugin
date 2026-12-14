@@ -2277,6 +2277,8 @@ export interface ParsedSpanField {
 	raw: string;
 	/** for link kinds: the [[names]] extracted, in order */
 	linkNames: string[];
+	/** for link kinds: the type the tooltip names, lowercase (`Multi Character` -> "character") */
+	target?: string;
 }
 
 export interface ParsedSpanNote {
@@ -2408,10 +2410,20 @@ export function parseSpanNote(content: string): ParsedSpanNote {
 		const kind = tooltipKind(tooltip);
 		const linkNames =
 			kind === "single_link" || kind === "multi_link" ? extractWikilinks(raw) : [];
-		fields.push({ key, kind, raw, linkNames });
+		const target = kind === "single_link" || kind === "multi_link" ? normalizeCategory(tooltip.replace(/^\S+\s*/, "")) : undefined;
+		fields.push({ key, kind, raw, linkNames, ...(target ? { target } : {}) });
 	}
 
 	return { id, name, fields, isSpanFormat: sawSpan || isSpanFormat(content) };
+}
+
+/**
+ * True when an old span note's link field holds text outside its `[[links]]` other than commas, spaces and `None`
+ * (a name typed without brackets, "and elves"): no link can be read from that text.
+ */
+export function holdsTypedLinkText(raw: string): boolean {
+	const rest = raw.replace(/\[\[.*?\]\]/g, "").replace(/[,\s]/g, "");
+	return rest !== "" && rest.toLowerCase() !== "none";
 }
 
 /**

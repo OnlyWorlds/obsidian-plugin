@@ -1,7 +1,6 @@
 import { App, Modal, Notice, Setting, TFile, TFolder, normalizePath } from 'obsidian';
 import {
 	hasOldSpanIdLine,
-	isOldSpanNote,
 	oldSpanNoteId,
 	parseSpanNote,
 	serializeFrontmatter,
@@ -17,21 +16,88 @@ import {
 	inLineEndingsOf,
 	joinNote,
 	splitNote,
+	holdsTypedLinkText,
+	type ParsedSpanNote,
 } from '../vault/element-transform';
-import { sanitizeFileName } from '../Scripts/WorldService';
-import { isUnderElements, mayBeElementNote } from '../vault/category-folder';
+import { isElementId, isUnderElements, mayBeElementNote } from '../vault/category-folder';
 import { elementNoteType, ownFrontmatterId, parseRawFrontmatter } from '../vault/element-file';
 
 interface MigrationResult {
 	converted: string[];
 	skipped: string[]; // already frontmatter
 	failed: { path: string; reason: string }[];
-	/** Links whose [[name]] resolved to no element — dropped from the migrated
-	 * id lists but preserved in the backup. Surfaced so the loss is never silent. */
-	unresolvedLinks: { path: string; names: string[] }[];
 	backupFolder: string;
-	/** Old span notes outside the type folders under Elements/: not converted, named so none is left without a word. */
+	/**
+	 * Old span notes not converted, each with why: outside the type folders under Elements/, or holding a link
+	 * Migrate cannot carry in full (linkProblems). Named so none is left without a word.
+	 */
 	left: { path: string; reason: string }[];
+}
+
+/** An element note of the world a span `[[link]]` can name: an old span note by its Id and Name lines, a note in front matter by its id and name. */
+export interface LinkTarget {
+	path: string;
+	basename: string;
+	id: string;
+	name: string | null;
+	/** The note's type, lower case; null for an old note outside the type folders. */
+	type: string | null;
+}
+
+/**
+ * The element a span `[[link]]` names, as Migrate reads it: by file name first (case ignored, as today's reader
+ * matches it), then by name. Two different ids for one key is `ambiguous`, never a guess; no note is null.
+ */
+export function spanLinkResolver(targets: LinkTarget[]): (link: string) => LinkTarget | 'ambiguous' | null {
+	const byFile = new Map<string, LinkTarget[]>();
+	const byName = new Map<string, LinkTarget[]>();
+	const add = (m: Map<string, LinkTarget[]>, k: string, t: LinkTarget) => m.set(k, [...(m.get(k) ?? []), t]);
+	for (const t of targets) {
+		add(byFile, t.basename.toLowerCase(), t);
+		if (t.name) add(byName, t.name, t);
+	}
+	const one = (ts: LinkTarget[]) => (new Set(ts.map((t) => t.id)).size === 1 ? ts[0] : 'ambiguous' as const);
+	return (link: string) => {
+		const files = byFile.get(link.toLowerCase());
+		if (files) return one(files);
+		const named = byName.get(link);
+		return named ? one(named) : null;
+	};
+}
+
+/**
+ * Each link field of an old note Migrate cannot carry in full, as `key: "what it holds" (why)`: text that is not
+ * a [[link]], a second link in a single-link field, a link that names no element note, or more than one, or a note
+ * of a type the field does not take. A field the type does not have (the person's own, or an extension key) takes
+ * the type its tooltip names. A `[[uuid]]` is the id itself. An emptied field (empty, None, [[]]) is no problem.
+ */
+export function linkProblems(
+	parsed: ParsedSpanNote,
+	category: string,
+	resolve: (link: string) => LinkTarget | 'ambiguous' | null
+): string[] {
+	const schema = getCategorySchema(category) ?? {};
+	const problems: string[] = [];
+	for (const f of parsed.fields) {
+		const field = hasOwn(schema, f.key) ? schema[f.key] : undefined;
+		const schemaLink = field?.type === 'single_link' || field?.type === 'multi_link';
+		const spanLink = f.kind === 'single_link' || f.kind === 'multi_link';
+		if (!schemaLink && !spanLink) continue;
+		const why: string[] = [];
+		if (field && schemaLink !== spanLink) why.push(spanLink ? `the type's ${f.key} is no link field` : 'not written as a link field');
+		if (holdsTypedLinkText(f.raw)) why.push('text that is not a [[link]]');
+		if ((field ? field.type : f.kind) === 'single_link' && f.linkNames.length > 1) why.push('a second link in a single-link field');
+		const target = field && schemaLink ? field.target : f.target;
+		for (const n of f.linkNames) {
+			if (isElementId(n.toLowerCase())) continue;
+			const t = resolve(n);
+			if (t === null) why.push(`${n} names no element note`);
+			else if (t === 'ambiguous') why.push(`${n} names more than one element`);
+			else if (!t.type || (target !== 'any' && t.type !== target)) why.push(`${n} is ${t.type ? `a ${t.type}` : 'outside the type folders'}, and the field takes ${target === 'any' ? 'an element' : `a ${target ?? 'link'}`}`);
+		}
+		if (why.length > 0) problems.push(`${f.key}: "${f.raw}" (${why.join('; ')})`);
+	}
+	return problems;
 }
 
 /**
@@ -93,16 +159,23 @@ export class MigrateWorldCommand {
 	 * that cannot be read stops the run before anything is backed up or changed.
 	 */
 	private async survey(world: string): Promise<{
-		convert: Array<{ file: TFile; category: string }>;
+		convert: Array<{ file: TFile; category: string; content: string }>;
 		skipped: string[];
 		left: { path: string; reason: string }[];
 		unreadable: string[];
-		/** Every readable old span note, converted or left: the link targets, as before the survey narrowed what is converted. */
-		linkSources: TFile[];
+		/** Every element note a link can name, old (converted or left) and in front matter. */
+		targets: LinkTarget[];
+		/** How many notes of the world's folder carry each file name, case ignored: an element's or the person's own. */
+		fileNames: Map<string, number>;
 	}> {
-		const out = { convert: [] as Array<{ file: TFile; category: string }>, skipped: [] as string[], left: [] as { path: string; reason: string }[], unreadable: [] as string[], linkSources: [] as TFile[] };
+		const out = {
+			convert: [] as Array<{ file: TFile; category: string; content: string }>, skipped: [] as string[], left: [] as { path: string; reason: string }[],
+			unreadable: [] as string[], targets: [] as LinkTarget[], fileNames: new Map<string, number>(),
+		};
 		for (const file of this.app.vault.getMarkdownFiles()) {
 			if (!mayBeElementNote(file.path, world)) continue;
+			const fileName = file.basename.toLowerCase();
+			out.fileNames.set(fileName, (out.fileNames.get(fileName) ?? 0) + 1);
 			let content: string;
 			try {
 				content = await this.app.vault.read(file);
@@ -113,54 +186,25 @@ export class MigrateWorldCommand {
 			const block = splitNote(content).frontmatter;
 			if (block) {
 				const fmId = ownFrontmatterId(content);
-				if (fmId && elementNoteType(file.path, parseRawFrontmatter(block) ?? { id: fmId })) out.skipped.push(file.path); // already frontmatter: idempotent
+				const fm = parseRawFrontmatter(block);
+				const type = fmId ? elementNoteType(file.path, fm ?? { id: fmId }) : null;
+				if (fmId && type) {
+					out.skipped.push(file.path); // already frontmatter: idempotent
+					out.targets.push({ path: file.path, basename: file.basename, id: fmId, name: typeof fm?.name === 'string' ? fm.name : null, type: normalizeCategory(type.category) });
+				}
 				continue;
 			}
 			if (!oldSpanNoteId(content)) {
 				if (hasOldSpanIdLine(content)) out.left.push({ path: file.path, reason: 'old span lines among other lines: read as your own, not converted' });
 				continue; // the person's own note
 			}
-			out.linkSources.push(file);
+			const span = parseSpanNote(content);
 			const place = isUnderElements(file.path) ? elementNoteType(file.path, {}) : null;
-			if (place) out.convert.push({ file, category: normalizeCategory(place.category) });
+			if (span.id) out.targets.push({ path: file.path, basename: file.basename, id: span.id, name: span.name, type: place ? normalizeCategory(place.category) : null });
+			if (place) out.convert.push({ file, category: normalizeCategory(place.category), content });
 			else out.left.push({ path: file.path, reason: 'an old note outside the type folders under Elements/: move it into its type\'s folder there, then run Migrate again' });
 		}
 		return out;
-	}
-
-	// A cache-independent span id/name scrape for building the resolver, since a
-	// pre-migration note has no frontmatter in metadataCache.
-	private async scrapeSpanIndex(files: TFile[]): Promise<Map<string, string>> {
-		const index = new Map<string, string>();
-		for (const f of files) {
-			try {
-				const content = await this.app.vault.read(f);
-				const parsed = parseSpanNote(content);
-				if (parsed.id) {
-					index.set(parsed.name ?? f.basename, parsed.id);
-					index.set(f.basename, parsed.id);
-				}
-			} catch {
-				/* skip unreadable */
-			}
-		}
-		return index;
-	}
-
-	/** id -> sanitized display name, so migrated link fields render as clickable
-	 *  `[[Name]]` wikilinks. Sanitized to match the note's on-disk basename. */
-	private async scrapeIdToName(files: TFile[]): Promise<(id: string) => string | null> {
-		const map = new Map<string, string>();
-		for (const f of files) {
-			try {
-				const parsed = parseSpanNote(await this.app.vault.read(f));
-				const name = parsed.name ?? f.basename;
-				if (parsed.id && name) map.set(parsed.id, sanitizeFileName(name));
-			} catch {
-				/* skip unreadable */
-			}
-		}
-		return (id: string) => map.get(id) ?? null;
 	}
 
 	private async migrateWorld(world: string): Promise<void> {
@@ -169,11 +213,19 @@ export class MigrateWorldCommand {
 			new Notice(`Migration aborted: ${found.unreadable.join(', ')} could not be read. Nothing was backed up or changed.`, 15000);
 			return;
 		}
-		const files = found.convert.map((n) => n.file);
-		const categoryOf = new Map(found.convert.map((n) => [n.file.path, n.category]));
+		// A note with a link Migrate cannot carry in full is not converted: it stays as it is, byte for byte, and the
+		// report names the field and its text, so the person can correct it and run Migrate again.
+		const resolve = spanLinkResolver(found.targets);
+		const carried = found.convert.filter((n) => {
+			const problems = linkProblems(parseSpanNote(n.content), n.category, resolve);
+			if (problems.length > 0) found.left.push({ path: n.file.path, reason: `not converted, a link it cannot carry: ${problems.join('; ')}. Correct the link, then run Migrate again` });
+			return problems.length === 0;
+		});
+		const files = carried.map((n) => n.file);
+		const surveyed = new Map(carried.map((n) => [n.file.path, n]));
 		if (files.length === 0) {
 			const left = found.left.length
-				? ` ${found.left.length} old note${found.left.length === 1 ? ' is' : 's are'} outside the type folders under Elements/ and ${found.left.length === 1 ? 'was' : 'were'} left as ${found.left.length === 1 ? 'it is' : 'they are'}: ${found.left.map((l) => l.path).join(', ')}.`
+				? ` ${found.left.length} old note${found.left.length === 1 ? ' was' : 's were'} left as ${found.left.length === 1 ? 'it is' : 'they are'}: ${found.left.map((l) => `${l.path} (${l.reason})`).join('; ')}.`
 				: '';
 			new Notice(`No old notes to migrate in ${world}.${left}`, left ? 15000 : 5000);
 			return;
@@ -190,41 +242,45 @@ export class MigrateWorldCommand {
 			return;
 		}
 
-		// Build the link resolvers from the span notes (pre-migration): name->id
-		// for resolving span [[names]], and id->name so migrated link fields
-		// render as readable [[Name]] wikilinks instead of raw ids (audit polish
-		// 2026-07-17 — migration is the one write path that skipped this).
-		const spanIndex = await this.scrapeSpanIndex(found.linkSources);
-		const resolve = (name: string) => spanIndex.get(name) ?? null;
-		const idToName = await this.scrapeIdToName(found.linkSources);
+		// The resolvers: a span [[link]] to the id linkProblems found for it, and an id back to the `[[file name]]`
+		// the migrated note links by. A file name is written only where today's reader takes it to that same id: one
+		// note holds the id, it is in front matter after this run, and no other note of the world's folder has its
+		// file name (case ignored), so twins and renamed files never send another element. Anywhere else the raw id
+		// is written, which every reader takes as itself.
+		const idOf = (link: string) => {
+			const t = resolve(link);
+			return t && t !== 'ambiguous' ? t.id : null;
+		};
+		const inFrontmatter = new Set([...found.skipped, ...files.map((f) => f.path)]);
+		const holders = new Map<string, LinkTarget[]>();
+		for (const t of found.targets) holders.set(t.id, [...(holders.get(t.id) ?? []), t]);
+		const idToName = (id: string) => {
+			const held = holders.get(id) ?? [];
+			const t = held.length === 1 ? held[0] : null;
+			return t && inFrontmatter.has(t.path) && !/\.md$/i.test(t.basename) && found.fileNames.get(t.basename.toLowerCase()) === 1 ? t.basename : null;
+		};
 
 		const result: MigrationResult = {
-			converted: [], skipped: found.skipped, failed: [], unresolvedLinks: [], backupFolder, left: found.left,
+			converted: [], skipped: found.skipped, failed: [], backupFolder, left: found.left,
 		};
 
 		for (const file of files) {
 			try {
 				const content = await this.app.vault.read(file);
-				if (!isOldSpanNote(content)) {
-					result.skipped.push(file.path); // changed since the survey: no longer an old note
+				const was = surveyed.get(file.path);
+				if (!was || content !== was.content) {
+					result.left.push({ path: file.path, reason: 'changed while Migrate ran: run Migrate again' });
 					continue;
 				}
-				const category = categoryOf.get(file.path);
-				if (!category) {
-					result.failed.push({ path: file.path, reason: 'not an element path' });
-					continue;
-				}
+				const category = was.category;
 				const parsed = parseSpanNote(content);
 				if (!parsed.id) {
 					result.failed.push({ path: file.path, reason: 'no id found in span note' });
 					continue;
 				}
-				const { frontmatter, bodyValue, unresolved } = spanFieldsToFrontmatter(parsed, category, resolve);
+				const { frontmatter, bodyValue } = spanFieldsToFrontmatter(parsed, category, idOf);
 				await this.writeFrontmatterNote(file, content, category, parsed.id, frontmatter, bodyValue, idToName);
 				result.converted.push(file.path);
-				if (unresolved.length > 0) {
-					result.unresolvedLinks.push({ path: file.path, names: unresolved });
-				}
 			} catch (e) {
 				result.failed.push({ path: file.path, reason: e instanceof Error ? e.message : String(e) });
 			}
@@ -381,14 +437,6 @@ class MigrationReportModal extends Modal {
 			const list = contentEl.createEl('ul');
 			for (const l of this.result.left) {
 				list.createEl('li', { text: `${l.path} — ${l.reason}` });
-			}
-		}
-
-		if (this.result.unresolvedLinks.length > 0) {
-			contentEl.createEl('h3', { text: 'Unresolved links (dropped — originals in backup)' });
-			const list = contentEl.createEl('ul');
-			for (const u of this.result.unresolvedLinks) {
-				list.createEl('li', { text: `${u.path} — ${u.names.join(', ')}` });
 			}
 		}
 
