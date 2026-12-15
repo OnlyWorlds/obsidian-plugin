@@ -153,6 +153,92 @@ export function heldBackDiffering(payload: Record<string, unknown>, heldBack: re
 }
 
 /**
+ * The record of a write that left out a link whose target is still there for the world (hidden by its owner, or out of this
+ * reader's view): the world kept the id (keel puts a link it cannot show back at the end of a multi link, and a single link
+ * the guest left empty), so the entry holds it too, or its removal once the target is in view again would read as no change
+ * and be held back. Only for a field the write SENT (`holds(key, id)`, true only for such a field): one it did not
+ * send keeps the world's own order (`keepUnsent`). Only an id the PRIOR entry `held` (the entry at the number the write was
+ * sent at) held in that field: a link the note added while the target was hidden never was the world's. A single link the
+ * person replaced stands as sent (keel lets a named target stand); only an empty one gets the id back, and a generic pair
+ * comes back whole (its `element_type` with its `element_id`).
+ */
+export function withWorldHolds(type: string, entry: HeldEntry | null, held: HeldView | undefined, holds: (key: string, id: string) => boolean): HeldEntry | null {
+	if (!entry || !held) return entry;
+	const has = (o: HeldLinks, key: string) => Object.prototype.hasOwnProperty.call(o, key);
+	const single = (key: string) => GENERIC_PAIR_KEYS.has(key) || getCategorySchema(type)?.[key]?.type === "single_link";
+	const links: HeldLinks = { ...entry.links };
+	const order: HeldLinks | undefined = entry.order ? { ...entry.order } : undefined;
+	for (const key of Object.keys(entry.links)) {
+		if (key === "element_type" || !has(held.links, key)) continue;
+		const now = new Set(entry.links[key]);
+		const back = (held.order[key] ?? held.links[key]).filter((id) => holds(key, id) && !now.has(id));
+		if (back.length === 0 || (single(key) && now.size > 0)) continue;
+		links[key] = [...new Set([...entry.links[key], ...back])].sort();
+		// keel appends them in the column's order; an entry with no order for the field knows it only for a single id.
+		if (order && has(order, key)) {
+			if (held.order[key] || back.length === 1) order[key] = [...order[key], ...back];
+			else delete order[key];
+		}
+		if (key === "element_id" && has(held.links, "element_type")) {
+			links.element_type = held.links.element_type;
+			if (order && has(held.order, "element_type")) order.element_type = held.order.element_type;
+		}
+	}
+	return order && Object.keys(order).length > 0 ? { seq: entry.seq, links, order } : { seq: entry.seq, links };
+}
+
+/**
+ * The record of a write that did NOT send a link field the note differs in (a strip left it as the world's copy for this reader):
+ * the world is unchanged, so the entry keeps the prior entry's ids and order for it, hidden ids included, where the prior entry's
+ * visible part is the reader's copy (`current`) as it stands; a copy that moved on its own (an id unhidden since the pull, the
+ * note adding it by hand) keeps what the note holds, with the ids the prior entry held that are still not shown added to it (no
+ * order: the world's is not known). `skip` names the fields that were sent or held back; the generic pair is kept whole, its
+ * `element_type` with its `element_id`, when neither half is skipped.
+ */
+export function keepUnsent(type: string, entry: HeldEntry | null, held: HeldView | undefined, current: Record<string, unknown> | null | undefined, skip: (key: string) => boolean, visible: (key: string, id: string) => boolean): HeldEntry | null {
+	if (!entry || !held || !current) return entry;
+	const has = (o: HeldLinks, key: string) => Object.prototype.hasOwnProperty.call(o, key);
+	const links: HeldLinks = { ...entry.links };
+	const order: HeldLinks | undefined = entry.order ? { ...entry.order } : undefined;
+	let touched = false;
+	const single = (key: string) => GENERIC_PAIR_KEYS.has(key) || getCategorySchema(type)?.[key]?.type === "single_link";
+	for (const key of Object.keys(entry.links)) {
+		if (key === "element_type" || skip(key) || (key === "element_id" && skip("element_type")) || !has(held.links, key)) continue;
+		const prior = held.order[key] ?? held.links[key];
+		const shown = prior.filter((id) => visible(key, id));
+		// The reader's copy lists the ids it shows in the prior entry's order only when the world has not moved on its own; a prior
+		// with no order is compared as a set.
+		const mine = linkOrderIn(current[key]);
+		if (!(held.order[key] ? sameIds(shown, mine) : sameIds([...shown].sort(), [...mine].sort()))) {
+			// The copy moved on its own: the note's ids stand, and an id the world holds beyond them (still not shown) is added.
+			const back = prior.filter((id) => !visible(key, id) && !entry.links[key].includes(id));
+			if (back.length === 0 || (single(key) && entry.links[key].length > 0)) continue;
+			touched = true;
+			links[key] = [...new Set([...entry.links[key], ...back])].sort();
+			if (order) delete order[key];
+			continue;
+		}
+		touched = true;
+		links[key] = held.links[key];
+		if (order) {
+			// An entry with no order has the reader's copy's order only where nothing is hidden from it: that copy is then the world's.
+			if (held.order[key]) order[key] = held.order[key];
+			else if (shown.length === prior.length) order[key] = mine;
+			else delete order[key];
+		}
+		if (key === "element_id" && has(held.links, "element_type")) {
+			links.element_type = held.links.element_type;
+			if (order) {
+				if (held.order.element_type) order.element_type = held.order.element_type;
+				else delete order.element_type;
+			}
+		}
+	}
+	if (!touched) return entry;
+	return order && Object.keys(order).length > 0 ? { seq: entry.seq, links, order } : { seq: entry.seq, links };
+}
+
+/**
  * What a save or an upload that landed records at the number it leaves the note at: the ids each link field of `sendable`
  * holds. `sendable` is the note's payload with every link that could not travel already taken out (a deleted, hidden or
  * out-of-view target; a field with a link no id answers is left out whole), so a link the world never got is never recorded as
