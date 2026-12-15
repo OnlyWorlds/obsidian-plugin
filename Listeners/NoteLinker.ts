@@ -184,6 +184,7 @@ export class NoteLinker {
 			return;
 		}
 		let refused = false;
+		let unchanged = false;
 		// Vault.process hands the raw bytes, a byte-order mark included, which the cache and Vault.read have taken off.
 		const parse = (c: string) => parseRawFrontmatter(withoutBom(c));
 		try {
@@ -192,7 +193,13 @@ export class NoteLinker {
 			let value: string | string[] | null = added.length ? added[0].link : null;
 			if (choice.multi) {
 				const entries = this.entriesOf(file, fm?.[choice.key]);
-				value = pickerValue(entries, removed, added);
+				const next = pickerValue(entries, removed, added);
+				// What the person toggled changes nothing in the note as it is now (a link already deleted by hand, one already held): left as it is.
+				if (next.length === entries.length && next.every((v, i) => v === entries[i]!.text)) {
+					unchanged = true;
+					return cur;
+				}
+				value = next;
 			}
 			const next = fm === null ? null : setFrontMatterKeyChecked(withoutBom(cur), choice.key, value, parse);
 			if (next === null) {
@@ -203,6 +210,10 @@ export class NoteLinker {
 		});
 		} catch (e) {
 			new Notice(`${choice.label} not changed on ${file.basename}: ${e instanceof Error ? e.message : String(e)}`, 12000);
+			return;
+		}
+		if (unchanged) {
+			new Notice(`${choice.label}: no change`);
 			return;
 		}
 		if (refused) {

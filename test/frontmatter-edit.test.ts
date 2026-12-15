@@ -391,3 +391,20 @@ test("★ the rename listener says when the open editor cannot save first, and w
 	assert.equal(vault.contentAt(`${dir}Robert.md`), content);
 	assert.ok(__notices.some((n) => /Name not synchronized to Robert: the open note did not save first \(the disk is full\)/.test(n)), __notices.join(" | "));
 });
+
+test("★ a toggle that changes nothing in the note as it is now writes nothing: a link already deleted by hand, one already held, a flow list left in its layout", async () => {
+	const flow = bobWith('friends: ["[[Ana]]", "[[Zed]]"]\n');
+	const a = await setup(flow);
+	let wrote = 0;
+	const real = a.vault.modify.bind(a.vault);
+	a.vault.modify = (async (f: never, c: string) => { wrote++; return real(f, c); }) as typeof a.vault.modify;
+	__notices.length = 0;
+	// The picker opened with Vee ticked; the person unticked Vee, but Vee was deleted from the note by hand since.
+	await a.linker.writeLink(a.file, choice, { added: [], removed: [{ id: VEE, name: "Vee", file: "Vee" }] });
+	assert.equal(a.vault.contentAt(BOB), flow, "the flow list was rewritten for a toggle that changed nothing");
+	assert.equal(wrote, 0);
+	assert.ok(__notices.some((n) => /^Friends: no change$/.test(n)), __notices.join(" | "));
+	// Ticked, but the field already holds it (typed since the picker opened).
+	await a.linker.writeLink(a.file, choice, { added: [{ id: ANA, name: "Ana", file: "Ana" }], removed: [] });
+	assert.equal(a.vault.contentAt(BOB), flow);
+});
