@@ -2,7 +2,7 @@ import { App, Editor, MarkdownView, Notice, PluginManifest, TFile, WorkspaceLeaf
 import { WorldService } from 'Scripts/WorldService';
 import { ElementSelectionModal } from '../Modals/ElementSelectionModal';
 import { FieldSelectionModal, LinkFieldChoice } from '../Modals/FieldSelectionModal';
-import { getCategorySchema, normalizeCategory, toWikilink, wikilinkTarget } from '../vault/element-transform';
+import { getCategorySchema, linkEntries, normalizeCategory, toWikilink, wikilinkTarget } from '../vault/element-transform';
 import { sanitizeFileName } from 'Scripts/WorldService';
 import { categoryFolderType, isInCategoryFolder } from '../vault/category-folder';
 
@@ -134,11 +134,9 @@ export class NoteLinker {
 	 *  via Obsidian's path-aware resolver; keeps bare ids as-is. */
 	private currentLinkedIds(file: TFile, key: string): Set<string> {
 		const fm = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {};
-		const raw = (fm as Record<string, unknown>)[key];
-		const values = Array.isArray(raw) ? raw : (raw == null || raw === '' ? [] : [raw]);
+		// An unquoted [[Name]] is YAML's list of a list: read as the link it is, so adding another link does not write the field back without it.
 		const ids = new Set<string>();
-		for (const v of values) {
-			const s = String(v);
+		for (const s of linkEntries((fm as Record<string, unknown>)[key])) {
 			const name = wikilinkTarget(s);
 			if (name != null) {
 				const dest = this.app.metadataCache.getFirstLinkpathDest(name, file.path);

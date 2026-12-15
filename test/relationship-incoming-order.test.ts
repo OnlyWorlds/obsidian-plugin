@@ -24,3 +24,15 @@ test("incoming links are sorted by path whatever order the vault holds the files
 	const paths = g.incoming.map((i) => (i.from.kind === "file" ? i.from.path : ""));
 	assert.deepEqual(paths, [`${W}/Character/Alpha.md`, `${W}/Character/Mid.md`, `${W}/Character/Zed.md`]);
 });
+
+test("★ the canvas draws the edge of a link typed without quotes (YAML: a list of a list), as it does the quoted one", async () => {
+	const { app, vault } = makeApp();
+	await vault.seed("OnlyWorlds/Worlds/Hyperion/World.md", "- **Name:** Hyperion\n");
+	await vault.seed(`${W}/Location/Keats.md`, `---\nid: 0199c000-0000-7000-8000-0000000000a1\nname: Keats\n---\n`);
+	await vault.seed(`${W}/Character/Kassad.md`, `---\nid: 0199c000-0000-7000-8000-0000000000c1\nname: Kassad\nlocation: [[Keats]]\n---\n`);
+	const file = vault.files.get(`${W}/Character/Kassad.md`)!.file;
+	const g = await gatherRelationshipGraph(app as never, file as never, { incoming: false });
+	assert.ok(g);
+	const to = g.outgoing.map((o) => (o.to.kind === "file" ? o.to.path : JSON.stringify(o.to)));
+	assert.deepEqual(to, [`${W}/Location/Keats.md`]);
+});

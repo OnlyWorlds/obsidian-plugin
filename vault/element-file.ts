@@ -2,6 +2,7 @@ import { App, TFile, TFolder, normalizePath, parseYaml } from "obsidian";
 import { sanitizeFileName } from "../Scripts/WorldService";
 import { isElementId, isInCategoryFolder, isUnderElements, typeOfPlace, typeOfProperty, worldNotePath, inUnreadFolder, mayBeElementNote } from "./category-folder";
 import {
+	withUnquotedWikilinks,
 	frontmatterToPayloadFields,
 	apiDataToFrontmatter,
 	buildElementBody,
@@ -1571,7 +1572,9 @@ export async function linkTargetsFromBytes(
 	const out = new Map<string, Record<string, unknown> | null>();
 	const names = new Set<string>();
 	const walk = (v: unknown): void => {
-		const name = wikilinkTarget(v);
+		// A link typed without quotes is YAML's list of a list: the name it holds is a target too (withUnquotedWikilinks).
+		const typed = withUnquotedWikilinks(v);
+		const name = wikilinkTarget(typeof typed === "string" ? typed : v);
 		if (name != null) names.add(name);
 		else if (Array.isArray(v)) v.forEach(walk);
 		else if (v && typeof v === "object") Object.values(v).forEach(walk);

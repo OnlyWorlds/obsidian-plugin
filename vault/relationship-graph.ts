@@ -1,5 +1,5 @@
 import { App, TFile, normalizePath } from "obsidian";
-import { AMBIGUOUS_LINK, getCategorySchema, normalizeCategory, splitLinkString, wikilinkTarget } from "./element-transform";
+import { AMBIGUOUS_LINK, getCategorySchema, normalizeCategory, splitLinkString, wikilinkTarget, withUnquotedWikilinks } from "./element-transform";
 import { buildWikilinkResolver, parseElementPath, parseRawFrontmatter } from "./element-file";
 import type { CanvasRef, RelationshipGraph } from "./relationship-canvas";
 
@@ -60,7 +60,8 @@ function linksOf(entry: Entry): Link[] {
 	const out: Link[] = [];
 	for (const [field, f] of Object.entries(schema)) {
 		if (f.type !== "single_link" && f.type !== "multi_link") continue;
-		const raw = entry.fm[field];
+		// A link typed without quotes (YAML: a list of a list) is the link it is, so the canvas draws its edge.
+		const raw = withUnquotedWikilinks(entry.fm[field]);
 		const values = Array.isArray(raw) ? raw : raw == null ? [] : [raw];
 		for (const v of values) {
 			if (typeof v !== "string" || !v.trim()) continue;
