@@ -142,3 +142,18 @@ test("a note the cache knows is not read for its links: Upload reads each note o
 	assert.equal(gelon?.location, LOC, JSON.stringify(gelon));
 	assert.deepEqual(Object.entries(reads).filter(([, n]) => n > 1), [], "notes read more than once: " + JSON.stringify(reads));
 });
+
+import { linkTargetsFromBytes } from "../vault/element-file";
+
+test("★ a link typed without quotes names its target for the bytes read too, single or in a list, as the quoted form does", async () => {
+	const { app } = await downloadedUnindexed();
+	const gelon = `${ELEMENTS}/Character/Gelon.md`;
+	const quoted = [...(await linkTargetsFromBytes(app as App, gelon, { location: "[[Syracuse]]" })).keys()];
+	assert.deepEqual(quoted, [`${ELEMENTS}/Location/Syracuse.md`], "the control: the quoted form reads the unindexed note");
+	for (const fm of [{ location: [["Syracuse"]] }, { friends: [[["Ann"]]], location: [["Syracuse"]] }, { x_allies: [[["Syracuse"]]] }]) {
+		const keys = [...(await linkTargetsFromBytes(app as App, gelon, fm)).keys()];
+		assert.ok(keys.includes(`${ELEMENTS}/Location/Syracuse.md`), `${JSON.stringify(fm)}: ${JSON.stringify(keys)}`);
+	}
+	const both = [...(await linkTargetsFromBytes(app as App, gelon, { friends: [[["Ann"]]] })).keys()];
+	assert.deepEqual(both, [`${ELEMENTS}/Character/Ann.md`]);
+});

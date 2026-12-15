@@ -1870,11 +1870,20 @@ export function holdsNonLinkValue(value: unknown): boolean {
 	return true;
 }
 
-/** `[["Name"]]`: what YAML makes of an unquoted `[[Name]]` (a list holding a list holding the name). */
+/**
+ * `[["Name"]]`: what YAML makes of an unquoted `[[Name]]` (a list holding a list holding the name). A name YAML reads as another
+ * type is the same shape: `[[1066]]` (a number), `[[true]]`, `[[2024-01-01]]` (a date) and `[[Null]]` or `[[~]]` (null) are notes
+ * named so. They read as the text they were typed as where that is recoverable; a null reads as `[[null]]`, which finds a note called
+ * null and else is named as a link no note answers (the field is left out), never "no link", which would clear the world's link.
+ */
 function unquotedWikilink(value: unknown): string | null {
-	return Array.isArray(value) && value.length === 1 && Array.isArray(value[0]) && value[0].length === 1 && typeof value[0][0] === "string"
-		? `[[${value[0][0]}]]`
-		: null;
+	if (!(Array.isArray(value) && value.length === 1 && Array.isArray(value[0]) && value[0].length === 1)) return null;
+	const inner = value[0][0];
+	if (typeof inner === "string") return `[[${inner}]]`;
+	if (typeof inner === "number" || typeof inner === "boolean") return `[[${String(inner)}]]`;
+	if (inner === null) return "[[null]]";
+	if (inner instanceof Date && !Number.isNaN(inner.getTime())) return `[[${String(dateToFieldString(inner))}]]`;
+	return null;
 }
 
 /**
@@ -1885,6 +1894,30 @@ export function withUnquotedWikilinks(value: unknown): unknown {
 	const whole = unquotedWikilink(value);
 	if (whole !== null) return whole;
 	return Array.isArray(value) ? value.map((e) => unquotedWikilink(e) ?? e) : value;
+}
+
+/**
+ * A list of your own (an `x_` key) that already holds links (`"[[Ana]]"` or an id) with entries typed without quotes beside them: those
+ * entries read as the links they are. Any other value is returned as it is, whole: a lone `[["Ana"]]`, or a list of names, may be a
+ * value a tool holds. Only a text name is taken, never a number, a date or a null.
+ */
+function withUnquotedLinkEntries(value: unknown): unknown {
+	if (!Array.isArray(value)) return value;
+	const typedName = (e: unknown): string | null =>
+		Array.isArray(e) && e.length === 1 && Array.isArray(e[0]) && e[0].length === 1 && typeof e[0][0] === "string" ? `[[${e[0][0]}]]` : null;
+	if (!value.some((e) => wikilinkTarget(e) != null || (typeof e === "string" && UUID_RE.test(e)))) return value;
+	return value.map((e) => typedName(e) ?? e);
+}
+
+/**
+ * The entries of a link property as the text each holds, an unquoted `[[Name]]` read as the link it is (withUnquotedWikilinks). The Link
+ * elements picker reads the field's current links through this, so a link typed without quotes is pre-checked and kept, never dropped
+ * when another is added (the picker writes the whole field back).
+ */
+export function linkEntries(raw: unknown): string[] {
+	const read = withUnquotedWikilinks(raw);
+	const values = Array.isArray(read) ? read : read == null || read === "" ? [] : [read];
+	return values.map((v) => String(v)).filter((s) => s !== "");
 }
 
 export function frontmatterToPayloadFields(
@@ -1916,7 +1949,13 @@ export function frontmatterToPayloadFields(
 		if (isExtensionKey(key)) {
 			// Verbatim, except links to elements, which go back as their ids
 			// (3.13.0, extensionLinksIn); a key one of them failed is left out.
-			const v = extensionLinksIn(dateToFieldString(value), opts);
+			// A link typed without quotes beside links in a list of your own (`- [[Vee]]` under `- "[[Ana]]"`, YAML: a list of a list) is read
+			// as the link it is; where it resolves to no element the value goes as written, never as the text of the link. A lone `[["Ana"]]`
+			// is left alone: it is also the shape the pull writes for a value a tool holds, and reading it as a link would rewrite that value.
+			const typed = dateToFieldString(value);
+			const asLink = withUnquotedLinkEntries(typed);
+			let v = extensionLinksIn(asLink, opts);
+			if (asLink !== typed && v === asLink) v = typed;
 			if (v !== LEFT_OUT) out[key] = v;
 			continue;
 		}
