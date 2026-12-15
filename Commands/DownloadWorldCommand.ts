@@ -130,7 +130,6 @@ export class DownloadWorldCommand {
                     // pull cold.
                     let stored = this.plugin?.settings.syncCursors?.[worldId];
                     if (stored && !this.vaultHasElementNotes(safeWorldFolderName(worldName))) {
-                        console.log('OnlyWorlds: vault has no notes for this world — ignoring sync cursor, full download.');
                         stored = undefined;
                     }
                     // A note Paste world wrote holds the number 0 until a pull brings the world's own. The feed from the cursor

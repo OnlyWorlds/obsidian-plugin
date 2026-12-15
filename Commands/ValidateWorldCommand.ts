@@ -73,7 +73,6 @@ export class ValidateWorldCommand {
         this.manualTrigger = manualTrigger;
     }
     async execute(worldFolderName?: string) {
-        console.log("Starting world validation...");
         this.resetErrors(); // Reset errors before starting validation
         
         if (!worldFolderName) {
@@ -122,7 +121,6 @@ export class ValidateWorldCommand {
             new Notice(`${this.couldBeElements.length} note${this.couldBeElements.length === 1 ? ' has' : 's have'} no id, so ${this.couldBeElements.length === 1 ? 'it is' : 'they are'} left as your own and never sent: ${shown}${more}.`, 12000);
         }
 
-        console.log(`Validation complete. Notes found: ${this.elementCount}, checked: ${this.checkedCount}, errors: ${this.errorCount}`);
 
         if (this.manualTrigger) {
             new ValidateResultModal(this.app, this.errors, this.elementCount, this.errorCount, worldFolderName, this.checkedCount).open();

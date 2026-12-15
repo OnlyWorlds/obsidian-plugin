@@ -57,7 +57,7 @@ export interface MintedKey {
 
 /** How owRequest waits before its one retry; tests replace `sleep`. */
 export const owTiming = {
-	sleep: (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms)),
+	sleep: (ms: number): Promise<void> => new Promise((resolve) => window.setTimeout(resolve, ms)),
 };
 
 const RETRY_CAP_MS = 10_000;

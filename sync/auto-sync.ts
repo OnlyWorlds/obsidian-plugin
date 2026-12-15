@@ -27,7 +27,7 @@ export class AutoSyncEngine {
 	private app: App;
 	private plugin: OnlyWorldsPlugin;
 	/** File -> its pending timer. Keyed by the file itself, not its path: Obsidian keeps the same TFile through a rename, so a note renamed while its timer waits is still the one timer. */
-	private timers: Map<TFile, ReturnType<typeof setTimeout>> = new Map();
+	private timers: Map<TFile, number> = new Map();
 	/** Path -> when it was marked (now()); one mark swallows one modify event. */
 	private selfWritePaths: Map<string, number> = new Map();
 	private now: () => number;
@@ -81,11 +81,11 @@ export class AutoSyncEngine {
 	private scheduleSync(file: TFile): void {
 		const existing = this.timers.get(file);
 		if (existing !== undefined) {
-			clearTimeout(existing);
+			window.clearTimeout(existing);
 		}
 		this.plugin.setSyncStatus("dirty");
 		const ms = this.plugin.settings.debounceMs;
-		const timer = setTimeout(() => {
+		const timer = window.setTimeout(() => {
 			this.timers.delete(file);
 			void this.syncFile(file);
 		}, ms);

@@ -683,11 +683,11 @@ export async function flushOpenEditors(app: App, file: TFile): Promise<void> {
 export const FLUSH_SAVE_TIMEOUT = { ms: 5000 };
 
 function savedWithin(save: Promise<void>, ms: number): Promise<void> {
-	let timer: ReturnType<typeof setTimeout> | undefined;
+	let timer: number | undefined;
 	const late = new Promise<never>((_, reject) => {
-		timer = setTimeout(() => reject(new Error(`the open editor did not save its text within ${Math.round(ms / 100) / 10} s`)), ms);
+		timer = window.setTimeout(() => reject(new Error(`the open editor did not save its text within ${Math.round(ms / 100) / 10} s`)), ms);
 	});
-	return Promise.race([save, late]).finally(() => clearTimeout(timer));
+	return Promise.race([save, late]).finally(() => window.clearTimeout(timer));
 }
 
 /** How many times a write meets a note changed since it last read it before it leaves the note as the person has it. */

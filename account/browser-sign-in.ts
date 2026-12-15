@@ -247,14 +247,14 @@ let waiter: ((url: string) => void) | null = null;
 /** A dialog waiting for the obsidian:// return: the address (rejecting with 'timeout' after `ms`), and a way to stop waiting. */
 export function waitForSchemeReturn(ms: number = PENDING_MS): { url: Promise<string>; cancel(): void } {
 	let mine: ((url: string) => void) | null = null;
-	let timer: ReturnType<typeof setTimeout> | undefined;
+	let timer: number | undefined;
 	const url = new Promise<string>((resolve, reject) => {
 		mine = (u) => {
-			if (timer) clearTimeout(timer);
+			if (timer) window.clearTimeout(timer);
 			resolve(u);
 		};
 		waiter = mine;
-		timer = setTimeout(() => {
+		timer = window.setTimeout(() => {
 			if (waiter === mine) waiter = null;
 			reject(new Error('timeout'));
 		}, ms);
@@ -263,7 +263,7 @@ export function waitForSchemeReturn(ms: number = PENDING_MS): { url: Promise<str
 	return {
 		url,
 		cancel: () => {
-			if (timer) clearTimeout(timer);
+			if (timer) window.clearTimeout(timer);
 			if (waiter === mine) waiter = null;
 		},
 	};

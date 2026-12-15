@@ -56,7 +56,6 @@ export class CreateWorldCommand {
             // Get world creation data using the new unified modal
             const worldData = await this.getWorldCreationData();
             if (!worldData) {
-                console.log("World creation cancelled: no data provided.");
                 return;  // User cancelled the input
             }
 
@@ -83,7 +82,6 @@ export class CreateWorldCommand {
             // Call the API to create the world with the provided data
             const apiResponse = await this.createWorldOnServer(worldData);
             if (!apiResponse) {
-                console.log("World creation failed: API call unsuccessful.");
                 return;  // API call failed
             }
 
@@ -117,7 +115,6 @@ export class CreateWorldCommand {
 
         const apiResponse = await this.createWorldOnServer(worldData);
         if (!apiResponse || !apiResponse.api_key) {
-            console.log('Take-online cancelled: server world creation failed.');
             return;
         }
 

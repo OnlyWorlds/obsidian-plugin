@@ -93,7 +93,6 @@ export default class OnlyWorldsPlugin extends Plugin {
       callDelayedFunctions(){
         void this.carryOverSettingsNote();
 
-        console.log("OnlyWorlds Plugin loaded"); 
       }
 
     registerHandlebarsHelpers() {

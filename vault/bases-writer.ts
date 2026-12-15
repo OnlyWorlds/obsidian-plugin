@@ -229,7 +229,7 @@ export async function writeWorldBasesFileQuietly(app: App, worldFolder: string, 
 		const outcome = await writeWorldBasesFileOutcome(app, worldFolder);
 		const noticed = memory?.settings.basesKeptNoticed ?? [];
 		if (outcome.result === "kept") {
-			console.info(`OnlyWorlds: ${outcome.path} was changed since the plugin wrote it; left alone.`);
+			console.warn(`OnlyWorlds: ${outcome.path} was changed since the plugin wrote it; left alone.`);
 			if (memory && !noticed.includes(worldFolder)) {
 				new Notice(basesKeptNotice(outcome.worldName), 12000);
 				memory.settings.basesKeptNoticed = [...noticed, worldFolder];
