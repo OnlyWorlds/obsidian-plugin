@@ -587,6 +587,34 @@ test("★ Save: a reorder the strip left unsent stays the person's change, and a
 	assert.deepEqual((await readJson(other.app, HELD_PATH))[ANA]?.order?.friends, [VEE, WEN], "the world's order after a write that never touched friends");
 });
 
+test("★ Save: a Pin whose target was emptied in the note sends the empty pair, never a type beside a null id", async () => {
+	const r = await harnessSave({
+		notes: { "Map/Old map.md": note(MAP, "Old map"), "Pin/Here.md": pinNote("", "location") },
+		save: "Pin/Here.md", manual: false, seqs: { [PIN]: 5 },
+		server: { [PIN]: pinOnServer },
+		answer: { [PIN]: { id: PIN, ...pinOnServer, element_type: "", element_id: null, change_seq: 6 } },
+	});
+	assert.equal(r.sent.length, 1, r.notices.join(" | "));
+	assert.ok(r.sent[0].element_id === null || r.sent[0].element_id === "", `the id: ${JSON.stringify(r.sent[0])}`);
+	assert.ok(!r.sent[0].element_type, `a type was sent beside an empty id (keel answers 400): ${JSON.stringify(r.sent[0])}`);
+});
+
+test("★ Upload: a Pin whose target was emptied in the note sends the empty pair, never a type beside a null id", async () => {
+	const r = await harnessUpload({
+		notes: { "Map/Old map.md": note(MAP, "Old map"), "Pin/Here.md": pinNote("", "location") },
+		changes: [
+			{ op: "upsert", type: "map", id: MAP, change_seq: 1, element: { id: MAP, name: "Old map" } },
+			{ op: "upsert", type: "pin", id: PIN, change_seq: 5, element: { id: PIN, ...pinOnServer } },
+		],
+		seqs: { [PIN]: 5 },
+		answerSeq: () => 9,
+	});
+	assert.ok(r.patches[PIN], r.notices.join(" | "));
+	const id = r.patches[PIN].element_id;
+	assert.ok(!id, `the id: ${JSON.stringify(r.patches[PIN])}`);
+	assert.ok(!r.patches[PIN].element_type, `a type was sent beside an empty id (keel answers 400): ${JSON.stringify(r.patches[PIN])}`);
+});
+
 test("★ Save: a Pin's pair cleared while its target is hidden is kept in the record, so the clear is sent once the target is in view", async () => {
 	const base = { name: "Here", description: "A pin, edited.", map: MAP, change_seq: 5 };
 	const notes = { "Map/Old map.md": note(MAP, "Old map"), "Location/Place.md": note(LOC, "Place"), "Pin/Here.md": pinNote("", "") };

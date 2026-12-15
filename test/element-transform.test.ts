@@ -382,6 +382,9 @@ test("diffPayload sends a generic link's pair whole: one half changed brings the
 	assert.deepEqual(diffPayload({ element_type: "character", element_id: "c-1", x: 10 }, server), {});
 	// a half the note does not carry is not invented
 	assert.deepEqual(diffPayload({ element_id: "c-2" }, server), { element_id: "c-2" });
+	// the empty pair, whole, brings the pair; and nothing to send when the world's pair is empty already
+	assert.deepEqual(diffPayload({ element_type: "", element_id: null, x: 10 }, server), { element_type: "", element_id: null });
+	assert.deepEqual(diffPayload({ element_type: "", element_id: null }, { element_type: "", element_id: null }), {});
 });
 
 // --- S9 readability bout: wikilink display + lean layout (R1/R3/R4) ----------
@@ -1048,6 +1051,17 @@ test("relation: a scaffolded `relations: []` in an old note is dropped, never ad
 test("pin: element_type / element_id keep their wire names; other _id/_ids suffixes are stripped", () => {
 	const out = toV2WireKeys({ element_type: "relation", element_id: "abc", map_id: "m1", world_id: "w", name: "P" });
 	assert.deepEqual(out, { element_type: "relation", element_id: "abc", map: "m1", name: "P" });
+});
+
+test("pin: a target the note emptied goes as the empty pair, never a type beside no id", () => {
+	// a target the note emptied is the empty pair, never a type beside no id (keel: both or neither); an empty string is no id
+	assert.deepEqual(toV2WireKeys({ name: "P", element_type: "location", element_id: null }), { name: "P", element_type: "", element_id: null });
+	assert.deepEqual(toV2WireKeys({ name: "P", element_type: "location", element_id: "" }), { name: "P", element_type: "", element_id: null });
+	assert.deepEqual(toV2WireKeys({ name: "P", element_type: "location", element_id: undefined }), { name: "P", element_type: "", element_id: null });
+	// a pair with its id, a pair already empty, and a type with no id key at all are left as they are
+	assert.deepEqual(toV2WireKeys({ element_type: "location", element_id: "l-1" }), { element_type: "location", element_id: "l-1" });
+	assert.deepEqual(toV2WireKeys({ element_type: "", element_id: null }), { element_type: "", element_id: null });
+	assert.deepEqual(toV2WireKeys({ element_type: "location" }), { element_type: "location" });
 });
 
 test("character: the wire rename still strips v1 suffixes", () => {

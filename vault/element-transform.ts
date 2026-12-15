@@ -1630,6 +1630,10 @@ export function toV2WireKeys(element: Record<string, unknown>): Record<string, u
 			out[key] = value;
 		}
 	}
+	// A generic link whose target the note emptied is the empty pair, `("", null)`: a type beside no id is refused (keel answers 400:
+	// both or neither), and the note's type section still names the old type. An empty string is no id (keel's UUID column refuses it).
+	if ("element_id" in out && (out.element_id === undefined || out.element_id === "")) out.element_id = null;
+	if ("element_id" in out && out.element_id === null && typeof out.element_type === "string" && out.element_type !== "") out.element_type = "";
 	return out;
 }
 
