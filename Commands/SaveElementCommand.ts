@@ -665,8 +665,13 @@ export class SaveElementCommand {
         const unorderedKeys = new Set(unordered);
         // The links a landed save records at the number it leaves the note at: what the note holds, less every link that did not
         // travel; never the server's answer. No number recorded: no entry.
+        // A field held back above was not sent, so it keeps the baseline the note was pulled or saved with, a link left out of ANOTHER field in it too (#3040):
+        // only the fields that were sent or left to the second pass are cut by the left-out ids.
         const keepLinks = async (seq: number | null, leftOutIds?: string[]): Promise<void> => {
-            await recordHeldLinks(this.app, worldName, { [elementUuid]: entryToRecord(type, withoutLinks(type, payload, leftOutIds), seq, heldAll[elementUuid], [...unorderedKeys]) });
+            const heldWhole = new Set(heldBack);
+            const cut = withoutLinks(type, payload, leftOutIds);
+            const sendableOnly = { ...cut, ...Object.fromEntries(Object.entries(payload).filter(([key]) => heldWhole.has(key))) };
+            await recordHeldLinks(this.app, worldName, { [elementUuid]: entryToRecord(type, sendableOnly, seq, heldAll[elementUuid], [...unorderedKeys]) });
         };
         const withNulls = withNoteNulls(sendable, servedNotes);
         // Whether the lens changes is judged as keel would store it (a note the note lacks stays, unless a null removes it); what goes out is the lens as the note holds it, with the nulls.

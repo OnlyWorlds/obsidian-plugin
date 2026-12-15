@@ -235,6 +235,26 @@ test("★ trap 5: a link left out as deleted is not recorded, and the shorter li
 	assert.deepEqual((await readJson(r.app, HELD_PATH))[ANA], at(6, { friends: [VEE] }), "Dee never travelled: not recorded; the entry had no order and the world holds a link the note was not shown: none recorded");
 });
 
+test("★ Save (#3040): a field held back keeps its whole record when another field's link is left out", async () => {
+	// friends holds Vee and Dee as pulled (held back); rivals names Dee, hidden from this reader since (hiding moves no change number): Dee is left out of rivals only.
+	const rivals = (...names: string[]) => `rivals:\n${names.map((n) => `  - "[[${n}]]"\n`).join("")}`;
+	const r = await harnessSave({
+		notes: { ...cast, "Character/Dee.md": note(DEE, "Dee"), "Character/Ana.md": note(ANA, "Ana", friends("Vee", "Dee") + rivals("Dee"), "About Ana, edited."), ...heldFile({ [ANA]: atO(5, { friends: [VEE, DEE], rivals: [] }) }) },
+		save: "Character/Ana.md",
+		seqs: { [ANA]: 5 },
+		server: { [ANA]: anaOnServer({ friends: [VEE] }) },
+		manual: false,
+		deleted: [DEE],
+		hidden: [DEE],
+		answer: answered({ description: "About Ana, edited.", change_seq: 6 }),
+	});
+	assert.equal(r.sent.length, 1, r.notices.join(" | "));
+	assert.ok(!("friends" in r.sent[0]), `friends was not touched: ${JSON.stringify(r.sent[0])}`);
+	const rec = (await readJson(r.app, HELD_PATH))[ANA];
+	assert.deepEqual(rec?.order?.friends, [VEE, DEE], `the world still holds Dee in friends; Dee was left out of rivals only: ${JSON.stringify(rec)}`);
+	assert.deepEqual(rec?.order?.rivals, [], JSON.stringify(rec));
+});
+
 test("★ trap 5: a link left out as hidden is not recorded, so once in view again the next save sends it", async () => {
 	const first = await harnessSave({
 		notes: { ...cast, "Character/Ana.md": note(ANA, "Ana", friends("Vee", "Wen")), ...heldFile({ [ANA]: at(5, { friends: [VEE] }) }) },
@@ -390,6 +410,40 @@ test("★ Upload trap 5: a link stripped as deleted is not recorded and the shor
 	assert.deepEqual(r.heldRecord[ANA], at(9, { friends: [VEE] }));
 	assert.ok(r.bulkSent.some((e) => e.id === LOC));
 	assert.ok(!(LOC in r.heldRecord), JSON.stringify(r.heldRecord));
+});
+
+test("★ Upload (#3039): a link field the note holds as it was pulled is held back though a target in it is hidden now; the strip is of what is sent", async () => {
+	const hiddenVee = { op: "delete", type: "character", id: VEE, change_seq: 6, reason: "hidden" };
+	for (const [label, record] of [["with an order", atO(5, { friends: [VEE, WEN] })], ["an older entry, sorted only", at(5, { friends: [VEE, WEN].sort() })]] as const) {
+		const r = await harnessUpload({
+			notes: { ...cast, "Character/Ana.md": note(ANA, "Ana", friends("Vee", "Wen")) },
+			changes: [...feed, hiddenVee],
+			seqs: { [ANA]: 5 },
+			heldLinks: { [ANA]: record },
+			answerSeq: () => 9,
+		});
+		assert.ok(r.patches[ANA], `${label}: ${r.notices.join(" | ")}`);
+		assert.ok(!("friends" in r.patches[ANA]), `${label}: the shorter list went out ${JSON.stringify(r.patches[ANA])}`);
+		assert.deepEqual(r.heldRecord[ANA]?.links, { friends: [VEE, WEN].sort() }, `${label}: the record must keep the hidden id the world still holds`);
+	}
+	// A list that holds ONLY the hidden element: the same, not an emptied list.
+	const only = await harnessUpload({
+		notes: { ...cast, "Character/Ana.md": note(ANA, "Ana", friends("Vee")) },
+		changes: [...feed, hiddenVee],
+		seqs: { [ANA]: 5 },
+		heldLinks: { [ANA]: atO(5, { friends: [VEE] }) },
+		answerSeq: () => 9,
+	});
+	assert.ok(!("friends" in (only.patches[ANA] ?? {})), `the emptied list went out ${JSON.stringify(only.patches[ANA])}`);
+	// A person's own edit of the same field is still sent, the hidden one still taken out of it.
+	const edited = await harnessUpload({
+		notes: { ...cast, "Character/Ana.md": note(ANA, "Ana", friends("Vee", "Wen", "Bo")), "Character/Bo.md": note(XAN, "Bo") },
+		changes: [...feed, upsert(XAN, "Bo", 4), hiddenVee],
+		seqs: { [ANA]: 5, [XAN]: 4 },
+		heldLinks: { [ANA]: atO(5, { friends: [VEE, WEN] }) },
+		answerSeq: () => 9,
+	});
+	assert.deepEqual(edited.patches[ANA]?.friends, [WEN, XAN], edited.notices.join(" | "));
 });
 
 test("★ a record write that fails after a landed Upload leaves an entry at the old number: the person's reversal is sent", async () => {
