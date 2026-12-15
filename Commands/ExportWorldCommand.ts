@@ -426,12 +426,12 @@ export class ExportWorldCommand {
                     const knownSeq = knownSeqs[item.id] ?? null;
                     // As Save does: a link field whose ids are the ones its note was pulled or saved with is left out, so a link the world
                     // holds and the note was never shown stays. Only an entry at the If-Match number, which keel checks before it writes.
-                    const linkSendable = withoutUnchangedLinks(item.type, item.payload, heldAt(heldRecord[item.id], knownSeq)).payload;
+                    const { payload: linkSendable, unordered } = withoutUnchangedLinks(item.type, item.payload, heldAt(heldRecord[item.id], knownSeq));
                     const body = withGroupCleared(linkSendable, knownSeq !== null && knownSeqs[heldKey(item.id)] === knownSeq);
                     // As Save does: the note's seal, byte for byte, beside the fields read from the same bytes (none: no key).
                     const saved = await client.update(item.type, item.id, withLeftOutSeal(body, run.seals.get(item.id)), { ifMatch: knownSeq });
                     seqs[item.id] = changeSeqOf(saved);
-                    heldEntries[item.id] = entryToRecord(item.type, item.payload, seqs[item.id], heldRecord[item.id]);
+                    heldEntries[item.id] = entryToRecord(item.type, item.payload, seqs[item.id], heldRecord[item.id], unordered);
                     const sentKeys = noteKeysOf(body.x_lens);
                     if (sentKeys) sentLensKeys[item.id] = sentKeys;
                     seqs[heldKey(item.id)] = holdsGroup(item.payload) ? changeSeqOf(saved) : null;

@@ -19,13 +19,23 @@ function clean(parsed: unknown): HeldLinksRecord {
 	const out: HeldLinksRecord = {};
 	if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return out;
 	for (const [id, raw] of Object.entries(parsed as Record<string, unknown>)) {
-		const { seq, links } = (raw && typeof raw === "object" ? raw : {}) as { seq?: unknown; links?: unknown };
+		const { seq, links, order } = (raw && typeof raw === "object" ? raw : {}) as { seq?: unknown; links?: unknown; order?: unknown };
 		if (typeof seq !== "number" || !Number.isInteger(seq) || !links || typeof links !== "object" || Array.isArray(links)) continue;
 		const held: HeldLinks = {};
 		for (const [key, ids] of Object.entries(links as Record<string, unknown>)) {
 			if (Array.isArray(ids) && ids.every((i) => typeof i === "string")) held[key] = ids;
 		}
-		out[id] = { seq, links: held };
+		// An order stands only beside the sorted ids it is an ordering of: any other is none, and the field is compared as a set.
+		const ordered: HeldLinks = {};
+		if (order && typeof order === "object" && !Array.isArray(order)) {
+			for (const [key, ids] of Object.entries(order as Record<string, unknown>)) {
+				const sorted = Object.prototype.hasOwnProperty.call(held, key) ? held[key] : undefined;   // an own entry only: `toString` is no field
+				if (!Array.isArray(sorted) || !Array.isArray(ids) || !ids.every((i) => typeof i === "string")) continue;
+				const once = [...new Set(ids)].sort();
+				if (once.length === sorted.length && once.every((i, n) => i === sorted[n])) ordered[key] = ids;
+			}
+		}
+		out[id] = Object.keys(ordered).length > 0 ? { seq, links: held, order: ordered } : { seq, links: held };
 	}
 	return out;
 }

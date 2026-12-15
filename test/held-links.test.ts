@@ -47,6 +47,10 @@ const answered = (extra: Record<string, unknown>) => ({ [ANA]: { id: ANA, ...ana
 const readJson = async (app: App, path: string) => JSON.parse((await app.vault.adapter.read(path)) as string);
 /** A record entry: the links, at the change_seq the note was at. */
 const at = (seq: number, links: Record<string, string[]>) => ({ seq, links });
+/** A record a build with the order writes: the ids as given are the note's order, `links` holds them sorted. */
+const atO = (seq: number, links: Record<string, string[]>) => ({ seq, links: Object.fromEntries(Object.entries(links).map(([k, v]) => [k, [...v].sort()])), order: links });
+/** What heldAt gives for an entry an older build wrote (sorted ids, no order). */
+const view = (links: Record<string, string[]>, order: Record<string, string[]> = {}) => ({ links, order });
 const heldFile = (entries: Record<string, unknown>) => ({ [HELD]: JSON.stringify(entries) });
 
 /** Makes every write of the held-links record fail, as a full disk or a locked file would. */
@@ -75,29 +79,29 @@ test("heldLinksOf: only the type's link fields and a Pin's element_type, each a 
 
 test("withoutUnchangedLinks: a field holding the recorded ids is left out, an edited or emptied one stays; no record, nothing left out", () => {
 	const payload = { name: "Ana", friends: [VEE], location: null, rivals: [WEN] };
-	const out = withoutUnchangedLinks("character", payload, { friends: [VEE], location: [LOC], rivals: [] });
+	const out = withoutUnchangedLinks("character", payload, view({ friends: [VEE], location: [LOC], rivals: [] }));
 	assert.deepEqual(out.payload, { name: "Ana", location: null, rivals: [WEN] }, "the emptied location and the edited rivals are sent");
 	assert.deepEqual(out.heldBack, ["friends"]);
 	assert.equal(withoutUnchangedLinks("character", payload, undefined).payload, payload);
-	assert.equal(withoutUnchangedLinks("character", payload, {}).payload, payload, "a field with no entry is sent as before");
+	assert.equal(withoutUnchangedLinks("character", payload, view({})).payload, payload, "a field with no entry is sent as before");
 	assert.deepEqual(heldBackDiffering(payload, ["friends"], { friends: [VEE, XAN] }), ["friends"]);
 	assert.deepEqual(heldBackDiffering(payload, ["friends"], { friends: [{ id: VEE }] }), []);
 });
 
 test("withoutUnchangedLinks: the generic pair is held back only whole, when both halves equal the record", () => {
 	const pin = { name: "P", element_type: "", element_id: null, map: MAP };
-	assert.deepEqual(withoutUnchangedLinks("pin", pin, { element_id: [], element_type: [], map: [] }).payload, { name: "P", map: MAP });
-	assert.deepEqual(withoutUnchangedLinks("pin", pin, { element_id: [], map: [] }).payload, pin, "a half with no record: the pair is sent");
+	assert.deepEqual(withoutUnchangedLinks("pin", pin, view({ element_id: [], element_type: [], map: [] })).payload, { name: "P", map: MAP });
+	assert.deepEqual(withoutUnchangedLinks("pin", pin, view({ element_id: [], map: [] })).payload, pin, "a half with no record: the pair is sent");
 	const typed = { name: "P", element_type: "location", element_id: ANA };
-	assert.deepEqual(withoutUnchangedLinks("pin", typed, { element_id: [ANA], element_type: ["character"] }).payload, typed, "a changed type is a change");
+	assert.deepEqual(withoutUnchangedLinks("pin", typed, view({ element_id: [ANA], element_type: ["character"] })).payload, typed, "a changed type is a change");
 });
 
 test("heldAt: an entry is used only at the number it was written at; entryToRecord: the sendable links, at the number, nothing else", () => {
-	assert.deepEqual(heldAt(at(5, { friends: [VEE] }), 5), { friends: [VEE] });
+	assert.deepEqual(heldAt(at(5, { friends: [VEE] }), 5), view({ friends: [VEE] }));
 	assert.equal(heldAt(at(5, { friends: [VEE] }), 6), undefined);
 	assert.equal(heldAt(at(5, { friends: [VEE] }), null), undefined);
 	assert.equal(heldAt(undefined, 5), undefined);
-	assert.deepEqual(entryToRecord("character", { name: "Ana", friends: [WEN, VEE] }, 6), at(6, { friends: [VEE, WEN] }));
+	assert.deepEqual(entryToRecord("character", { name: "Ana", friends: [WEN, VEE] }, 6), atO(6, { friends: [WEN, VEE] }), "the sorted ids and the note's own order");
 	assert.equal(entryToRecord("character", { friends: [VEE] }, null), null);
 });
 
@@ -200,7 +204,7 @@ test("★ traps 2 and 3: an edited field is sent as the note holds it, and the r
 	});
 	assert.equal(r.sent.length, 1, r.notices.join(" | "));
 	assert.deepEqual(r.sent[0].friends, [VEE, WEN]);
-	assert.deepEqual((await readJson(r.app, HELD_PATH))[ANA], at(6, { friends: [VEE, WEN] }), "the note's links, not the answer's [V, W, X]");
+	assert.deepEqual((await readJson(r.app, HELD_PATH))[ANA], atO(6, { friends: [VEE, WEN] }), "the note's links, not the answer's [V, W, X]");
 });
 
 test("★ trap 4: a link field the person emptied is a change and is sent", async () => {
@@ -214,7 +218,7 @@ test("★ trap 4: a link field the person emptied is a change and is sent", asyn
 	assert.equal(r.sent.length, 1, r.notices.join(" | "));
 	assert.deepEqual(r.sent[0].friends, []);
 	assert.equal(r.sent[0].location, null);
-	assert.deepEqual((await readJson(r.app, HELD_PATH))[ANA], at(6, { friends: [], location: [] }));
+	assert.deepEqual((await readJson(r.app, HELD_PATH))[ANA], atO(6, { friends: [], location: [] }));
 });
 
 test("★ trap 5: a link left out as deleted is not recorded, and the shorter list it leaves is not sent over the world's", async () => {
@@ -228,7 +232,7 @@ test("★ trap 5: a link left out as deleted is not recorded, and the shorter li
 	});
 	assert.equal(r.sent.length, 1, r.notices.join(" | "));
 	assert.ok(!("friends" in r.sent[0]), `friends less Dee is the pulled [V]: not sent over [V, X]: ${JSON.stringify(r.sent[0])}`);
-	assert.deepEqual((await readJson(r.app, HELD_PATH))[ANA], at(6, { friends: [VEE] }), "Dee never travelled: not recorded");
+	assert.deepEqual((await readJson(r.app, HELD_PATH))[ANA], at(6, { friends: [VEE] }), "Dee never travelled: not recorded; the entry had no order and the world holds a link the note was not shown: none recorded");
 });
 
 test("★ trap 5: a link left out as hidden is not recorded, so once in view again the next save sends it", async () => {
@@ -242,7 +246,7 @@ test("★ trap 5: a link left out as hidden is not recorded, so once in view aga
 		hidden: [WEN],
 	});
 	assert.deepEqual(first.sent, [], first.notices.join(" | "));
-	assert.deepEqual((await readJson(first.app, HELD_PATH))[ANA], at(5, { friends: [VEE] }));
+	assert.deepEqual((await readJson(first.app, HELD_PATH))[ANA], atO(5, { friends: [VEE] }));
 	const again = await harnessSave({
 		notes: { ...cast, "Character/Ana.md": note(ANA, "Ana", friends("Vee", "Wen")), ...heldFile(await readJson(first.app, HELD_PATH)) },
 		save: "Character/Ana.md",
@@ -350,7 +354,7 @@ test("★ Save: an element it creates has no record of its links", async () => {
 		server: { [VEE]: { name: "Vee" } },
 	});
 	assert.equal(r.result.ok, true, r.notices.join(" | "));
-	assert.deepEqual(await readJson(r.app, HELD_PATH), { [VEE]: at(2, { friends: [] }) });
+	assert.deepEqual(await readJson(r.app, HELD_PATH), { [VEE]: at(2, { friends: [] }) }, "an entry an older build wrote is left as it was");
 });
 
 // --- Upload world -----------------------------------------------------------------------------------------------------
@@ -370,7 +374,7 @@ test("★ Upload: a link field holding the ids its note was pulled with is not s
 	assert.ok(!("friends" in r.patches[ANA]), JSON.stringify(r.patches[ANA]));
 	assert.deepEqual(r.patches[XAN].friends, [VEE, WEN]);
 	assert.deepEqual(r.heldRecord[ANA], at(9, { friends: [VEE] }));
-	assert.deepEqual(r.heldRecord[XAN], at(9, { friends: [VEE, WEN] }));
+	assert.deepEqual(r.heldRecord[XAN], atO(9, { friends: [VEE, WEN] }));
 });
 
 test("★ Upload trap 5: a link stripped as deleted is not recorded and the shorter list is not sent; a created note has no record", async () => {
@@ -452,7 +456,7 @@ test("★ Download records each note's links as served; the owner unhides one; a
 	};
 	await new DownloadWorldCommand(app, { version: "t" } as never, plugin as never).downloadWithKey("ow_k_test", "1234");
 	const W = "OnlyWorlds/Worlds/Barovia";
-	assert.deepEqual((await readJson(app, `${W}/.ow-held-links.json`))[ANA], at(5, { friends: [VEE] }));
+	assert.deepEqual((await readJson(app, `${W}/.ow-held-links.json`))[ANA], atO(5, { friends: [VEE] }));
 
 	// The owner unhides X: the world's friends grow, Ana's change_seq stays 5.
 	els.set(ANA, { ...els.get(ANA)!, friends: [VEE, XAN] });

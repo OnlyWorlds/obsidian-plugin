@@ -660,11 +660,13 @@ export class SaveElementCommand {
         // world holds and the note was never shown (an element hidden from this reader at the pull, in view again since) stays.
         // Only an entry written at the number the save sends as If-Match: any other is no record, and the links go as before.
         const linkRecord = heldAt(heldAll[elementUuid], knownSeq);
-        const { payload: sendable, heldBack } = withoutUnchangedLinks(type, payload, linkRecord);
+        const { payload: sendable, heldBack, unordered } = withoutUnchangedLinks(type, payload, linkRecord, current);
+        // The fields held back on an entry with no order: from this call, and from the second one below when links are left out.
+        const unorderedKeys = new Set(unordered);
         // The links a landed save records at the number it leaves the note at: what the note holds, less every link that did not
         // travel; never the server's answer. No number recorded: no entry.
         const keepLinks = async (seq: number | null, leftOutIds?: string[]): Promise<void> => {
-            await recordHeldLinks(this.app, worldName, { [elementUuid]: entryToRecord(type, withoutLinks(type, payload, leftOutIds), seq, heldAll[elementUuid]) });
+            await recordHeldLinks(this.app, worldName, { [elementUuid]: entryToRecord(type, withoutLinks(type, payload, leftOutIds), seq, heldAll[elementUuid], [...unorderedKeys]) });
         };
         const withNulls = withNoteNulls(sendable, servedNotes);
         // Whether the lens changes is judged as keel would store it (a note the note lacks stays, unless a null removes it); what goes out is the lens as the note holds it, with the nulls.
@@ -741,9 +743,11 @@ export class SaveElementCommand {
             // not sent at all.
             // A field that, its left-out links taken away, holds the ids it was pulled or saved with is not sent either: what it
             // would send is the shorter list again.
-            const toSend = plan.leftOutIds?.length
-                ? withoutUnchangedLinks(type, diffPayload(withoutLinks(type, changed, plan.leftOutIds), current ?? {}), linkRecord).payload
-                : changed;
+            const second = plan.leftOutIds?.length
+                ? withoutUnchangedLinks(type, diffPayload(withoutLinks(type, changed, plan.leftOutIds), current ?? {}), linkRecord, current)
+                : null;
+            for (const key of second?.unordered ?? []) unorderedKeys.add(key);
+            const toSend = second ? second.payload : changed;
             leftOutNotice(plan);
             if (Object.keys(toSend).length === 0) {
                 // The stale check above lets only a note with no number, a read with no number, or a read at the note's own number

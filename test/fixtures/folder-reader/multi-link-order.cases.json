@@ -1,0 +1,68 @@
+{
+  "about": "Two world folders and two pairs of element bodies, each with whether a comparer counts the two the same, the rule under the README's \"Reading schema.json\": a multi-link's order is part of its value, so a list that holds the same ids in another order is another value, and a tool that decides whether a list has changed compares it place by place. In `folders`, `a` and `b` are world folders, each a path from this file's folder; the two differ only in one element file, the Character Kassad, whose `traits` (a multi-link to Trait) holds the same three Traits, Haunted, Vengeful and Disciplined in `c-a-b` and Vengeful, Disciplined and Haunted in `a-b-c`. Haunted, Vengeful, Disciplined is neither the ids' order, the names' order nor the files' order; the three Traits are in both folders. In `bodies`, `a` and `b` are Kassad's body: in the first pair as the two folders hold it, in the second with four ids, a, b, c, d against a, c, b, d, the first and the last place the same and the two middle ones swapped; the fourth id is no Trait in either folder, since a body's link needs no file behind it. A comparer passes a case when its answer is the case's `equal`, and a comparer that says why two folders differ names Kassad's `traits`. A writer that reads `c-a-b` and writes it back writes Kassad's `traits` in the order it read them. Cases written by hand.",
+  "version": 1,
+  "folders": [
+    {
+      "name": "Kassad's traits in another order",
+      "a": "multi-link-order/c-a-b",
+      "b": "multi-link-order/a-b-c",
+      "equal": false
+    }
+  ],
+  "bodies": [
+    {
+      "name": "one element's traits, the same three ids in another order",
+      "a": {
+        "id": "0199b000-0000-7000-8000-0000000000c1",
+        "type": "character",
+        "name": "Kassad",
+        "description": "A soldier.",
+        "traits": [
+          "0199b000-0000-7000-8000-0000000000e3",
+          "0199b000-0000-7000-8000-0000000000e1",
+          "0199b000-0000-7000-8000-0000000000e2"
+        ]
+      },
+      "b": {
+        "id": "0199b000-0000-7000-8000-0000000000c1",
+        "type": "character",
+        "name": "Kassad",
+        "description": "A soldier.",
+        "traits": [
+          "0199b000-0000-7000-8000-0000000000e1",
+          "0199b000-0000-7000-8000-0000000000e2",
+          "0199b000-0000-7000-8000-0000000000e3"
+        ]
+      },
+      "equal": false
+    },
+    {
+      "name": "one element's traits, the two middle ids of four swapped",
+      "a": {
+        "id": "0199b000-0000-7000-8000-0000000000c1",
+        "type": "character",
+        "name": "Kassad",
+        "description": "A soldier.",
+        "traits": [
+          "0199b000-0000-7000-8000-0000000000e1",
+          "0199b000-0000-7000-8000-0000000000e2",
+          "0199b000-0000-7000-8000-0000000000e3",
+          "0199b000-0000-7000-8000-0000000000e4"
+        ]
+      },
+      "b": {
+        "id": "0199b000-0000-7000-8000-0000000000c1",
+        "type": "character",
+        "name": "Kassad",
+        "description": "A soldier.",
+        "traits": [
+          "0199b000-0000-7000-8000-0000000000e1",
+          "0199b000-0000-7000-8000-0000000000e3",
+          "0199b000-0000-7000-8000-0000000000e2",
+          "0199b000-0000-7000-8000-0000000000e4"
+        ]
+      },
+      "equal": false
+    }
+  ]
+}

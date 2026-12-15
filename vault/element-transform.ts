@@ -2202,7 +2202,7 @@ export function withGroupCleared(payload: Record<string, unknown>, guarded: bool
  * fields (including extension namespaces the note may not carry) untouched.
  *
  * `server` is the v2 element body (bare link ids, extension fields present).
- * Link values are compared order-insensitively for arrays. `name` is always
+ * A list is compared place by place: its order is part of its value. `name` is always
  * included when present in local (cheap, and it's the human-visible field).
  */
 export function diffPayload(
@@ -2242,10 +2242,8 @@ function valuesEqual(a: unknown, b: unknown): boolean {
 	if (a == null && b == null) return true;
 	if (Array.isArray(a) && Array.isArray(b)) {
 		if (a.length !== b.length) return false;
-		// Link id arrays are sets; compare order-insensitively via sorted strings.
-		const sa = [...a].map((x) => JSON.stringify(x)).sort();
-		const sb = [...b].map((x) => JSON.stringify(x)).sort();
-		return sa.every((v, i) => v === sb[i]);
+		// A list's order is part of its value (the standard's ruling, serial 161): the same ids in another order are another value.
+		return a.every((x, i) => JSON.stringify(x) === JSON.stringify(b[i]));
 	}
 	if (typeof a === "object" && typeof b === "object" && a && b) {
 		return canonicalJson(a) === canonicalJson(b);
