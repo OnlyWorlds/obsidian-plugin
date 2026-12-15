@@ -1870,6 +1870,23 @@ export function holdsNonLinkValue(value: unknown): boolean {
 	return true;
 }
 
+/** `[["Name"]]`: what YAML makes of an unquoted `[[Name]]` (a list holding a list holding the name). */
+function unquotedWikilink(value: unknown): string | null {
+	return Array.isArray(value) && value.length === 1 && Array.isArray(value[0]) && value[0].length === 1 && typeof value[0][0] === "string"
+		? `[[${value[0][0]}]]`
+		: null;
+}
+
+/**
+ * A link property the person typed without quotes (`location: [[Ana]]`, or `- [[Ana]]` in a list) is read by YAML as nested lists and
+ * went to the server as the bare name. It reads as the link it is. Anything else (a pair of numbers, a list of names) is left as it was.
+ */
+export function withUnquotedWikilinks(value: unknown): unknown {
+	const whole = unquotedWikilink(value);
+	if (whole !== null) return whole;
+	return Array.isArray(value) ? value.map((e) => unquotedWikilink(e) ?? e) : value;
+}
+
 export function frontmatterToPayloadFields(
 	frontmatter: Record<string, unknown>,
 	category: string,
@@ -1888,7 +1905,8 @@ export function frontmatterToPayloadFields(
 	/** The person's own properties: every key the schema does not know, under its own name. */
 	const own: Record<string, unknown> = {};
 
-	for (const [key, value] of Object.entries(frontmatter)) {
+	for (const [key, rawValue] of Object.entries(frontmatter)) {
+		let value = rawValue;
 		if (NON_PAYLOAD_KEYS.has(key)) continue;
 		if (key === HIDDEN_KEY && (isHiddenMarkValue(value) || value === null || value === undefined)) continue; // the hidden mark, or the key with no value (`hidden:`): never sent
 		if (key === bodyField) continue; // body owns this field; skip the fm copy
@@ -1926,6 +1944,7 @@ export function frontmatterToPayloadFields(
 			opts.adopted?.push({ from: key, to: OWN_PROPERTIES_KEY });
 			continue;
 		}
+		if (field.type === "single_link" || field.type === "multi_link") value = withUnquotedWikilinks(value);
 		// A value that is no link at all (another plugin's `location: [12.3,
 		// 45.6]`, a number, an object with no id) is LEFT OUT, never read as
 		// "no link": sent as null or [] it cleared the element's real link on
