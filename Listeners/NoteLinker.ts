@@ -2,9 +2,11 @@ import { App, Editor, MarkdownView, Notice, PluginManifest, TFile, WorkspaceLeaf
 import { WorldService } from 'Scripts/WorldService';
 import { ElementSelectionModal } from '../Modals/ElementSelectionModal';
 import { FieldSelectionModal, LinkFieldChoice } from '../Modals/FieldSelectionModal';
-import { getCategorySchema, linkEntries, normalizeCategory, toWikilink, wikilinkTarget } from '../vault/element-transform';
+import { getCategorySchema, linkEntries, normalizeCategory, splitLinkString, toWikilink, wikilinkTarget } from '../vault/element-transform';
 import { sanitizeFileName } from 'Scripts/WorldService';
 import { categoryFolderType, isInCategoryFolder } from '../vault/category-folder';
+import { flushOpenEditors, parseRawFrontmatter } from '../vault/element-file';
+import { pickerValue, removedInPicker, setFrontMatterKeyChecked, withoutBom } from '../vault/frontmatter-edit';
 
 /**
  * NoteLinker (Phase B — frontmatter).
@@ -18,8 +20,10 @@ import { categoryFolderType, isInCategoryFolder } from '../vault/category-folder
  *   1. resolves the element's category from its path,
  *   2. offers its single_link / multi_link fields (from FIELD_SCHEMA),
  *   3. shows a picker of target-type elements (by name, storing id),
- *   4. writes ids into frontmatter — single_link as a string, multi_link as a
- *      YAML list (unioned with existing), never a comma-joined string (R4).
+ *   4. writes the link into the one key's own lines (THE WRITE RULE: never
+ *      processFrontMatter) — single_link as a string, multi_link as a YAML list:
+ *      the entries the field holds stay as they are, those the person unticked go,
+ *      those they ticked are added; never a comma-joined string (R4).
  *
  * Body [[wikilinks]] are left untouched — they remain prose cross-references.
  */
@@ -113,7 +117,6 @@ export class NoteLinker {
 		// The field's CURRENT links, resolved to ids, so the picker can pre-check
 		// them and offer removal. Values are [[Name]] wikilinks or raw ids.
 		const preselectedIds = this.currentLinkedIds(file, choice.key);
-
 		const modal = new ElementSelectionModal(
 			this.app,
 			elements,
@@ -121,8 +124,8 @@ export class NoteLinker {
 			choice.label,
 			choice.multi,
 			preselectedIds,
-			// The picker returns the FULL desired set; writeLink replaces the field.
-			(selected) => void this.writeLink(file, choice, selected),
+			// The picker returns the FULL desired set; writeLink applies what the person did to it (removed, added) to the note as it is then.
+			(selected) => void this.writeLink(file, choice, selected, preselectedIds, new Set(elements.map((e) => e.id))),
 			this.worldService,
 			this.manifest,
 			fetchElements
@@ -130,44 +133,85 @@ export class NoteLinker {
 		modal.open();
 	}
 
-	/** The ids currently linked in `key` on `file`. Resolves [[Name]] wikilinks
+	/** The ids currently linked in `key` on `file`, from the metadata cache. Resolves [[Name]] wikilinks
 	 *  via Obsidian's path-aware resolver; keeps bare ids as-is. */
 	private currentLinkedIds(file: TFile, key: string): Set<string> {
 		const fm = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {};
-		// An unquoted [[Name]] is YAML's list of a list: read as the link it is, so adding another link does not write the field back without it.
 		const ids = new Set<string>();
-		for (const s of linkEntries((fm as Record<string, unknown>)[key])) {
-			const name = wikilinkTarget(s);
-			if (name != null) {
-				const dest = this.app.metadataCache.getFirstLinkpathDest(name, file.path);
-				const id = dest ? this.app.metadataCache.getFileCache(dest)?.frontmatter?.id : undefined;
-				if (typeof id === 'string') ids.add(id);
-			} else if (s) {
-				ids.add(s); // bare id
-			}
-		}
+		for (const e of this.entriesOf(file, (fm as Record<string, unknown>)[key])) if (e.id) ids.add(e.id);
 		return ids;
 	}
 
-	/** Set the field to EXACTLY the selected links, as clickable `[[Name]]`
-	 *  wikilinks (single string / multi list). The picker returns the full
-	 *  desired set (add + remove), so this replaces rather than merges. Wikilink
-	 *  target = sanitized name (matches the element note's on-disk basename so it
-	 *  resolves). 3.0.0: link fields render as names, not raw ids. */
+	/** Each entry a link field holds, as its text and the id it resolves to (null: no note answers it). An unquoted [[Name]] is YAML's list
+	 *  of a list: read as the link it is. A field that is one string (the old comma-joined form) is its parts; an item of a list never is. */
+	private entriesOf(file: TFile, raw: unknown): Array<{ text: string; id: string | null }> {
+		const out: Array<{ text: string; id: string | null }> = [];
+		const oneString = typeof raw === 'string';
+		for (const entry of linkEntries(raw)) {
+			const parts = oneString && wikilinkTarget(entry) == null && entry.includes(',') ? splitLinkString(entry).map((x) => x.trim()).filter(Boolean) : [entry];
+			for (const s of parts) {
+				const name = wikilinkTarget(s);
+				if (name != null) {
+					const dest = this.app.metadataCache.getFirstLinkpathDest(name, file.path);
+					const id = dest ? this.app.metadataCache.getFileCache(dest)?.frontmatter?.id : undefined;
+					out.push({ text: s, id: typeof id === 'string' ? id : null });
+				} else {
+					out.push({ text: s, id: s.toLowerCase() }); // a bare id: element ids are lower case, and keel reads either
+				}
+			}
+		}
+		return out;
+	}
+
+	/** Apply what the person did in the picker to the field, as the note is when the write happens: the entries it holds stay in their own
+	 *  text and place, those unticked go, those ticked are added as clickable `[[Name]]` wikilinks (target = sanitized name, which matches
+	 *  the element note's on-disk basename so it resolves). A single link is replaced by the chosen one. 3.0.0: link fields render as names. */
 	private async writeLink(
 		file: TFile,
 		choice: LinkFieldChoice,
-		selected: { name: string; id: string }[]
+		selected: { name: string; id: string }[],
+		preselectedIds: Set<string> = new Set(),
+		offeredIds: Set<string> = preselectedIds
 	): Promise<void> {
-		const links = selected.map((e) => toWikilink(sanitizeFileName(e.name)));
-		await this.app.fileManager.processFrontMatter(file, (fm) => {
-			const target = fm as Record<string, unknown>;
+		const chosen = selected.map((e) => ({ id: e.id, link: toWikilink(sanitizeFileName(e.name)) }));
+		const selectedIds = new Set(selected.map((e) => e.id));
+		// Only a link the picker showed ticked and the person unticked goes: what it never lists (a bare id, a note of another type) stays.
+		const removed = removedInPicker(preselectedIds, offeredIds, selectedIds);
+		const added = chosen.filter((c) => !preselectedIds.has(c.id));
+		// THE WRITE RULE: an open editor saved first, then the one key set in its own lines in one process of the note as it is NOW (the
+		// metadata cache the picker opened on lags typing), and the result written only when it reads as the same properties with that key set.
+		try {
+			await flushOpenEditors(this.app, file);
+		} catch (e) {
+			new Notice(`${choice.label} not changed: the open note did not save first (${e instanceof Error ? e.message : String(e)}). Try again.`, 12000);
+			return;
+		}
+		let refused = false;
+		// Vault.process hands the raw bytes, a byte-order mark included, which the cache and Vault.read have taken off.
+		const parse = (c: string) => parseRawFrontmatter(withoutBom(c));
+		try {
+		await this.app.vault.process(file, (cur) => {
+			const fm = parse(cur);
+			let value: string | string[] | null = chosen.length ? chosen[0].link : null;
 			if (choice.multi) {
-				target[choice.key] = links; // exactly the chosen set (may be empty)
-			} else {
-				target[choice.key] = links.length ? links[0] : null;
+				const entries = this.entriesOf(file, fm?.[choice.key]);
+				value = pickerValue(entries, removed, added);
 			}
+			const next = fm === null ? null : setFrontMatterKeyChecked(withoutBom(cur), choice.key, value, parse);
+			if (next === null) {
+				refused = true;
+				return cur;
+			}
+			return cur.startsWith('\uFEFF') ? '\uFEFF' + next : next;
 		});
+		} catch (e) {
+			new Notice(`${choice.label} not changed on ${file.basename}: ${e instanceof Error ? e.message : String(e)}`, 12000);
+			return;
+		}
+		if (refused) {
+			new Notice(`${choice.label} not changed on ${file.basename}: its properties could not be edited safely (they are not valid YAML, hold that property twice or in two places, or are laid out, or carry a comment inside it, in a way this cannot rewrite one key of). Edit the property by hand.`, 15000);
+			return;
+		}
 		await this.refreshPropertiesView(file);
 		const label = selected.length ? selected.map((e) => e.name).join(', ') : '(none)';
 		new Notice(`${choice.label}: ${label}`);
@@ -175,7 +219,7 @@ export class NoteLinker {
 
 	/**
 	 * Nudge the Properties panel to repaint after a frontmatter write.
-	 * processFrontMatter updates the file, but the open editor's Properties view
+	 * A write to the file updates it, but the open editor's Properties view
 	 * lags until metadataCache re-indexes — so a just-linked/unlinked value doesn't
 	 * show until you leave and return. If the file is open in the active view,
 	 * re-set its view state, which forces a clean re-render of the properties.
