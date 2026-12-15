@@ -1058,10 +1058,11 @@ test("pin: a target the note emptied goes as the empty pair, never a type beside
 	assert.deepEqual(toV2WireKeys({ name: "P", element_type: "location", element_id: null }), { name: "P", element_type: "", element_id: null });
 	assert.deepEqual(toV2WireKeys({ name: "P", element_type: "location", element_id: "" }), { name: "P", element_type: "", element_id: null });
 	assert.deepEqual(toV2WireKeys({ name: "P", element_type: "location", element_id: undefined }), { name: "P", element_type: "", element_id: null });
-	// a pair with its id, a pair already empty, and a type with no id key at all are left as they are
+	// a pair with its id and a pair already empty are left as they are; one half alone never goes (keel: both or neither, on a create too)
 	assert.deepEqual(toV2WireKeys({ element_type: "location", element_id: "l-1" }), { element_type: "location", element_id: "l-1" });
 	assert.deepEqual(toV2WireKeys({ element_type: "", element_id: null }), { element_type: "", element_id: null });
-	assert.deepEqual(toV2WireKeys({ element_type: "location" }), { element_type: "location" });
+	assert.deepEqual(toV2WireKeys({ name: "P", element_type: "location" }), { name: "P" });
+	assert.deepEqual(toV2WireKeys({ name: "P", element_id: "l-1" }), { name: "P" });
 });
 
 test("character: the wire rename still strips v1 suffixes", () => {

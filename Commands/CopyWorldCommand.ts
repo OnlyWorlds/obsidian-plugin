@@ -6,7 +6,7 @@ import { WorldService } from 'Scripts/WorldService';
 import { ValidateWorldCommand } from './ValidateWorldCommand';
 import { decodeHtmlEntities } from '../Scripts/htmlEntities';
 import { duplicateIds, notUuidIdRefusal, oldLayoutRefusal, ownConflictMessage, ownFrontmatterId, readElement, readRefusal, unreadableStopMessage, unparsedNoteRefusal, worldElementNotesFromBytes } from '../vault/element-file';
-import { isOldSpanNote, oldSpanNoteIdOnly } from '../vault/element-transform';
+import { isOldSpanNote, oldSpanNoteIdOnly, withEmptyPair } from '../vault/element-transform';
 import { isHiddenId, isStubNote, type HiddenListHost } from '../sync/hidden-on-server';
 import { parseWorldUnits } from '../vault/world-units';
 
@@ -249,10 +249,16 @@ export class CopyWorldCommand {
                         // A known-of note is copied as the stub it is:
                         // `known_of: true` and only what it keeps, no field
                         // filled in (the folder spec §4.4 rule 1).
-                        if (parsed?.knownOf) return { id: parsed.id, ...parsed.fields, ...parsed.heldTrimmed, ...(parsed.servedTrimmed != null ? { x_served_trimmed: parsed.servedTrimmed } : {}), known_of: true };
+                        if (parsed?.knownOf) return withEmptyPair({ id: parsed.id, ...parsed.fields, ...parsed.heldTrimmed, ...(parsed.servedTrimmed != null ? { x_served_trimmed: parsed.servedTrimmed } : {}), known_of: true });
                         // A note with no id is the person's own (the Markdown profile): never
                         // copied as an element under an id made up for it.
                         if (!parsed) return {};
+                        // A target beside a blank or missing Element type is half a pair: copied without it the link would be lost unseen.
+                        if (parsed.typelessLinks?.length) {
+                            const target = parsed.typelessLinks[0].target;
+                            refused.push(`${category} "${parsed.name}" links ${target === 'its target' ? 'a target' : target} and its Element type section does not name a type, so it is not copied: write one (for example character), then copy again.`);
+                            return {};
+                        }
                         // Two values for one own property (mood beside x_properties.mood): neither is the copy's to choose.
                         if (parsed.ownConflicts) {
                             refused.push(ownConflictMessage(`${category} "${parsed.name}"`, parsed.ownConflicts, 'not copied'));
@@ -264,7 +270,7 @@ export class CopyWorldCommand {
                     } else {
                         return {};
                     }
-                    return this.addMissingElementFields(parsedElement, category);
+                    return this.addMissingElementFields(withEmptyPair(parsedElement), category);
                 }));
     
                 // Filter out empty entries

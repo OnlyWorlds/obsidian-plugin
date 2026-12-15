@@ -32,7 +32,7 @@ test("★ Upload leaves an old span note out whatever a field in it is labelled,
 test("the wire conversion never lets a stripped suffix produce the element's own id or its world", () => {
 	assert.deepEqual(toV2WireKeys({ id: OLD_ID, id_id: BOB_ID, id_ids: [BOB_ID], world_ids: ["w"], name: "Old" }), { id: OLD_ID, name: "Old" });
 	assert.deepEqual(toV2WireKeys({ id_id: BOB_ID, name: "No own id" }), { name: "No own id" }, "order does not matter");
-	assert.deepEqual(toV2WireKeys({ element_id: "abc", location_id: "l1" }), { element_id: "abc", location: "l1" });
+	assert.deepEqual(toV2WireKeys({ element_type: "location", element_id: "abc", location_id: "l1" }), { element_type: "location", element_id: "abc", location: "l1" });
 });
 
 test("★ an old span note Upload leaves out still guards its id on the deleted list; a front-matter note's id is guarded as before", async () => {

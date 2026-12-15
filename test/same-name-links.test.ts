@@ -120,7 +120,7 @@ test("★ a Pin element_id with no element_type naming two types is left out and
 	const plugin = { settings: { apiKey: "" }, buildV2Client: async () => client };
 	await new SaveElementCommand(app, plugin as never).execute(file as never);
 	assert.ok(
-		__notices.some((n) => /Syracuse/.test(n) && /more than one type/.test(n)),
+		__notices.some((n) => /Syracuse/.test(n) && /does not name a type/.test(n)),
 		JSON.stringify(__notices)
 	);
 });
@@ -142,13 +142,13 @@ test("the upload sweep names the ambiguous generic link too", async () => {
 	} finally {
 		Object.assign(proto, saved);
 	}
-	assert.ok(__notices.some((n) => /Syracuse/.test(n) && /more than one type/.test(n)), JSON.stringify(__notices));
+	assert.ok(__notices.some((n) => /Syracuse/.test(n) && /does not name a type/.test(n)), JSON.stringify(__notices));
 });
 
 test("a generic-target field naming ONE note resolves to it", async () => {
 	const { byId } = await downloadThenCollect({
 		Location: [{ id: LOC, name: "Syracuse" }],
-		Pin: [{ id: PIN, name: "Syracuse pin", element_id: LOC }],
+		Pin: [{ id: PIN, name: "Syracuse pin", element_type: "location", element_id: LOC }],
 	});
 	assert.equal(byId.get(PIN)?.element_id, LOC);
 });

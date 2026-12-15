@@ -1544,7 +1544,8 @@ const schemaCache = new Map<string, CategorySchema | null>();
 export function getCategorySchema(category: string): CategorySchema | null {
 	const cat = normalizeCategory(category);
 	if (schemaCache.has(cat)) return schemaCache.get(cat)!;
-	const raw = (FIELD_SCHEMA as Record<string, CategorySchema>)[cat] ?? null;
+	// An own key only: `constructor` or `__proto__` as a typed type is no category.
+	const raw = hasOwn(FIELD_SCHEMA, cat) ? (FIELD_SCHEMA as Record<string, CategorySchema>)[cat] : null;
 	const dropped = API_DROPPED_FIELDS[cat];
 	let schema = raw;
 	if (raw && dropped && dropped.length) {
@@ -1630,11 +1631,67 @@ export function toV2WireKeys(element: Record<string, unknown>): Record<string, u
 			out[key] = value;
 		}
 	}
-	// A generic link whose target the note emptied is the empty pair, `("", null)`: a type beside no id is refused (keel answers 400:
-	// both or neither), and the note's type section still names the old type. An empty string is no id (keel's UUID column refuses it).
+	// The wire's last word on the pair: both halves or neither (keel refuses one alone, on a create too). A reader that lets one through
+	// costs the note its other edits, so it goes here, whatever the reader missed.
+	const wire = withEmptyPair(out);
+	if ((wire.element_type !== undefined) !== (wire.element_id !== undefined)) { // JSON leaves an undefined value out: it is no half
+		delete wire.element_type;
+		delete wire.element_id;
+	}
+	return wire;
+}
+
+/**
+ * A generic link whose target the note emptied is the empty pair, `("", null)`: a type beside no id is refused (keel answers 400:
+ * both or neither), and the note's type section still names the old type. An empty string is no id (keel's UUID column refuses it).
+ * Applied to a copy; the wire (toV2WireKeys) and the folder export both write the pair through it.
+ */
+export function withEmptyPair<T extends Record<string, unknown>>(fields: T): T {
+	const out: Record<string, unknown> = { ...fields };
 	if ("element_id" in out && (out.element_id === undefined || out.element_id === "")) out.element_id = null;
 	if ("element_id" in out && out.element_id === null && typeof out.element_type === "string" && out.element_type !== "") out.element_type = "";
-	return out;
+	return out as T;
+}
+
+/**
+ * A generic link's pair (a Pin's `element_type` and `element_id`) leaves the reader whole or not at all: keel takes both or neither, and
+ * one refused half fails the note's other edits with it (a 400, or a 422 for one half alone). The reader never guesses the type.
+ *   - a target (`holdsTarget`: the note's property holds one, whether or not it resolved to an id) beside a type that names none of
+ *     the 22 types (blank, missing, or not a type): both halves go, the world keeps its own pair, and `typeless` is true for the caller
+ *     to say. A type is sent as keel takes it, lower case (the person may have written `Character`);
+ *   - a lone half (the other was left out, an unresolved or ambiguous name, or the note has no such key): it goes too, since keel
+ *     refuses it alone; a lone emptied target becomes the empty pair, which is what the note says;
+ *   - a whole pair, an empty pair and a type beside an emptied target are left as they are (the wire writes the last as the empty pair).
+ */
+export function pairWhole(
+	category: string,
+	fields: Record<string, unknown>,
+	holdsTarget = false
+): { fields: Record<string, unknown>; typeless: boolean } {
+	const schema = getCategorySchema(category);
+	if (!schema || !schema.element_id || !schema.element_type) return { fields, typeless: false };
+	const hasId = hasOwn(fields, "element_id");
+	const hasType = hasOwn(fields, "element_type");
+	if (!hasId && !hasType && !holdsTarget) return { fields, typeless: false };
+	const id = fields.element_id;
+	const type = fields.element_type;
+	const setId = holdsTarget || (typeof id === "string" && id.trim() !== "");
+	const setType = typeof type === "string" && getCategorySchema(type) !== null;
+	if (setId && !setType) {
+		const out = { ...fields };
+		delete out.element_id;
+		delete out.element_type;
+		return { fields: out, typeless: true };
+	}
+	if (hasId === hasType) {
+		// A whole pair: the type goes as keel takes it (`Character` is refused with a 422, `character` is not).
+		if (setType && type !== normalizeCategory(type as string)) return { fields: { ...fields, element_type: normalizeCategory(type as string) }, typeless: false };
+		return { fields, typeless: false };
+	}
+	const out = { ...fields };
+	if (hasType) delete out.element_type;
+	else out.element_type = ""; // a lone target that is empty: the empty pair
+	return { fields: out, typeless: false };
 }
 
 /**

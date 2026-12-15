@@ -68,14 +68,35 @@ export function unresolvedLinksMessage(links: string[], noteNames: Set<string>, 
     return parts.join(' ');
 }
 
-/** The Notice for links left out because their name matches several types. */
-export function ambiguousLinksMessage(links: string[]): string {
+/**
+ * The Notice for links left out because their name matches several types, or (`typeless`) because the note names a target and its
+ * Element type section is blank or missing: keel takes a generic link's type and target both or neither, so neither goes.
+ */
+export function ambiguousLinksMessage(links: string[], typeless: Array<{ note: string; target: string }> = []): string {
     const names = [...new Set(links)];
-    const shown = names.slice(0, 3).join(', ');
-    const more = names.length > 3 ? ` +${names.length - 3} more` : '';
-    return `Not saved to those links: ${shown}${more}. ` +
-        `${names.length === 1 ? 'That name matches' : 'Those names match'} notes of more than one type — ` +
-        `rename one of the notes, then save again.`;
+    const list = (xs: string[]) => xs.slice(0, 3).join(', ') + (xs.length > 3 ? ` +${xs.length - 3} more` : '');
+    if (typeless.length === 0) {
+        return `Not saved to those links: ${list(names)}. ` +
+            `${names.length === 1 ? 'That name matches' : 'Those names match'} notes of more than one type — ` +
+            `rename one of the notes, then save again.`;
+    }
+    // Each typeless target accounts for one entry of `links`; what is left matches several types.
+    const rest = [...links];
+    for (const t of typeless) {
+        const at = rest.indexOf(t.target);
+        if (at >= 0) rest.splice(at, 1);
+    }
+    const several = [...new Set(rest)];
+    const shown = names.filter((n) => several.includes(n) || typeless.some((t) => t.target === n)).map((n) => (n === 'its target' ? 'a target given by id' : n));
+    const parts = [`Not saved to those links: ${list(shown)}.`];
+    if (several.length) parts.push(`${list(several)} ${several.length === 1 ? 'matches' : 'match'} notes of more than one type — rename one of the notes.`);
+    const notes = [...new Set(typeless.map((t) => t.note))];
+    const one = typeless.length === 1 ? typeless[0] : null;
+    parts.push(one
+        ? `The note "${one.note}" links ${one.target === 'its target' ? 'a target' : one.target}, but its Element type section does not name a type: write one there (for example character).`
+        : `The notes ${list(notes.map((n) => `"${n}"`))} link a target but their Element type sections do not name a type: write one in each (for example character).`);
+    parts.push('Then save again.');
+    return parts.join(' ');
 }
 
 /**
@@ -124,6 +145,8 @@ const duplicateShown = new Set<string>();
 
 /** Note paths whose kept Depends on lines auto-sync has named this session. */
 const dependsOnShown = new Set<string>();
+/** Per note, the targets with no type that auto-sync has named this session: said once per note and target, not at every pause in typing. */
+const typelessShown = new Map<string, string>();
 
 /** Note paths whose hidden refusal auto-sync has shown this session. */
 const hiddenShown = new Set<string>();
@@ -446,8 +469,19 @@ export class SaveElementCommand {
             }
             // A generic link field (a Pin's element) whose name matches notes of
             // more than one type is never guessed: left out, and named here.
-            if (v2.ambiguousLinks.length > 0) {
-                new Notice(ambiguousLinksMessage(v2.ambiguousLinks), 12000);
+            // A target with no type is said by auto-sync once a session per note (the pair stays out of every save until the type is written).
+            const typelessAll = v2.typelessLinks ?? [];
+            const typelessKey = typelessAll.map((t) => t.target).join('|');
+            if (typelessAll.length === 0) typelessShown.delete(activeFile.path); // fixed: a later break is said again
+            const typeless = typelessAll.filter(() => manual || typelessShown.get(activeFile.path) !== typelessKey);
+            const links = [...v2.ambiguousLinks];
+            for (const t of typelessAll) {
+                const at = links.indexOf(t.target);
+                if (!typeless.includes(t) && at >= 0) links.splice(at, 1);
+            }
+            if (links.length > 0) {
+                if (!manual && typeless.length > 0) typelessShown.set(activeFile.path, typelessKey);
+                new Notice(ambiguousLinksMessage(links, typeless), 12000);
             }
         } else {
             // readElement is the one reader: it reads an old span note too, by
