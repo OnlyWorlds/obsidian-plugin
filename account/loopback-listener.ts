@@ -35,7 +35,7 @@ export function listenOnce(opts: { timeoutMs: number }): Promise<Listener> {
 		done.catch(() => undefined); // a cancelled wait nobody awaits is not an unhandled rejection
 		let closed = false;
 		let expected = '';
-		let timer: ReturnType<typeof setTimeout> | undefined;
+		let timer: number | undefined;
 		const server = http.createServer((req, res) => {
 			const port = (server.address() as AddressInfo).port;
 			const url = new URL(req.url ?? '/', 'http://127.0.0.1');
@@ -62,11 +62,11 @@ export function listenOnce(opts: { timeoutMs: number }): Promise<Listener> {
 		const close = (): void => {
 			if (closed) return;
 			closed = true;
-			if (timer) clearTimeout(timer);
+			if (timer) window.clearTimeout(timer);
 			server.close();
 			(server as unknown as { closeAllConnections?: () => void }).closeAllConnections?.();
 		};
-		timer = setTimeout(() => {
+		timer = window.setTimeout(() => {
 			fail(new Error('timeout'));
 			close();
 		}, opts.timeoutMs);

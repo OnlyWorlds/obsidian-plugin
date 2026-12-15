@@ -173,7 +173,7 @@ export async function renameCountedCategoryFolders(
 		try {
 			await moveToTrash(app, folder);
 		} catch (error) {
-			console.info(`OnlyWorlds: left the emptied folder ${name} in place`, error);
+			console.warn(`OnlyWorlds: left the emptied folder ${name} in place`, error);
 		}
 		result.renamed.push(name);
 	}

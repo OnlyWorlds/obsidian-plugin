@@ -102,11 +102,11 @@ function promoteButtonRowToFooter(modal: Modal): void {
 function describeRow(el: HTMLElement): RowShape {
 	const buttons = el.querySelectorAll('button').length;
 	return {
-		isButton: el instanceof HTMLButtonElement,
+		isButton: el.instanceOf(HTMLButtonElement),
 		buttons,
 		inputs: el.querySelectorAll('input, textarea, select').length,
 		otherContent: Array.from(el.querySelectorAll('*')).filter(
-			(n) => !(n instanceof HTMLButtonElement) && !n.closest('button')
+			(n) => !n.instanceOf(HTMLButtonElement) && !n.closest('button')
 		).length,
 	};
 }

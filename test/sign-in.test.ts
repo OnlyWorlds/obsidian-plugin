@@ -73,6 +73,8 @@ const asPlugin = (h: Host) => h as unknown as OnlyWorldsPlugin;
 /** The browser: every window.open call, recorded. */
 const opened: Array<[string, string]> = [];
 (globalThis as unknown as { window: unknown }).window = {
+	setTimeout: globalThis.setTimeout.bind(globalThis),
+	clearTimeout: globalThis.clearTimeout.bind(globalThis),
 	open: (url: string, target: string) => {
 		opened.push([url, target]);
 		return null;
