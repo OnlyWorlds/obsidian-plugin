@@ -348,13 +348,20 @@ test("diffPayload sends only changed fields, leaving server-only fields alone (R
 	const server = {
 		name: "Ireena", // unchanged
 		description: "old bio", // changed
-		traits: ["t-2", "t-1"], // same set, different order -> unchanged
+		traits: ["t-1", "t-2"], // same places -> unchanged
 		species: ["sp-1"], // unchanged
 		atlas_richtext_json: { doc: "..." }, // server-only -> must NOT appear in diff
 	};
 	const diff = diffPayload(local, server);
 	assert.deepEqual(Object.keys(diff), ["description"]);
 	assert.equal(diff.description, "updated bio");
+});
+
+test("diffPayload: a list's order is part of its value (serial 161), the same ids in another order are a change", () => {
+	assert.deepEqual(Object.keys(diffPayload({ traits: ["t-1", "t-2", "t-3"] }, { traits: ["t-3", "t-1", "t-2"] })), ["traits"]);
+	assert.deepEqual(Object.keys(diffPayload({ traits: ["a", "b", "c", "d"] }, { traits: ["a", "c", "b", "d"] })), ["traits"], "two middle places swapped");
+	assert.deepEqual(diffPayload({ traits: ["a", "b", "c"] }, { traits: ["a", "b", "c"] }), {});
+	assert.deepEqual(Object.keys(diffPayload({ traits: ["a", "b"] }, { traits: ["a", "b", "c"] })), ["traits"], "a shorter list is a change");
 });
 
 test("diffPayload treats null and missing as equal", () => {

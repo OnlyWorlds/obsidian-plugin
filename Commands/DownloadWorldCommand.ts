@@ -27,7 +27,7 @@ import { asChangeSeq, changeSeqOf, pastedSeqIds, UNREADABLE_FLAG, heldKey, readC
 import { recordServedLensNotes } from '../vault/served-lens-notes';
 import { noteKeysOf } from '../vault/served-lens-notes-core';
 import { recordHeldLinks } from '../vault/held-links';
-import { heldLinksOf, type HeldEntry } from '../vault/held-links-core';
+import { heldLinksOf, heldOrderOf, type HeldEntry } from '../vault/held-links-core';
 import { groupKeysById, groupMarkClears, groupMarkEntries, copiedMessage, leftAsTypedMessage, notWrittenMessage, markKey, noteMark, removedGroupKeys } from '../vault/note-mark-core';
 import { inKeptFolder, KeptCopies, KeptCopyFailed, stoppedMessage } from '../vault/kept-copy';
 import type OnlyWorldsPlugin from '../main';
@@ -989,7 +989,7 @@ export class DownloadWorldCommand {
                     servedLens[id] = noteKeysOf((element as { x_lens?: unknown }).x_lens);   // none: the note holds no served notes now, its record goes
                     // A known-of note is never sent: no record. The entry stands at the element's own number, the one its note is recorded at.
                     const heldSeq = changeSeqOf(element);
-                    heldLinks[id] = plan.knownOf || heldSeq === null ? null : { seq: heldSeq, links: heldLinksOf(category, element as Record<string, unknown>) };
+                    heldLinks[id] = plan.knownOf || heldSeq === null ? null : { seq: heldSeq, links: heldLinksOf(category, element as Record<string, unknown>), order: heldOrderOf(category, element as Record<string, unknown>) };
                     // And the group's entries the note now holds as the world's, each at the value it holds.
                     Object.assign(written, groupMarkEntries(id, plan.knownOf ? null : (element as { x_properties?: unknown }).x_properties, parseRawFrontmatter(wrote.text) ?? {}, knownGroups));
                 }
