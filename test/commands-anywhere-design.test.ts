@@ -41,7 +41,8 @@ function assertUnchanged(vault: MockVault, notes: Record<string, string>): void 
 	for (const [p, t] of Object.entries(notes)) assert.equal(vault.contentAt(p), t, `${p} was rewritten:\n${vault.contentAt(p)}`);
 }
 async function copyData(app: App): Promise<Record<string, Record<string, unknown>[]>> {
-	return (await new CopyWorldCommand(app, {} as never, new WorldService(app)).collectWorldData(W)) as Record<string, Record<string, unknown>[]>;
+	// null: nothing was copied (every element note is still in the old layout), so no data and a notice.
+	return ((await new CopyWorldCommand(app, {} as never, new WorldService(app)).collectWorldData(W)) ?? {}) as Record<string, Record<string, unknown>[]>;
 }
 
 // --- 1 an old span note is the plugin's old layout and nothing else ---------------------------
@@ -72,15 +73,19 @@ test("★ a note with old span lines and a line of anything else is the person's
 
 const ESCAPED = ["## Base", FIELD("Id", A), FIELD("Name", "Bob"), FIELD("Description", "Carved a literal \\` in stone."), FIELD("Physicality", "Carries a \\` shaped staff.", "string"), ""].join("\n");
 
-test("★ an old note's every field is read, a backtick in a value included", async () => {
+test("★ Migrate reads an old note's every field, a backtick in a value included; Copy and Upload leave the note out whole and name it", async () => {
 	const { app, vault } = makeApp();
 	await seedAll(vault, { [`${E}/Character/Bob.md`]: ESCAPED });
 	const data = await copyData(app);
-	assert.equal(data.Character[0]?.physicality, "Carries a \\` shaped staff.", "Copy: " + JSON.stringify(data.Character));
+	assert.deepEqual(data.Character ?? [], [], "Copy: " + JSON.stringify(data.Character));
+	assert.ok(__notices.some((n) => /Character "Bob" was not copied: it is still in the old layout\. Run Migrate world first/.test(n)), __notices.join(" | "));
+	assert.ok(__notices.some((n) => /Nothing was copied: every element note is still in the old layout/.test(n)), __notices.join(" | "));
 	const up = await harnessUpload({ notes: { "Character/Bob.md": ESCAPED }, changes: [] });
-	assert.equal(up.bulkSent[0]?.physicality, "Carries a \\` shaped staff.", "Upload: " + JSON.stringify(up.bulkSent));
+	assert.deepEqual([...up.bulkSent, ...Object.values(up.patches)], [], "Upload: " + JSON.stringify(up));
+	assert.ok(up.notices.some((n) => /still in the old layout and not sent: .*Character "Bob"/.test(n)), up.notices.join(" | "));
 	const r = await migrate(app);
 	assert.deepEqual(r?.converted, [`${E}/Character/Bob.md`], JSON.stringify(r));
+	assert.match(vault.contentAt(`${E}/Character/Bob.md`) ?? "", /Carries a \\` shaped staff\./);
 });
 
 // --- 2 Migrate writes every field of an old note --------------------------------------------
@@ -343,13 +348,15 @@ test("★ Copy world refuses both notes that hold one id, whatever the cache say
 	assert.ok(r.notices.some((n) => /"Old" not copied: another note holds the same id/.test(n)), r.notices.join(" | "));
 });
 
-test("★ Copy world copies no element from an old span note outside the type folders, whatever the cache says; one in its type folder is copied", async () => {
+test("★ Copy world copies no element from an old span note, outside the type folders or in one; the one in its type folder is named", async () => {
 	const r = await copyWithCache(
 		{ [`${W}/Drafts/Chapter.md`]: SPAN_CHAPTER, [`${E}/Character/Real.md`]: OLD(C, "Real", "A real old note.") },
 		{ "Drafts/Chapter.md": STALE_TYPE },
 	);
 	assert.deepEqual(holds(r.data, A), [], "Copy: " + JSON.stringify(r.data));
-	assert.deepEqual(holds(r.data, C), ["Character"], "Real: " + JSON.stringify(r.data));
+	assert.deepEqual(holds(r.data, C), [], "Real: " + JSON.stringify(r.data));
+	assert.ok(r.notices.some((n) => /Character "Real" was not copied: it is still in the old layout/.test(n)), r.notices.join(" | "));
+	assert.ok(!r.notices.some((n) => /Chapter/.test(n)), "a note outside the type folders is the person's own: " + r.notices.join(" | "));
 });
 
 test("★ Upload world takes a note's type from its bytes alone: a stale cache's type changes nothing, and a type property in a type folder is still the folder's", async () => {
@@ -370,10 +377,11 @@ test("★ Upload world sends neither of two notes that hold one id, whatever the
 	assert.ok(up.notices.some((n) => /another note holds the same id/.test(n)), up.notices.join(" | "));
 });
 
-test("★ Upload world sends no element from an old span note outside the type folders, whatever the cache says; one in its type folder is sent", async () => {
+test("★ Upload world sends no element from an old span note, outside the type folders or in one; the one in its type folder is named", async () => {
 	const up = await uploadWithCache({ "Drafts/Chapter.md": SPAN_CHAPTER, "Character/Real.md": OLD(C, "Real", "A real old note.") }, { "Drafts/Chapter.md": STALE_TYPE });
 	assert.ok(!sentIds(up).includes(A), "Upload sent an old span note outside the type folders: " + JSON.stringify(up.bulkTypes));
-	assert.equal(up.bulkTypes[C], "character", JSON.stringify(up.bulkTypes));
+	assert.ok(!sentIds(up).includes(C), "Upload sent an old span note: " + JSON.stringify(up.bulkSent));
+	assert.ok(up.notices.some((n) => /still in the old layout and not sent: .*Character "Real"/.test(n)), up.notices.join(" | "));
 });
 
 // --- 11 Copy and Upload count duplicate ids before any other refusal --------------------------------
@@ -459,16 +467,17 @@ test("★ Upload world sends no note under Elements/ whose id is not a lower-cas
 	assert.ok(!failures.some((f) => /Mine/.test(f)), failures.join(" | "));
 });
 
-test("★ the old span layout under Elements/ is held to the same rule in Copy and Upload", async () => {
+test("★ the old span layout under Elements/ is left out whole by Copy and Upload, whatever its id, and named", async () => {
 	const span = (id: string) => ["## Base", FIELD("Id", id), FIELD("Name", "Old one"), FIELD("Description", "Old."), ""].join("\n");
 	const r = await copyWithCache({ [`${E}/Character/Old.md`]: span("checklist-7"), [`${E}/Character/Good.md`]: span(C) }, {});
 	assert.deepEqual(holds(r.data, "checklist-7"), [], JSON.stringify(r.data));
-	assert.deepEqual(holds(r.data, C), ["Character"], JSON.stringify(r.data));
-	assert.ok(r.notices.some((n) => /"Old one" not copied: its id "checklist-7" is not a lower-case UUID/.test(n)), r.notices.join(" | "));
+	assert.deepEqual(holds(r.data, C), [], JSON.stringify(r.data));
+	assert.ok(r.notices.some((n) => /"Old" was not copied: it is still in the old layout/.test(n)), r.notices.join(" | "));
+	assert.ok(r.notices.some((n) => /"Good" was not copied: it is still in the old layout/.test(n)), r.notices.join(" | "));
 	const { up, failures } = await uploadFailures({ "Character/Old.md": span("checklist-7"), "Character/Good.md": span(C) });
-	assert.ok(!sentIds(up).includes("checklist-7"), JSON.stringify(up.bulkSent));
-	assert.equal(up.bulkTypes[C], "character", JSON.stringify(up.bulkTypes));
-	assert.ok(failures.some((f) => /"Old one" not sent: its id "checklist-7" is not a lower-case UUID/.test(f)), failures.join(" | "));
+	assert.ok(!sentIds(up).includes("checklist-7") && !sentIds(up).includes(C), JSON.stringify(up.bulkSent));
+	assert.ok(failures.some((f) => /"Old" was not sent: it is still in the old layout/.test(f)), failures.join(" | "));
+	assert.ok(failures.some((f) => /"Good" was not sent: it is still in the old layout/.test(f)), failures.join(" | "));
 });
 
 // --- 12 The id counted is the id each command emits; a note that cannot be read is named ------------
@@ -493,27 +502,22 @@ async function withUnreadable<T>(end: string, fn: () => Promise<T>): Promise<T> 
 	}
 }
 
-test("★ Copy world counts an old span note by the id it copies: an Id line its own parser reads, under a label the old grammar spells otherwise, is a duplicate; one it does not copy is none", async () => {
-	for (const label of ["iD", "**Id**"]) {
+test("★ Copy world counts an old span note's id, though it copies nothing of it: a front-matter note that holds the same id is not copied over the element, and the old note is named", async () => {
+	for (const label of ["Id", "Id ", "id"]) {
 		const r = await copyWithCache(inElements(ANN_NOTES(label)), {});
 		assert.deepEqual(holds(r.data, A), [], `${label}: ` + JSON.stringify(r.data));
 		assert.ok(r.notices.some((n) => /"Ann" not copied: another note holds the same id/.test(n)), `${label}: ` + r.notices.join(" | "));
-		assert.ok(r.notices.some((n) => /"Ann \(old\)" not copied: another note holds the same id/.test(n)), `${label}: ` + r.notices.join(" | "));
+		assert.ok(r.notices.some((n) => /"Ann old" was not copied: it is still in the old layout/.test(n)), `${label}: ` + r.notices.join(" | "));
 	}
-	const reverse = await copyWithCache(inElements(ANN_NOTES("Id ")), {});
-	assert.deepEqual(holds(reverse.data, A), ["Character"], "Id with a trailing space: " + JSON.stringify(reverse.data) + " " + reverse.notices.join(" | "));
-	assert.ok(!reverse.notices.some((n) => /same id/.test(n)), reverse.notices.join(" | "));
 });
 
-test("★ Upload world counts an old span note by the id it sends: an Id line its own parser reads, under a label the old grammar spells otherwise, is a duplicate; one it does not send is none", async () => {
-	for (const label of ["iD", "**Id**"]) {
+test("★ Upload world counts an old span note's id, though it sends nothing of it: a front-matter note that holds the same id is not sent over the element, and the old note is named", async () => {
+	for (const label of ["Id", "Id ", "id"]) {
 		const { up, failures } = await uploadFailures(ANN_NOTES(label));
 		assert.ok(!sentIds(up).includes(A), `${label}: Upload sent a note whose id another note holds: ` + JSON.stringify(up.bulkSent));
-		assert.equal(failures.filter((f) => /not sent: another note holds the same id/.test(f)).length, 2, `${label}: ` + failures.join(" | "));
+		assert.ok(failures.some((f) => /"Ann" not sent: another note holds the same id/.test(f)), `${label}: ` + failures.join(" | "));
+		assert.ok(failures.some((f) => /"Ann old" was not sent: it is still in the old layout/.test(f)), `${label}: ` + failures.join(" | "));
 	}
-	const { up, failures } = await uploadFailures(ANN_NOTES("Id "));
-	assert.equal(up.bulkTypes[A], "character", "Id with a trailing space: " + JSON.stringify(up.bulkTypes) + " " + failures.join(" | "));
-	assert.ok(!failures.some((f) => /same id/.test(f)), failures.join(" | "));
 });
 
 /** Copy world run whole (World Data File.md and the clipboard), with every read of a note ending in `end` throwing. */
@@ -558,28 +562,35 @@ test("Two Upload collections started together on one command each finish on thei
 	await seedAll(vault, { [path]: clean("First reading."), [`${E}/Character/Real.md`]: OLD(B, "Real", "A real old note.") });
 	const { ExportWorldCommand } = await import("../Commands/ExportWorldCommand");
 	const cmd = new ExportWorldCommand(app, {} as never, new WorldService(app), { settings: {} } as never);
-	// Run A is held inside its collection, after it read the notes (its first old-note parse), until run B is done.
-	const c = cmd as unknown as { parseTemplate(...args: unknown[]): Promise<Record<string, unknown>> };
-	const parse = c.parseTemplate.bind(cmd);
+	// Run A is held inside its collection, at its read of the last note (Real.md), after it read the others, until run B is done.
+	const proto = (await import("./support/obsidian-mock")).MockVault.prototype as unknown as { read(f: { path: string }): Promise<string> };
+	const origRead = proto.read;
 	let release!: () => void;
 	const gate = new Promise<void>((r) => (release = r));
 	let held!: () => void;
 	const reached = new Promise<void>((r) => (held = r));
 	let first = true;
-	c.parseTemplate = async (...args: unknown[]) => {
-		if (first) {
+	proto.read = async function (this: unknown, f: { path: string }) {
+		const text = await origRead.call(this, f);
+		if (first && f.path.endsWith("/Real.md")) {
 			first = false;
 			held();
 			await gate;
 		}
-		return parse(...args);
+		return text;
 	};
-	const runA = cmd.collectWorldData("W");
-	await reached;
-	await app.vault.modify(app.vault.getAbstractFileByPath(path) as TFile, clean("Second reading."));
-	const b = (await cmd.collectWorldData("W")) as Record<string, { id?: unknown; description?: unknown }[]>;
-	release();
-	const a = (await runA) as Record<string, { id?: unknown; description?: unknown }[]>;
+	type Data = Record<string, { id?: unknown; description?: unknown }[]>;
+	let b: Data, a: Data;
+	try {
+		const runA = cmd.collectWorldData("W");
+		await reached;
+		await app.vault.modify(app.vault.getAbstractFileByPath(path) as TFile, clean("Second reading."));
+		b = (await cmd.collectWorldData("W")) as Data;
+		release();
+		a = (await runA) as Data;
+	} finally {
+		proto.read = origRead;
+	}
 	const text = (data: typeof a) => data.Character?.find((e) => e.id === C)?.description;
 	assert.equal(text(b), "Second reading.", JSON.stringify(b.Character));
 	assert.equal(text(a), "First reading.", "run A finished on another run's reading: " + JSON.stringify(a.Character));
@@ -620,33 +631,119 @@ test("★ Two Upload runs on one command keep their own lists: a note one run re
 	const { app, vault } = makeApp();
 	const twin1 = `${E}/Character/Twin one.md`;
 	const twin2 = `${E}/Character/Twin two.md`;
-	await seedAll(vault, { [twin1]: CLEAN(C, "Twin one"), [twin2]: CLEAN(C, "Twin two"), [`${E}/Character/Real.md`]: OLD(B, "Real", "A real old note.") });
+	await seedAll(vault, { [twin1]: CLEAN(C, "Twin one"), [twin2]: CLEAN(C, "Twin two"), [`${E}/Character/Real.md`]: CLEAN(B, "Real") });
 	const { ExportWorldCommand } = await import("../Commands/ExportWorldCommand");
 	const cmd = new ExportWorldCommand(app, {} as never, new WorldService(app), { settings: {} } as never);
 	// Run A is held inside its collection after it read the notes (both twins hold C) until run B is done.
-	const c = cmd as unknown as { parseTemplate(...args: unknown[]): Promise<Record<string, unknown>> };
-	const parse = c.parseTemplate.bind(cmd);
+	const proto = (await import("./support/obsidian-mock")).MockVault.prototype as unknown as { read(f: { path: string }): Promise<string> };
+	const origRead = proto.read;
 	let release!: () => void;
 	const gate = new Promise<void>((r) => (release = r));
 	let held!: () => void;
 	const reached = new Promise<void>((r) => (held = r));
 	let first = true;
-	c.parseTemplate = async (...args: unknown[]) => {
-		if (first) {
+	proto.read = async function (this: unknown, f: { path: string }) {
+		const text = await origRead.call(this, f);
+		if (first && f.path.endsWith("/Real.md")) {
 			first = false;
 			held();
 			await gate;
 		}
-		return parse(...args);
+		return text;
 	};
-	const runA = cmd.collectRun("W");
-	await reached;
-	// Run B starts after the second twin was given an id of its own, and finishes whole.
-	await app.vault.modify(app.vault.getAbstractFileByPath(twin2) as TFile, CLEAN(A, "Twin two"));
-	const b = await cmd.collectRun("W");
-	release();
-	const a = await runA;
+	let b!: Awaited<ReturnType<typeof cmd.collectRun>>, a!: Awaited<ReturnType<typeof cmd.collectRun>>;
+	try {
+		const runA = cmd.collectRun("W");
+		await reached;
+		// Run B starts after the second twin was given an id of its own, and finishes whole.
+		await app.vault.modify(app.vault.getAbstractFileByPath(twin2) as TFile, CLEAN(A, "Twin two"));
+		b = await cmd.collectRun("W");
+		release();
+		a = await runA;
+	} finally {
+		proto.read = origRead;
+	}
 	assert.deepEqual(b.run.refusedNotes, [], "run B holds a note only run A refused: " + b.run.refusedNotes.join(" | "));
 	assert.equal(a.run.refusedNotes.filter((f: string) => /another note holds the same id/.test(f)).length, 2, "run A lost or shared its refusals: " + a.run.refusedNotes.join(" | "));
 	assert.notEqual(a.run, b.run);
+});
+
+test("★ Copy world on a world whose element notes are all still in the old layout writes nothing and leaves the last complete copy and the clipboard alone", async () => {
+	const clipboard: string[] = [];
+	Object.defineProperty(globalThis, "navigator", { value: { clipboard: { writeText: async (t: string) => void clipboard.push(t) } }, configurable: true, writable: true });
+	const { app, vault } = makeApp();
+	const previous = `${COPY_OUTPUT_MARKER}\n{"Character": [{"id": "${A}", "name": "Kept"}]}`;
+	await seedAll(vault, { [`${E}/Character/Old.md`]: OLD(A, "Old", "Old prose."), [`${W}/World Data File.md`]: previous });
+	__notices.length = 0;
+	await new CopyWorldCommand(app, {} as never, new WorldService(app)).copyWorldData("W");
+	assert.equal(vault.contentAt(`${W}/World Data File.md`), previous, "the last complete copy was written over");
+	assert.deepEqual(clipboard, [], "the clipboard was replaced: " + clipboard.join(""));
+	assert.ok(__notices.some((n) => /Nothing was copied/.test(n)), __notices.join(" | "));
+});
+
+test("★ Migrate writes only the sections the old note held, so the next Upload cannot clear text the old note never had", async () => {
+	const { app, vault } = makeApp();
+	await seedAll(vault, { [`${E}/Character/Real.md`]: OLD(C, "Real", "A real old note.") });
+	const r = await migrate(app);
+	assert.deepEqual(r?.converted, [`${E}/Character/Real.md`], JSON.stringify(r));
+	const text = vault.contentAt(`${E}/Character/Real.md`) ?? "";
+	assert.match(text, /### Description\n\nA real old note\./, text);
+	assert.ok(!/### Background/.test(text), "a section for a field the old note never had: " + text);
+	const up = await harnessUpload({ notes: { "Character/Real.md": text }, changes: [{ op: "upsert", type: "character", id: C, change_seq: 3, updated_at: "x", element: { id: C, name: "Real", background: "keep me" } }] });
+	const sentBack = [...up.bulkSent, ...Object.values(up.patches)];
+	assert.ok(sentBack.length > 0 && !sentBack.some((e) => "background" in e), "Upload cleared server text the note never held: " + JSON.stringify(sentBack));
+});
+
+test("★ a draft outside the type folders holding a value no reader can decode does not stop Migrate: it is named, the other note converts", async () => {
+	const { app, vault } = makeApp();
+	const bad = ["## Base", FIELD("Id", B), FIELD("Name", "Bad"), FIELD("Description", "Example &#1114112;"), ""].join("\n");
+	await seedAll(vault, { [`${E}/Character/Real.md`]: OLD(C, "Real", "A real old note."), [`${E}/Drafts/Bad.md`]: bad });
+	const r = await migrate(app);
+	assert.deepEqual(r?.converted, [`${E}/Character/Real.md`], JSON.stringify(r));
+	assert.ok((r?.left ?? []).some((l) => l.path === `${E}/Drafts/Bad.md` && /could not be read/.test(l.reason)), JSON.stringify(r));
+});
+
+test("★ an old note with span lines and no Id line is skipped in silence by Copy and Upload, as before: it is no element", async () => {
+	const noId = ["## Base", FIELD("Name", "Example"), FIELD("Description", "A template."), ""].join("\n");
+	const r = await copyWithCache({ [`${E}/Character/Example.md`]: noId, [`${E}/Character/Real.md`]: CLEAN(C, "Real") }, {});
+	assert.deepEqual(holds(r.data, C), ["Character"], JSON.stringify(r.data));
+	assert.ok(!r.notices.some((n) => /Example/.test(n)), r.notices.join(" | "));
+	const { up, failures } = await uploadFailures({ "Character/Example.md": noId, "Character/Real.md": CLEAN(C, "Real") });
+	assert.equal(up.bulkTypes[C], "character", JSON.stringify(up.bulkTypes));
+	assert.ok(!failures.some((f) => /Example/.test(f)) && !up.notices.some((n) => /old layout/.test(n)), failures.join(" | ") + " | " + up.notices.join(" | "));
+});
+
+test("★ an old note and a front-matter note of one id and one name: the duplicate is still explained beside the migration line", async () => {
+	const { up, failures } = await uploadFailures({ "Character/Ann.md": ANN_OLD("Id"), "Character/Archive/Ann.md": ANN });
+	assert.ok(failures.some((f) => /another note holds the same id/.test(f)), failures.join(" | "));
+	assert.ok(up.notices.some((n) => /another note holds the same id/.test(n)), up.notices.join(" | "));
+});
+
+test("★ a note Migrate cannot read stays a link target by its file name, so a link to it is never written to another element of that name", async () => {
+	const { app, vault } = makeApp();
+	const bad = ["## Base", FIELD("Id", A), FIELD("Name", "Old"), FIELD("Description", "Example &#1114112;"), ""].join("\n");
+	const other = `---\nid: ${B}\nname: Old\n---\n\n### Description\n\nThe other.\n`;
+	const source = ["## Base", FIELD("Id", C), FIELD("Name", "Source"), `- <span class="multi-link-field" data-tooltip="Multi Character">Friends</span>: [[Old]]`, ""].join("\n");
+	await seedAll(vault, { [`${E}/Character/Old.md`]: bad, [`${E}/Character/Old (2).md`]: other, [`${E}/Character/Source.md`]: source });
+	await migrate(app);
+	const text = vault.contentAt(`${E}/Character/Source.md`) ?? "";
+	assert.ok(!text.includes("[[Old (2)]]") && !text.includes(B), "the link went to the other element named Old: " + text);
+});
+
+test("★ an old note whose Id label is bold still counts for the duplicate check: an archive copy of its id is sent by neither command", async () => {
+	const old = ["## Base", FIELD("**Id**", A), FIELD("Name", "Ann old"), ""].join("\n");
+	const r = await copyWithCache({ [`${E}/Character/Ann old.md`]: old, [`${E}/Character/Archive/Ann.md`]: ANN }, {});
+	assert.deepEqual(holds(r.data, A), [], JSON.stringify(r.data));
+	const { up, failures } = await uploadFailures({ "Character/Ann old.md": old, "Character/Archive/Ann.md": ANN });
+	assert.ok(!sentIds(up).includes(A), JSON.stringify(up.bulkSent));
+	assert.ok(failures.some((f) => /another note holds the same id/.test(f)), failures.join(" | "));
+});
+
+test("★ Migrate leaves a note whose Id label its reader does not take as the person's own, as before (no id, no conversion; held by the gate and by the converter, so a break of the gate alone stays green)", async () => {
+	const { app, vault } = makeApp();
+	const odd = ["## Base", FIELD("**Id**", A), FIELD("Name", "Odd"), FIELD("Description", "Odd note."), ""].join("\n");
+	await seedAll(vault, { [`${E}/Character/Odd.md`]: odd });
+	const r = await migrate(app);
+	assert.deepEqual(r?.converted ?? [], [], JSON.stringify(r));
+	assert.equal(vault.contentAt(`${E}/Character/Odd.md`), odd);
 });

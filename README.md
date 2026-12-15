@@ -60,7 +60,7 @@ Text fields round-trip byte for byte through the plugin, spaces, tabs and line e
 
 In a note, a line `\### ` means the text `### `: wherever a line starts with backslashes and then `### ` (or a fence), the plugin reads one backslash off it, so to keep a backslash in the value, type two (`\\### `). When onlyworlds.com already holds the line with that backslash and nothing else differs, Save element and auto-sync keep the server's value; Upload world sends the line as read, without it. Lines inside a closed code block are written and read as typed.
 
-In an element note, fields are read from Properties and `###` sections, and from the old `<span>` lines until **Migrate world notes to frontmatter** converts them. A list you type in an element note's body, as `- height: 172` or `- **Height:** 172`, is description text. The `- **Field:** value` lines are read as fields only in `World.md`, the world's own note.
+In an element note, fields are read from Properties and `###` sections, and, in Save, from the old `<span>` lines until **Migrate world notes to frontmatter** converts them. Upload and Copy leave an old-format note out whole and name it: Migrate first. A list you type in an element note's body, as `- height: 172` or `- **Height:** 172`, is description text. The `- **Field:** value` lines are read as fields only in `World.md`, the world's own note.
 
 The note's identity is the `id` in its Properties, so renaming a note does not break anything.
 
@@ -136,8 +136,8 @@ With Obsidian Sync or another sync tool, Download rebuilds the base from your wo
 | Import OnlyWorlds folder | Read an OnlyWorlds folder placed in the vault into notes. Skips elements that already have a note; refuses to merge into a different world of the same name. The folder's `records/` (data other tools keep beside the world) is copied into the world's folder unchanged, and the export writes it back. |
 | Copy world to clipboard / Paste world from clipboard | The world as JSON, out and back in. |
 | Update world to latest format | Bring older notes to the current layout: adds missing fields, moves text fields into body sections. Shows the changes and writes nothing until you confirm. |
-| Migrate world notes to frontmatter | Convert notes from the old `<span>` format. Backs every note up first, to `OW-backup-<world>-<timestamp>/`. |
-| Validate world | Check old `<span>`-format notes for malformed fields. Notes in the current format are skipped. |
+| Migrate world notes to frontmatter | Convert notes from the old `<span>` format; Upload and Copy skip such notes until you do. Backs up each note it converts first, to `OW-backup-<world>-<timestamp>/`. |
+| Validate world | Check element notes for an id that is not a UUID and a name that does not match the file name, and old `<span>`-format notes for malformed fields. |
 
 Updating the plugin does not change your notes, and it reads every format it has written. Run either format command on a copy of the vault the first time.
 
