@@ -5,7 +5,7 @@ import { App, normalizePath, Notice, PluginManifest, TFile, TFolder } from 'obsi
 import { WorldService } from 'Scripts/WorldService';
 import { ValidateWorldCommand } from './ValidateWorldCommand';
 import { decodeHtmlEntities } from '../Scripts/htmlEntities';
-import { duplicateIds, notUuidIdRefusal, oldLayoutRefusal, ownConflictMessage, ownFrontmatterId, readElement, readRefusal, unreadableStopMessage, unparsedNoteRefusal, worldElementNotesFromBytes } from '../vault/element-file';
+import { droppedLinksLine, droppedLinksOf, droppedLinksTrailer, duplicateIds, notUuidIdRefusal, oldLayoutRefusal, ownConflictMessage, ownFrontmatterId, readElement, readRefusal, unreadableStopMessage, unparsedNoteRefusal, worldElementNotesFromBytes } from '../vault/element-file';
 import { isOldSpanNote, oldSpanNoteIdOnly, withEmptyPair } from '../vault/element-transform';
 import { isHiddenId, isStubNote, type HiddenListHost } from '../sync/hidden-on-server';
 import { parseWorldUnits } from '../vault/world-units';
@@ -165,6 +165,7 @@ export class CopyWorldCommand {
         // copied, the swallowed field would come back empty from Paste World.
         // Named once the walk is done.
         const refused: string[] = [];
+        const droppedLinkLines: string[] = [];
 
         // The world's element notes wherever they sit in its folder, each of the
         // type its folder decides, else its `type` property (the Markdown
@@ -264,6 +265,10 @@ export class CopyWorldCommand {
                             refused.push(ownConflictMessage(`${category} "${parsed.name}"`, parsed.ownConflicts, 'not copied'));
                             return {};
                         }
+                        // A link no note answers, or a name matching several types, is left out of the read and copied as nothing: the note
+                        // is still copied, and one notice after the sweep names each (#3061). After every refusal: a refused note is not named.
+                        const dropped = droppedLinksOf(parsed);
+                        if (dropped) droppedLinkLines.push(droppedLinksLine(`${category} "${parsed.name}"`, dropped, isOldSpanNote(fileContent)));
                         // The fields a trim mark names go with the copy, and the mark with them: the pasted note stays a partial
                         // copy, never created and never sending those fields, until a Download replaces it.
                         parsedElement = { id: parsed.id, ...parsed.fields, ...parsed.heldTrimmed, ...(parsed.servedTrimmed != null ? { x_served_trimmed: parsed.servedTrimmed } : {}) };
@@ -280,6 +285,12 @@ export class CopyWorldCommand {
         
       //  console.log(`Final world data: ${JSON.stringify(worldData)}`);
         for (const r of refused) new Notice(r, 15000);
+        if (droppedLinkLines.length > 0) {
+            // The notice shows the first five; every one is in the console.
+            const shown = droppedLinkLines.slice(0, 5).join(' ') + (droppedLinkLines.length > 5 ? ` And ${droppedLinkLines.length - 5} more notes (all named in the console).` : '');
+            if (droppedLinkLines.length > 5) console.warn('[OnlyWorlds] Copy world, links left out:\n' + droppedLinkLines.join('\n'));
+            new Notice(`${shown} ${droppedLinksTrailer('copy')}`, 20000);
+        }
         // Every element note is still in the old layout: nothing to copy, and the last complete copy is not written over with an empty one.
         const copied = Object.entries(worldData).reduce((n, [category, items]) => n + (category !== 'World' && Array.isArray(items) ? items.length : 0), 0);
         if (oldSkipped > 0 && copied === 0) {

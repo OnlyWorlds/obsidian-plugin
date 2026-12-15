@@ -46,6 +46,8 @@ function notesOfType(listing: ListedNote[], type: string): ListedNote[] {
 export class UploadRun {
     /** Generic-link names left out because they match several types (row 2). */
     ambiguousLinks: string[] = [];
+    /** One entry per note and link no note answers: the field is left out of the send, so the world keeps its value (#3061 names them). */
+    unresolvedLinks: string[] = [];
     typelessLinks: Array<{ note: string; target: string }> = [];
     /** Notes this sweep does not send whole (an unclosed code fence), each with why (round C, 1). */
     refusedNotes: string[] = [];
@@ -557,6 +559,11 @@ export class ExportWorldCommand {
             if (run.ambiguousLinks.length > 0) {
                 new Notice(ambiguousLinksMessage(run.ambiguousLinks, run.typelessLinks), 15000);
             }
+            if (run.unresolvedLinks.length > 0) {
+                const names = [...new Set(run.unresolvedLinks)];
+                console.warn('[OnlyWorlds] Upload, links not sent:\n' + names.join('\n'));
+                new Notice(`Not sent, because they match no element note of this world: ${names.slice(0, 3).join('; ')}${names.length > 3 ? `; +${names.length - 3} more (all named in the console)` : ''}. The field holding each link is not sent (a note onlyworlds.com already has keeps its value). Create the note or correct the link, then upload again.`, 15000);
+            }
             if (run.oldLayoutNotes.length > 0) {
                 const shown = run.oldLayoutNotes.slice(0, 5).map(n => n.label).join(', ');
                 const more = run.oldLayoutNotes.length - 5;
@@ -731,6 +738,7 @@ export class ExportWorldCommand {
                         }
                         if (parsed) {
                             run.ambiguousLinks.push(...parsed.ambiguousLinks);
+                            for (const name of new Set(parsed.unresolvedLinks)) run.unresolvedLinks.push(`${category} "${parsed.name}": ${name}`);
                             run.typelessLinks.push(...(parsed.typelessLinks ?? []));
                             if (parsed.dependsOnKept) run.dependsOnKept.push(file.basename);
                             run.sentBytes.set(String(parsed.id), fileContent);

@@ -1,7 +1,8 @@
 import { App, Modal, Notice, Platform, Setting, TFile, TFolder, normalizePath } from "obsidian";
 import { v7 as uuidv7 } from "uuid";
-import { ownConflictMessage, readElement, readRefusal } from "../vault/element-file";
-import { bodyFieldForCategory, getCategorySchema, parseRawFrontmatterScalars, withEmptyPair } from "../vault/element-transform";
+import { applyMobileModal } from "../Modals/mobile";
+import { droppedLinksLine, droppedLinksOf, droppedLinksTrailer, ownConflictMessage, readElement, readRefusal } from "../vault/element-file";
+import { bodyFieldForCategory, getCategorySchema, isOldSpanNote, parseRawFrontmatterScalars, withEmptyPair } from "../vault/element-transform";
 import { inUnreadFolder, isElementId, isUnderElements, typeOfPlace, worldNotePath } from "../vault/category-folder";
 import { isHiddenId, isStubNote, type HiddenListHost } from "../sync/hidden-on-server";
 import { readWorldIdMarker, writeWorldIdMarker } from "../vault/world-id-marker";
@@ -264,6 +265,7 @@ export class ExportFolderCommand {
 		failed: { path: string; reason: string }[];
 		hidden: number;
 		records: RecordsPlan | null;
+		linkLines: string[];
 	} | null> {
 		const files = this.elementFilesFor(world);
 		if (files.length === 0) {
@@ -278,6 +280,7 @@ export class ExportFolderCommand {
 		const elements: { type: string; payload: Record<string, unknown>; path: string; server: Record<string, unknown>; notHidden?: true }[] = [];
 		const failed: { path: string; reason: string }[] = [];
 		const byPath = new Map<string, ElementRef>();
+		const droppedLinks = new Map<string, string>();
 		// This world's notes by file name (lower case), for a link Obsidian
 		// resolves to no element note of this world (the fix round, item 2).
 		const byName = new Map<string, ElementRef[]>();
@@ -338,6 +341,11 @@ export class ExportFolderCommand {
 					refusedPaths.add(file.path);
 					continue;
 				}
+				// A link no note answers, or a name that matches several types, is left out of the read and written as the empty value (a
+				// folder upload then clears the world's link): the note is still written, so its links stay whole, and the report names each (#3061).
+				// A known-of stub keeps only its keys (its missing fields are unknown, never written empty), so it names nothing.
+				const dropped = parsed.knownOf ? null : droppedLinksOf(parsed);
+				if (dropped) droppedLinks.set(file.path, droppedLinksLine(`${parsed.category[0].toUpperCase()}${parsed.category.slice(1)} "${parsed.name}"`, dropped, isOldSpanNote(text)));
 				// Never written cut short (round C, 1): a fence that never closes, a heading twice.
 				const refusal = readRefusal(parsed, parsed.name);
 				if (refusal) {
@@ -473,7 +481,10 @@ export class ExportFolderCommand {
 		// The last wall, for every file of every kind: nothing is written that could land outside the export folder.
 		const outside = planned.find((f) => escapesFolder(f.rel));
 		if (outside) throw new Error(`${outside.rel} would be written outside the export folder, so nothing was exported`);
-		return { files: planned, failed, hidden, records };
+		// A note refused later (an id twice, a name a disk would refuse) is no longer written: only the written ones are named.
+		const linkLines = elements.filter((el) => droppedLinks.has(el.path)).map((el) => droppedLinks.get(el.path)!);
+		if (linkLines.length > 0) console.warn("[OnlyWorlds] Export as folder, links left out:\n" + linkLines.join("\n"));
+		return { files: planned, failed, hidden, records, linkLines };
 	}
 
 	private async exportWorld(world: string, dest: ExportDestination, opts: ExportOptions = {}): Promise<void> {
@@ -531,7 +542,7 @@ export class ExportFolderCommand {
 	private async writeVault(
 		world: string,
 		folderName: string,
-		plan: { files: PlannedFile[]; failed: { path: string; reason: string }[]; hidden: number; idNote: string | null; records: RecordsPlan | null }
+		plan: { files: PlannedFile[]; failed: { path: string; reason: string }[]; hidden: number; idNote: string | null; records: RecordsPlan | null; linkLines: string[] }
 	): Promise<void> {
 		const root = normalizePath(`OW-folder-export/${folderName}`);
 		if (this.app.vault.getAbstractFileByPath(root)) {
@@ -560,7 +571,7 @@ export class ExportFolderCommand {
 		new ExportReportModal(this.app, world, {
 			kind: "vault",
 			display: `OW-folder-export/${folderName}/`,
-		}, plan.files.length, plan.failed, plan.hidden, plan.idNote, recordsReportLines(plan.records)).open();
+		}, plan.files.length, plan.failed, plan.hidden, plan.idNote, recordsReportLines(plan.records), plan.linkLines).open();
 	}
 
 	/**
@@ -572,7 +583,7 @@ export class ExportFolderCommand {
 		world: string,
 		folderName: string,
 		destDir: string,
-		plan: { files: PlannedFile[]; failed: { path: string; reason: string }[]; hidden: number; idNote: string | null; records: RecordsPlan | null }
+		plan: { files: PlannedFile[]; failed: { path: string; reason: string }[]; hidden: number; idNote: string | null; records: RecordsPlan | null; linkLines: string[] }
 	): Promise<void> {
 		const fs = require("fs/promises") as typeof import("fs/promises");
 		const path = require("path") as typeof import("path");
@@ -618,7 +629,7 @@ export class ExportFolderCommand {
 		new ExportReportModal(this.app, world, {
 			kind: "external",
 			display: target,
-		}, plan.files.length, plan.failed, plan.hidden, plan.idNote, recordsReportLines(plan.records)).open();
+		}, plan.files.length, plan.failed, plan.hidden, plan.idNote, recordsReportLines(plan.records), plan.linkLines).open();
 	}
 
 	private async ensureVaultFolder(path: string): Promise<void> {
@@ -877,7 +888,9 @@ class ExportReportModal extends Modal {
 		/** The world id's line (a mint, or a server id not recorded yet; ExportFolderCommand.worldIdFor). */
 		private idNote: string | null = null,
 		/** What happened to the world's records (vault/records.ts recordsReportLines). */
-		private recordsLines: string[] = []
+		private recordsLines: string[] = [],
+		/** One line per written note that lost a link (droppedLinksLine), after the Skipped list with the sentence that explains them (#3061). */
+		private linkLines: string[] = []
 	) {
 		super(app);
 	}
@@ -917,9 +930,18 @@ class ExportReportModal extends Modal {
 			for (const f of this.failed) list.createEl("li", { text: `${f.path} — ${f.reason}` });
 		}
 
+		if (this.linkLines.length > 0) {
+			contentEl.createEl("h3", { text: "Links left out" });
+			contentEl.createEl("p", { text: droppedLinksTrailer("export"), cls: "ow-dialog-small" });
+			const list = contentEl.createEl("ul");
+			for (const line of this.linkLines.slice(0, 20)) list.createEl("li", { text: line });
+			if (this.linkLines.length > 20) list.createEl("li", { text: `and ${this.linkLines.length - 20} more notes (all named in the developer console)` });
+		}
+
 		new Setting(contentEl).addButton((b) =>
 			b.setButtonText("Close").setCta().onClick(() => this.close())
 		);
+		applyMobileModal(this);
 	}
 
 	onClose() {

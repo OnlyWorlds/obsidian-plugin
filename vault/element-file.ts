@@ -298,6 +298,44 @@ export function readRefusal(
 }
 
 /**
+ * The links a note lost in the read because no note answers them, or because a name matches notes of several types (#3061). Export as
+ * folder writes such a link field as the empty value (a folder upload then clears the world's link) and Copy world copies it as
+ * nothing; the notes are still written, so refusing them would break every link to them in the folder. Each is named instead, once,
+ * by the command (droppedLinksLine). Null when the note lost no link. A target beside a blank type is `typelessLinks`, refused by
+ * its own sentence first.
+ */
+export function droppedLinksOf(
+	parsed: Pick<ParsedElement, "unresolvedLinks" | "ambiguousLinks" | "typelessLinks">
+): { unresolved: string[]; several: string[] } | null {
+	const typeless = new Set((parsed.typelessLinks ?? []).map((t) => t.target));
+	const unresolved = [...new Set(parsed.unresolvedLinks ?? [])];
+	const several = [...new Set(parsed.ambiguousLinks ?? [])].filter((t) => !typeless.has(t));
+	return unresolved.length === 0 && several.length === 0 ? null : { unresolved, several };
+}
+
+/**
+ * One note's line in the summary of dropped links, in plain words: `Character "Ireena": Nowhere matches no element note of this world; the
+ * field holding it is left out whole.` A field with any link that fails is left out whole (a list loses its other links with it, a Pin its
+ * type), so the line says the field, not the link. A note still in the old layout (`oldLayout`) reads its links by a weaker rule and says
+ * Migrate world, the one thing that helps.
+ */
+export function droppedLinksLine(label: string, dropped: { unresolved: string[]; several: string[] }, oldLayout = false): string {
+	if (oldLayout) return `${label}: this note is in the old layout, so its links to other notes cannot be read; run Migrate world first.`;
+	const list = (xs: string[]) => xs.slice(0, 3).join(", ") + (xs.length > 3 ? ` +${xs.length - 3} more` : "");
+	const parts: string[] = [];
+	if (dropped.unresolved.length) parts.push(`${list(dropped.unresolved)} ${dropped.unresolved.length === 1 ? "matches" : "match"} no element note of this world`);
+	if (dropped.several.length) parts.push(`${list(dropped.several)} ${dropped.several.length === 1 ? "matches" : "match"} element notes of more than one type`);
+	return `${label}: ${parts.join("; ")}; the field holding ${dropped.unresolved.length + dropped.several.length === 1 ? "it is" : "them is"} left out whole.`;
+}
+
+/** The sentence after the lines, once: what was done and how to mend it. `verb` is the command's ("export" or "copy"). */
+export function droppedLinksTrailer(verb: "export" | "copy"): string {
+	const done = verb === "export" ? "These notes are still written, without those fields." : "These notes are still copied, without those fields.";
+	const risk = verb === "export" ? " Uploading the folder can clear those fields on onlyworlds.com." : "";
+	return `${done} Your notes keep the links: create the note, correct the link or rename one of the notes, then ${verb} again.${risk}`;
+}
+
+/**
  * A body's unclosed fence (parseElementBody) as the notice names it: the
  * field it opened in, its line in the whole note, and the heading it
  * swallows. `body` is the end of `content`. Save, Upload World, the folder
