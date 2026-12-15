@@ -46,23 +46,24 @@ function assertUnchanged(vault: MockVault, notes: Record<string, string>): void 
 	for (const [p, t] of Object.entries(notes)) assert.equal(vault.contentAt(p), t, `${p} was rewritten:\n${vault.contentAt(p)}`);
 }
 async function copyData(app: App): Promise<Record<string, Record<string, unknown>[]>> {
-	return (await new CopyWorldCommand(app, {} as never, new WorldService(app)).collectWorldData(W)) as Record<string, Record<string, unknown>[]>;
+	return ((await new CopyWorldCommand(app, {} as never, new WorldService(app)).collectWorldData(W)) ?? {}) as Record<string, Record<string, unknown>[]>;
 }
 
 // --- 1 an old note's field value is read whole ---------------------------------------
 
 const MOON = "Speak `Moon Sword` aloud.";
 
-test("★ an old note's value holding inline code migrates, copies and uploads whole", async () => {
+test("★ an old note's value holding inline code migrates whole; Copy and Upload leave the note out and name it", async () => {
 	const { app, vault } = makeApp();
 	await seedAll(vault, { [`${E}/Character/Bob.md`]: SPAN(A, "Bob", MOON) });
 	const data = await copyData(app);
-	assert.equal(data.Character[0]?.description, MOON, "Copy: " + JSON.stringify(data.Character));
+	assert.deepEqual(data.Character ?? [], [], "Copy: " + JSON.stringify(data.Character));
+	const up = await harnessUpload({ notes: { "Character/Bob.md": SPAN(A, "Bob", MOON) }, changes: [] });
+	assert.deepEqual(up.bulkSent, [], "Upload: " + JSON.stringify(up.bulkSent));
+	assert.ok(up.notices.some((n) => /still in the old layout/.test(n)), up.notices.join(" | "));
 	const r = await migrate(app);
 	assert.deepEqual(r?.converted, [`${E}/Character/Bob.md`], JSON.stringify(r));
 	assert.ok((vault.contentAt(`${E}/Character/Bob.md`) ?? "").includes(MOON), "Migrate: " + vault.contentAt(`${E}/Character/Bob.md`));
-	const up = await harnessUpload({ notes: { "Character/Bob.md": SPAN(A, "Bob", MOON) }, changes: [] });
-	assert.equal(up.bulkSent[0]?.description, MOON, "Upload: " + JSON.stringify(up.bulkSent));
 });
 
 // --- 2 an id key of any value ---------------------------------------------------------------

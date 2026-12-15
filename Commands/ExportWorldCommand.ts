@@ -14,8 +14,8 @@ import { entryToRecord, heldAt, withoutUnchangedLinks, type HeldEntry } from '..
 import { groupKeysById, groupMarkClears, holdsUnsavedEdits, markKey } from '../vault/note-mark-core';
 import { staleUploadMessage } from '../sync/stale-save';
 import { LOCAL_WORLD_SYNC_MESSAGE, READ_ONLY_WORLD_MESSAGE, resolveWorldKey, splitWorldsByWrite } from '../vault/world-key';
-import { duplicateIds, emittedIdKey, notUuidIdRefusal, ownConflictMessage, trimmedCreateRefusal, readElement, readRefusal, unreadableStopMessage, unparsedNoteRefusal, ownFrontmatterId, worldElementNotesFromBytes } from '../vault/element-file';
-import { holdsGroup, holdsTrimMark, isOldSpanNote, parseRawFrontmatterScalars, servedTrimmedFields, splitNote, withGroupCleared, withLeftOutSeal } from '../vault/element-transform';
+import { duplicateIds, notUuidIdRefusal, oldLayoutRefusal, ownConflictMessage, trimmedCreateRefusal, readElement, readRefusal, unreadableStopMessage, unparsedNoteRefusal, ownFrontmatterId, worldElementNotesFromBytes } from '../vault/element-file';
+import { holdsGroup, holdsTrimMark, isOldSpanNote, oldSpanNoteIdOnly, parseRawFrontmatterScalars, servedTrimmedFields, splitNote, withGroupCleared, withLeftOutSeal } from '../vault/element-transform';
 import { parseWorldUnits, pushWorldUnits, WORLD_UNIT_FIELDS, WorldUnits } from '../vault/world-units';
 import type OnlyWorldsPlugin from '../main';
 import { ambiguousLinksMessage, withoutLinks } from './SaveElementCommand';
@@ -44,9 +44,6 @@ function notesOfType(listing: ListedNote[], type: string): ListedNote[] {
 
 /** One upload's state, from collection to its summary. A run of its own, so two uploads that overlap on one command never mix their lists. */
 export class UploadRun {
-    /** Link fields omitted from the current sweep because a link couldn't be
-     *  resolved locally (server values preserved) — surfaced in the summary. */
-    skippedLinkFields = 0;
     /** Generic-link names left out because they match several types (row 2). */
     ambiguousLinks: string[] = [];
     /** Notes this sweep does not send whole (an unclosed code fence), each with why (round C, 1). */
@@ -57,6 +54,12 @@ export class UploadRun {
     stubIds = new Set<string>();
     /** Ids of notes left out because their properties do not parse: named, and not counted as only on the server. */
     unparsedIds = new Set<string>();
+    /** Each note left out because it is still in the old layout: its id (when one reads) and `Type "note name"`. */
+    oldLayoutNotes: { id: string | null; label: string }[] = [];
+    /** Every id written anywhere in a left-out old note: the deleted list keeps what such a note links, as it did while the note was read. */
+    heldInOldNotes = new Set<string>();
+    /** The exact refusal line of each old note left out (the failures notice leaves these to their own notice). */
+    oldLayoutMessages = new Set<string>();
     /** Each stub's `Type "note name"`, to name a link left out to it. */
     stubNames = new Map<string, string>();
     /** The ids of this sweep's known-of notes: never sent. */
@@ -287,6 +290,10 @@ export class ExportWorldCommand {
                 }
             }
             for (const id of localIds) guarded.add(id);
+            // A note this run left out whole (an old-layout note, a note whose properties could not be read) still holds
+            // its id: the deleted list keeps it, as it did while the note was read.
+            for (const id of run.unparsedIds) guarded.add(id);
+            for (const id of run.heldInOldNotes) guarded.add(id);
             const serverOnly = [...serverIds].filter(id => !localIds.has(id) && !run.knownOfIds.has(id) && !run.unparsedIds.has(id) && !run.stubIds.has(id)).length;
 
             // Deleted on onlyworlds.com: the walk's own deletes, plus the list a
@@ -502,15 +509,19 @@ export class ExportWorldCommand {
             }
             const recreated = landed.filter(id => leftOut.recreate.has(id));
             if (this.plugin && recreated.length > 0) await forgetDeleted(this.plugin, leftOut.worldId, recreated);
-            if (run.skippedLinkFields > 0) {
-                new Notice(`${run.skippedLinkFields} link field${run.skippedLinkFields === 1 ? '' : 's'} skipped (unresolvable links) — server values kept. See console for details.`, 10000);
-            }
             if (run.ambiguousLinks.length > 0) {
                 new Notice(ambiguousLinksMessage(run.ambiguousLinks), 15000);
             }
+            if (run.oldLayoutNotes.length > 0) {
+                const shown = run.oldLayoutNotes.slice(0, 5).map(n => n.label).join(', ');
+                const more = run.oldLayoutNotes.length - 5;
+                new Notice(`${run.oldLayoutNotes.length} note${run.oldLayoutNotes.length === 1 ? ' is' : 's are'} still in the old layout and not sent: ${shown}${more > 0 ? ` and ${more} more (named in the console)` : ''}. Run Migrate world first, then upload again.`, 15000);
+            }
             if (failures.length > 0) {
                 console.error('Upload failures:', failures);
-                new Notice(`${failures.length} element${failures.length === 1 ? '' : 's'} failed — first: ${failures[0]}`, 15000);
+                // The old notes were named by their own notice above: this one counts and names what else failed.
+                const unexplained = failures.filter(f => !run.oldLayoutMessages.has(f));
+                if (unexplained.length > 0) new Notice(`${unexplained.length} element${unexplained.length === 1 ? '' : 's'} failed — first: ${unexplained[0]}`, 15000);
             }
         } catch (error) {
             console.error('Upload error:', error);
@@ -572,9 +583,8 @@ export class ExportWorldCommand {
         // archive folder must not overwrite the element, and neither is the element's to choose. Counted over every
         // listed note before any other refusal, so a note refused for something else never makes its twin look
         // unique. A known-of note and a hidden element's stub are never sent, so they hold no id among the sent notes.
-        // Each note counts by the id Upload sends for it: a front-matter note's, as readElement reads it from the same
-        // bytes; an old span note's, as Upload's own span parser reads it, so every old span note is parsed once here
-        // and the pass below uses that result.
+        // Each note counts by the id Upload sends for it, as readElement reads it from the same bytes; an old span
+        // note is never sent, so it counts for nothing here (it is named and left out below).
         // The listing is this run's own, passed to every reader of it: two uploads on this one command never share it.
         const { notes: listedNotes, unreadable } = await worldElementNotesFromBytes(this.app, worldFolder);
         const listing: ListedNote[] = listedNotes.map(({ file, category, content, id }) => ({ file, type: category.toLowerCase(), content, id }));
@@ -585,9 +595,9 @@ export class ExportWorldCommand {
             return {};
         }
         const counted = listing.filter((n) => !isKnownOfNote(n.content) && !isStubNote(n.content));
-        const oldParsed = new Map<TFile, Record<string, unknown>>();
-        for (const n of counted) if (isOldSpanNote(n.content)) oldParsed.set(n.file, await this.parseTemplate(n.content, listing, run));
-        const twins = duplicateIds(counted.map((n) => (oldParsed.has(n.file) ? emittedIdKey(oldParsed.get(n.file)?.id) : n.id)));
+        // An old-layout note is refused whole below, but its id still counts: a front-matter note that holds the same id
+        // (an archive copy) must not be sent over the element, as before (the Markdown profile, sentence 1).
+        const twins = duplicateIds(counted.map((n) => (isOldSpanNote(n.content) ? oldSpanNoteIdOnly(n.content) : n.id)));
         const twinRefusal = (category: string, name: unknown, id: string) =>
             `${category} "${String(name ?? id)}" not sent: another note holds the same id. Keep one of them, then try again.`;
 
@@ -601,9 +611,8 @@ export class ExportWorldCommand {
 
                 const categoryData = await Promise.all(notes.map(async ({ file, content: fileContent, id: listedId }) => {
                     // Phase B: frontmatter notes read via the shared element reader
-                    // (id + typed fields + extension namespaces preserved); legacy
-                    // span notes still fall through to the span parser so a mixed,
-                    // partly-migrated world uploads correctly either way.
+                    // (id + typed fields + extension namespaces preserved); a note still
+                    // in the old layout was named and left out above.
                     if (isKnownOfNote(fileContent) && !isStubNote(fileContent)) {
                         // Known of: a stub of the server's element, never sent
                         // (the folder spec §4.4 rule 3). Links to
@@ -631,12 +640,26 @@ export class ExportWorldCommand {
                         run.unparsedIds.add(String(ownFrontmatterId(fileContent)).replace(/^["']|["']$/g, ''));
                         return {};
                     }
-                    // The span reader takes only a note in the old layout and nothing else
-                    // (isOldSpanNote): no front matter, and every line a span field or group
-                    // line. Any other note is read by its front matter, or is the person's
-                    // own, so a quoted Id line is never sent as an id.
-                    const oldSpanNote = isOldSpanNote(fileContent);
-                    if (!oldSpanNote && file instanceof TFile) {
+                    // A note in the old layout (isOldSpanNote: no front matter, every line a span field or group line)
+                    // is never read here: Upload has one reader, readElement, and Migrate world is the road that
+                    // carries an old note across. The note is left out whole and named, never sent short; its id
+                    // is not the server's to count as missing. Any other note is read by its front matter, or is
+                    // the person's own, so a quoted Id line is never sent as an id.
+                    if (isOldSpanNote(fileContent)) {
+                        // Span lines with no Id line show the old format and are no element: skipped in silence, as before.
+                        const oldId = oldSpanNoteIdOnly(fileContent);
+                        if (!oldId) return {};
+                        const refusal = oldLayoutRefusal(`${category} "${file.basename}"`, 'sent');
+                        run.refusedNotes.push(refusal);
+                        run.oldLayoutMessages.add(refusal);
+                        if (oldId) run.unparsedIds.add(oldId);
+                        // The ids written in it, entities decoded first (`&#45;` is a dash); text no reader can decode is scanned as written.
+                        const written = fileContent.split(/\r?\n/).map((line) => { try { return decodeHtmlEntities(line); } catch { return line; } }).join('\n');
+                        for (const held of written.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi) ?? []) run.heldInOldNotes.add(held.toLowerCase());
+                        run.oldLayoutNotes.push({ id: oldId, label: `${category} "${file.basename}"` });
+                        return {};
+                    }
+                    if (file instanceof TFile) {
                         const parsed = await readElement(this.app, file, { content: fileContent });
                         // id rides OUTSIDE parsed.fields — without it the upload
                         // sweep's `if (!id) continue` silently skips every
@@ -675,20 +698,7 @@ export class ExportWorldCommand {
                             return { id: parsed.id, ...parsed.fields };
                         }
                     }
-                    // Parsed once, before the count: the id counted is the id sent.
-                    const old = oldSpanNote ? oldParsed.get(file) : undefined;
-                    if (!old) return {};
-                    const oldId = emittedIdKey(old.id);
-                    const oldNotUuid = notUuidIdRefusal(`${category} "${String(old.name ?? oldId)}"`, oldId, 'sent');
-                    if (oldNotUuid) {
-                        run.refusedNotes.push(oldNotUuid);
-                        return {};
-                    }
-                    if (oldId && twins.has(oldId)) {
-                        run.refusedNotes.push(twinRefusal(category, old.name, oldId));
-                        return {};
-                    }
-                    return old;
+                    return {};
                 }));
     
                 // Filter out empty entries
@@ -834,175 +844,6 @@ export class ExportWorldCommand {
     
     
     
-    private async extractLinkedIds(linkedText: string, lineText: string, listing: ListedNote[]): Promise<string[] | null> {
-        const linkPattern = /\[\[(.*?)\]\]/g;
-        const ids: string[] = [];
-        let match;
-    
-        // Extract the element type from the surrounding line context
-        const elementTypeMatch = /data-tooltip="(Single|Multi) ([^"]+)"/.exec(lineText);
-        const elementType = elementTypeMatch ? elementTypeMatch[2] : null; 
-    
-        if (!elementType) {
-            console.error("Element type not found in the linked text");
-            return ids;
-        }
-    
-        let unresolved = 0;
-        while ((match = linkPattern.exec(linkedText)) !== null) {
-            const linkedName = match[1];
-
-            // A uuid-shaped link IS the id (download writes [[<id>]] when it
-            // can't resolve a name) — pass it through, identity preserved.
-            if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(linkedName)) {
-                ids.push(linkedName);
-                continue;
-            }
-
-            // Search for the element by name content instead of constructing file path
-            const elementId = await this.findElementIdByName(linkedName, elementType, listing);
-            if (elementId) {
-                ids.push(elementId);
-            } else {
-                unresolved++;
-                console.error(`Linked file not found: ${linkedName}`);
-            }
-        }
-        // Any unresolved link poisons the whole field: pushing a REDUCED list
-        // would silently strip server-side links (the 2.3.0 smoke test class).
-        // Returning null tells the caller to OMIT the field — server value wins.
-        if (unresolved > 0) {
-            console.warn(`Link field skipped (${unresolved} unresolved) — server value preserved.`);
-            return null;
-        }
-        return ids;
-    }
-    
-    private async findElementIdByName(elementName: string, elementType: string, listing: ListedNote[]): Promise<string | null> {
-        const notes = notesOfType(listing, elementType);
-
-        for (const { file, content: fileContent } of notes) {
-            try {
-                const { name, id } = this.parseElement(fileContent);
-
-                // Match by name content rather than filename. Compare sanitized
-                // forms too: wikilinks carry the FILENAME form (illegal chars
-                // replaced), while the note's Name field keeps the exact name.
-                if (name === elementName ||
-                    (name && sanitizeFileName(name) === sanitizeFileName(elementName))) {
-                    return id;
-                }
-            } catch (error) {
-                console.error(`Error reading file ${file.path}:`, error);
-            }
-        }
-
-        return null;
-    }
-    
-    /** An old span note's fields; its [[links]] resolve against this run's listing (`listing`). */
-    async parseTemplate(content: string, listing: ListedNote[], run: UploadRun): Promise<Record<string, unknown>> {
-        const data: Record<string, unknown> = {};
-
-        const sectionPattern = /^##\s*(.+)$/; // Pattern to identify sections
-        // Capture the tooltip so link/number fields are typed like SaveElementCommand.
-        const keyValuePattern = /- <span class="[^"]+" data-tooltip="([^"]+)">(.+?)<\/span>:\s*(.*)/; // tooltip, key, value
-
-        const lines = content.split('\n');
-        for (const line of lines) {
-            const sectionMatch = line.match(sectionPattern);
-            if (sectionMatch) {
-                continue;
-            }
-
-            const match = line.match(keyValuePattern);
-            if (match) {
-                const tooltip = match[1].trim();
-                const originalKey = match[2].replace(/\*\*/g, '');
-                let key = this.toSnakeCase(originalKey);
-                // Decode entities from pre-noEscape notes so names/text ship raw,
-                // and [[wikilink]] display text matches the target note's name.
-                const value = decodeHtmlEntities(match[3].trim());
-
-                // Special handling for TTRPG stats - use uppercase keys
-                const ttrpgStats = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
-                if (ttrpgStats.includes(key.toLowerCase())) {
-                    key = key.toUpperCase();
-                }
-
-                const lowerTooltip = tooltip.toLowerCase();
-                // --- Links: ship as <field>_id / <field>_ids (UUIDs, never names) ---
-                if (lowerTooltip.startsWith('single ') || lowerTooltip.startsWith('multi ')) {
-                    const ids = value ? await this.extractLinkedIds(value, line, listing) : [];
-                    // A non-wikilink value in a link field can't be resolved to a UUID here
-                    // (extractLinkedIds only matches [[Name]]). Never ship a raw name.
-                    if (value && !value.includes('[[')) {
-                        console.warn(`Link field "${key}" holds a non-wikilink value; nulling instead of shipping a name: "${value}"`);
-                    }
-                    if (ids === null) {
-                        // Unresolved link(s) inside the field — OMIT it so the
-                        // PATCH can't strip server-side links.
-                        run.skippedLinkFields++;
-                    } else if (lowerTooltip.startsWith('single ')) {
-                        data[`${key}_id`] = ids.length > 0 ? ids[0] : null;
-                    } else {
-                        data[`${key}_ids`] = ids;
-                    }
-                }
-                // --- Numbers ---
-                else if (lowerTooltip === 'number' || ttrpgStats.includes(key.toLowerCase()) || key.match(/^[A-Z]{3}$/)) {
-                    const num = parseInt(value, 10);
-                    if (!isNaN(num) && /^\d+$/.test(value)) {
-                        data[key] = num;
-                    } else {
-                        data[key] = value === '' ? null : value;
-                    }
-                }
-                // --- Image fields ---
-                else if (key === 'image' || key === 'image_url') {
-                    if (value === 'None' || value === 'No image set') {
-                        data[key] = '';
-                    } else {
-                        data[key] = value;
-                    }
-                }
-                // --- Text (default) ---
-                else {
-                    // Empty fields ship as null, never "" — the API
-                    // 422s "" on integer fields (height, weight, dates),
-                    // while null reads as "no value" for every kind.
-                    // SaveElementCommand's parser already does this.
-                    data[key] = value === '' ? null : value;
-                }
-            }
-        }
-
-        return data;
-    }
-    
-    
-    
-    private parseElement(content: string): { name: string, id: string } {
-        // Adjust the regex to capture the full ID including dashes
-        const idMatch = content.match(/<span class="text-field" data-tooltip="Text">Id<\/span>:\s*([^\r\n<]+)/);
-        const nameMatch = content.match(/<span class="text-field" data-tooltip="Text">Name<\/span>:\s*([^\r\n<]+)/);
-        
-        const id = idMatch ? idMatch[1].trim() : "Unknown Id";
-        // Decode so the name matches decoded [[wikilink]] text in findElementIdByName
-        // even for target notes still escaped on disk.
-        const name = nameMatch ? decodeHtmlEntities(nameMatch[1].trim()) : "Unnamed Element";
-
-        return { id, name };
-    }
-
-    // stop at dash 
-    // private parseElement(content: string): { id: string } {
-    //     const idMatch = content.match(/<span class="text-field" data-tooltip="Text">ID<\/span>:\s*([^<\r\n-]+)/);
-    //     const id = idMatch ? idMatch[1].trim() : "Unknown ID";
-    //     return { id };
-    // }
-
-  
     // Helper method to convert strings to snake_case
     toSnakeCase(input: string): string {
         return input.toLowerCase().replace(/\s+/g, '_').replace(/\(|\)|,/g, '');

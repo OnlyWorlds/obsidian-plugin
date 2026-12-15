@@ -26,7 +26,7 @@ async function copy(notes: Record<string, string>, tweak?: (vault: MockVault) =>
 	for (const [p, t] of Object.entries(notes)) await vault.seed(`${E}/${p}`, t);
 	tweak?.(vault);
 	__notices.length = 0;
-	const data = (await new CopyWorldCommand(app as App, {} as never, new WorldService(app as App)).collectWorldData(W)) as Record<string, Record<string, unknown>[]>;
+	const data = ((await new CopyWorldCommand(app as App, {} as never, new WorldService(app as App)).collectWorldData(W)) ?? {}) as Record<string, Record<string, unknown>[]>;
 	return { data, notices: [...__notices] };
 }
 
@@ -41,7 +41,7 @@ test("★ Copy world refuses a note whose own property is written two ways, as U
 const ANN_SPAN = ["## Base", FIELD("Id", A), FIELD("Name", "Ann"), FIELD("Friends", "[[Ann]]", "multi-link-field", "Multi Character"), ""].join("\n");
 const BOB_SPAN = ["## Base", FIELD("Id", B), FIELD("Name", "Bob"), FIELD("Rival", "[[Ann]]", "single-link-field", "Single Character"), ""].join("\n");
 
-test("★ Copy world resolves an old span note's links from its one reading of the notes: no note is read twice, and a second read that throws changes nothing", async () => {
+test("★ Copy world leaves an old span note's links alone: both notes are named, none copied, no note is read twice", async () => {
 	const reads: Record<string, number> = {};
 	const r = await copy({ "Character/Ann.md": ANN_SPAN, "Character/Bob.md": BOB_SPAN }, (vault) => {
 		const proto = Object.getPrototypeOf(vault) as { read(f: { path: string }): Promise<string> };
@@ -51,10 +51,8 @@ test("★ Copy world resolves an old span note's links from its one reading of t
 			return reads[f.path] > 1 ? Promise.reject(new Error("EBUSY: read twice")) : orig.call(this, f);
 		};
 	});
-	const chars = r.data.Character ?? [];
-	const ann = chars.find((e) => e.id === A);
-	const bob = chars.find((e) => e.id === B);
-	assert.deepEqual(ann?.friends, [A], JSON.stringify(chars));
-	assert.equal(bob?.rival, A, JSON.stringify(chars));
+	assert.deepEqual(r.data.Character ?? [], [], JSON.stringify(r.data.Character));
+	assert.ok(r.notices.some((n) => /"Ann" was not copied: it is still in the old layout/.test(n)), r.notices.join(" | "));
+	assert.ok(r.notices.some((n) => /"Bob" was not copied: it is still in the old layout/.test(n)), r.notices.join(" | "));
 	assert.deepEqual(Object.entries(reads).filter(([, n]) => n > 1), [], "notes read more than once: " + JSON.stringify(reads));
 });

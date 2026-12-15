@@ -1,7 +1,7 @@
 import { App, Modal, Notice, Setting, TFile, TFolder, normalizePath } from 'obsidian';
 import {
 	hasOldSpanIdLine,
-	oldSpanNoteId,
+	oldSpanNoteIdOnly,
 	parseSpanNote,
 	serializeFrontmatter,
 	spanFieldsToFrontmatter,
@@ -194,11 +194,22 @@ export class MigrateWorldCommand {
 				}
 				continue;
 			}
-			if (!oldSpanNoteId(content)) {
+			if (!oldSpanNoteIdOnly(content, true)) {
 				if (hasOldSpanIdLine(content)) out.left.push({ path: file.path, reason: 'old span lines among other lines: read as your own, not converted' });
 				continue; // the person's own note
 			}
-			const span = parseSpanNote(content);
+			let span: ReturnType<typeof parseSpanNote>;
+			try {
+				span = parseSpanNote(content);
+			} catch {
+				// One value no reader can decode (an entity naming no character): this note is named and left as it is, and the rest go on.
+				out.left.push({ path: file.path, reason: 'a value in it could not be read (an entity that names no character): fix or remove it, then run Migrate again' });
+				// Still a link target by its file name and id, so no link of another note falls through to a different element of that name.
+				const heldId = oldSpanNoteIdOnly(content, true);
+				const heldPlace = isUnderElements(file.path) ? elementNoteType(file.path, {}) : null;
+				if (heldId) out.targets.push({ path: file.path, basename: file.basename, id: heldId, name: null, type: heldPlace ? normalizeCategory(heldPlace.category) : null });
+				continue;
+			}
 			const place = isUnderElements(file.path) ? elementNoteType(file.path, {}) : null;
 			if (span.id) out.targets.push({ path: file.path, basename: file.basename, id: span.id, name: span.name, type: place ? normalizeCategory(place.category) : null });
 			if (place) out.convert.push({ file, category: normalizeCategory(place.category), content });
@@ -351,7 +362,9 @@ export class MigrateWorldCommand {
 			values[`x_${k}`] = typeof v === 'string' ? v : Array.isArray(v) ? v.join(', ') : typeof v === 'number' || typeof v === 'boolean' ? String(v) : JSON.stringify(v);
 			extra.push(`x_${k}`);
 		}
-		const body = buildElementBody(values, category, extra);
+		// Only the sections the old note held: a section written for a field it never had would read as an emptied field, and the
+		// next Upload would clear the world's text for it.
+		const body = buildElementBody(values, category, extra, [...Object.keys(frontmatter), bodyFieldForCategory(category)]);
 		// The guard is one-shot per path: marked before the one 'modify' so
 		// auto-sync never sees a migration write.
 		this.markSelfWrite(file.path);

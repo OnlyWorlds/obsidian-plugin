@@ -2363,6 +2363,25 @@ export function oldSpanNoteId(content: string): string | null {
 	return isOldSpanNote(content) ? parseSpanNote(content).id : null;
 }
 
+/**
+ * The id an old span note's Id line carries, read from that line alone (the label read as parseSpanNote reads it):
+ * no other value is decoded, so one a reader cannot decode never takes the id with it. Null for any other note.
+ */
+export function oldSpanNoteIdOnly(content: string, strictLabel = false): string | null {
+	if (!isOldSpanNote(content)) return null;
+	let id: string | null = null;
+	for (const line of content.split(/\r?\n/)) {
+		const m = SPAN_LINE.exec(line.trim());
+		// Upload and Copy read the label as the released ones did (bold marks off, case ignored): a note they counted by its id still
+		// counts. Migrate reads it as parseSpanNote does (strictLabel): a note it would not convert has no id there.
+		if (!m || (strictLabel ? spanLabelToKey(m[3].trim()) : m[3].replace(/\*\*/g, "").trim().toLowerCase()) !== "id") continue;
+		let raw = m[4].trim();
+		try { raw = decodeHtmlEntities(raw); } catch { /* the id as written */ }
+		id = raw.length ? raw : null;
+	}
+	return id;
+}
+
 /** True when a note has an old layout's `Id` line at the start of a line, whatever else it holds (for naming what Migrate leaves). */
 export function hasOldSpanIdLine(content: string): boolean {
 	return OLD_SPAN_ID_LINE.test(content);

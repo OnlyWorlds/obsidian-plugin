@@ -5,8 +5,8 @@ import { App, normalizePath, Notice, PluginManifest, TFile, TFolder } from 'obsi
 import { WorldService } from 'Scripts/WorldService';
 import { ValidateWorldCommand } from './ValidateWorldCommand';
 import { decodeHtmlEntities } from '../Scripts/htmlEntities';
-import { duplicateIds, emittedIdKey, notUuidIdRefusal, ownConflictMessage, ownFrontmatterId, readElement, readRefusal, unreadableStopMessage, unparsedNoteRefusal, worldElementNotesFromBytes } from '../vault/element-file';
-import { isOldSpanNote } from '../vault/element-transform';
+import { duplicateIds, notUuidIdRefusal, oldLayoutRefusal, ownConflictMessage, ownFrontmatterId, readElement, readRefusal, unreadableStopMessage, unparsedNoteRefusal, worldElementNotesFromBytes } from '../vault/element-file';
+import { isOldSpanNote, oldSpanNoteIdOnly } from '../vault/element-transform';
 import { isHiddenId, isStubNote, type HiddenListHost } from '../sync/hidden-on-server';
 import { parseWorldUnits } from '../vault/world-units';
 
@@ -189,16 +189,16 @@ export class CopyWorldCommand {
         // Two notes holding one id are both refused, by note (the Markdown profile, sentence 1), as Upload world
         // refuses them: a copy kept in an archive folder must not stand for the element in the pasted world, and
         // neither is the element's to choose. Counted over every listed note before any other refusal, so a note
-        // refused for something else never makes its twin look unique. Each note counts by the id Copy emits for it:
-        // a front-matter note's, as readElement reads it from the same bytes; an old span note's, as Copy's own span
-        // parser reads it, so every old span note is parsed once here and the pass below uses that result.
+        // refused for something else never makes its twin look unique. Each note counts by the id Copy emits for it, as
+        // readElement reads it from the same bytes; an old span note is never copied, so it counts for nothing here.
         const counted = elementNotes.filter(n => !hidden(n.content));
-        const oldParsed = new Map<TFile, Record<string, any>>();
-        for (const n of counted) if (isOldSpanNote(n.content)) oldParsed.set(n.file, await this.parseTemplate(n.content, elementNotes));
-        const twins = duplicateIds(counted.map(n => (oldParsed.has(n.file) ? emittedIdKey(oldParsed.get(n.file)?.id) : n.id)));
+        // An old-layout note is refused whole below, but its id still counts: a front-matter note that holds the same id
+        // (an archive copy) must not be copied over the element.
+        const twins = duplicateIds(counted.map(n => (isOldSpanNote(n.content) ? oldSpanNoteIdOnly(n.content) : n.id)));
         const twinRefusal = (category: string, name: unknown, id: string) =>
             `${category} "${String(name ?? id)}" not copied: another note holds the same id. Keep one of them, then try again.`;
 
+        let oldSkipped = 0;
         // Iterate over categories to collect their data
         for (const categoryKey in Category) {
             const category = Category[categoryKey];
@@ -207,20 +207,25 @@ export class CopyWorldCommand {
 
                 const categoryData = await Promise.all(notes.map(async ({ file, content: fileContent, id: listedId }) => {
                     if (hidden(fileContent)) return {};
-                    // Phase B: frontmatter notes read via the shared reader; legacy
-                    // span notes fall through to the span parser (mixed worlds copy
-                    // correctly either way). The span reader takes only a note in the
-                    // old layout and nothing else (isOldSpanNote): no front matter, and
-                    // every line a span field or group line; any other note is read by
-                    // its front matter, or is the person's own.
+                    // Frontmatter notes are read by the shared reader; a note in the old layout (isOldSpanNote: no
+                    // front matter, every line a span field or group line) is named and left out below; any other
+                    // note is read by its front matter, or is the person's own.
                     const unparsed = unparsedNoteRefusal(`${category} "${file.basename}"`, fileContent, 'copied');
                     if (unparsed) {
                         refused.push(unparsed);
                         return {};
                     }
+                    // A note in the old layout is left out whole and named: Copy has one reader, readElement, and
+                    // Migrate world is the road that carries an old note across.
+                    if (isOldSpanNote(fileContent)) {
+                        // Span lines with no Id line show the old format and are no element: skipped in silence, as before.
+                        if (!oldSpanNoteIdOnly(fileContent)) return {};
+                        refused.push(oldLayoutRefusal(`${category} "${file.basename}"`, 'copied'));
+                        oldSkipped++;
+                        return {};
+                    }
                     let parsedElement: Record<string, any>;
-                    const oldSpanNote = isOldSpanNote(fileContent);
-                    if (!oldSpanNote && file instanceof TFile) {
+                    if (file instanceof TFile) {
                         const parsed = await readElement(this.app, file, { content: fileContent });
                         // An id that is no lower-case UUID never makes an element (sentence 1): left out and named.
                         const notUuid = parsed && notUuidIdRefusal(`${category} "${parsed.name}"`, listedId, 'copied');
@@ -257,22 +262,7 @@ export class CopyWorldCommand {
                         // copy, never created and never sending those fields, until a Download replaces it.
                         parsedElement = { id: parsed.id, ...parsed.fields, ...parsed.heldTrimmed, ...(parsed.servedTrimmed != null ? { x_served_trimmed: parsed.servedTrimmed } : {}) };
                     } else {
-                        // Parsed once, before the count: the id counted is the id copied.
-                        const old = oldParsed.get(file);
-                        if (!old) return {};
-                        parsedElement = old;
-                        // Span markup with no Id line is a note showing the old format, never an element under a made-up id.
-                        if (!parsedElement.id) return {};
-                        const oldId = emittedIdKey(parsedElement.id);
-                        const oldNotUuid = notUuidIdRefusal(`${category} "${String(parsedElement.name ?? oldId)}"`, oldId, 'copied');
-                        if (oldNotUuid) {
-                            refused.push(oldNotUuid);
-                            return {};
-                        }
-                        if (oldId && twins.has(oldId)) {
-                            refused.push(twinRefusal(category, parsedElement.name, oldId));
-                            return {};
-                        }
+                        return {};
                     }
                     return this.addMissingElementFields(parsedElement, category);
                 }));
@@ -284,6 +274,12 @@ export class CopyWorldCommand {
         
       //  console.log(`Final world data: ${JSON.stringify(worldData)}`);
         for (const r of refused) new Notice(r, 15000);
+        // Every element note is still in the old layout: nothing to copy, and the last complete copy is not written over with an empty one.
+        const copied = Object.entries(worldData).reduce((n, [category, items]) => n + (category !== 'World' && Array.isArray(items) ? items.length : 0), 0);
+        if (oldSkipped > 0 && copied === 0) {
+            new Notice('Nothing was copied: every element note is still in the old layout. Run Migrate world first, then try again.', 15000);
+            return null;
+        }
         return worldData;
     }
     
@@ -355,123 +351,6 @@ export class CopyWorldCommand {
     
     
     
-    private async extractLinkedIds(linkedText: string, lineText: string, listing: ListedNote[]): Promise<string[]> {
-        const linkPattern = /\[\[(.*?)\]\]/g;
-        const ids: string[] = [];
-        let match;
-
-        // Extract the element type from the surrounding line context
-        const elementTypeMatch = /data-tooltip="(Single|Multi) ([^"]+)"/.exec(lineText);
-        const elementType = elementTypeMatch ? elementTypeMatch[2] : null;
-
-        if (!elementType) {
-            console.warn("Element type not found in the linked text. Attempting to extract IDs without type filtering.");
-            // The fallback: a link of no known type is looked up across every type's notes.
-            const fallbackLinkPattern = /\[\[(.*?)\]\]/g;
-            let fallbackMatch;
-            while ((fallbackMatch = fallbackLinkPattern.exec(linkedText)) !== null) {
-                const foundId = this.findElementIdByName(fallbackMatch[1], null, listing);
-                if (foundId) {
-                    ids.push(foundId);
-                }
-            }
-            return ids;
-        }
-
-        while ((match = linkPattern.exec(linkedText)) !== null) {
-            const linkedName = match[1];
-
-            // Search for the element by name content instead of constructing file path
-            const elementId = this.findElementIdByName(linkedName, elementType, listing);
-            if (elementId) {
-                ids.push(elementId);
-            } else {
-                console.warn(`Linked file not found: ${linkedName}`);
-            }
-        }
-        return ids;
-    }
-
-    /**
-     * The id an old span note's link names, from the notes Copy read once (this run's listing): never a second
-     * read, which can throw or see another reading. `elementType` null looks across every type.
-     */
-    private findElementIdByName(elementName: string, elementType: string | null, listing: ListedNote[]): string | null {
-        const want = elementType?.toLowerCase();
-        for (const n of listing) {
-            if (want && n.category.toLowerCase() !== want) continue;
-            const { name, id } = this.parseElement(n.content);
-            // Match by name content rather than filename
-            if (name === elementName && id && id !== 'Unknown Id') return id;
-        }
-        return null;
-    }
-
-    async parseTemplate(content: string, listing: ListedNote[]): Promise<Record<string, any>> {
-        const data: Record<string, any> = {};
-    
-        const sectionPattern = /^##\s*(.+)$/; // Pattern to identify sections
-        const keyValuePattern = /- <span class="([^"]+)" data-tooltip="([^"]+)">(.+?)<\/span>:\s*(.*)/; // Capture class and tooltip
-    
-        const lines = content.split('\n');
-        for (const line of lines) {
-            const sectionMatch = line.match(sectionPattern);
-            if (sectionMatch) {
-                continue;
-            }
-    
-            const match = line.match(keyValuePattern);
-            if (match) {
-                const spanClass = match[1];
-                const tooltip = match[2];
-                let key = this.toSnakeCase(match[3].replace(/\*\*/g, ''));
-                // Decode entities from pre-noEscape notes so names/text and
-                // [[wikilink]] display text are raw.
-                let value = decodeHtmlEntities(match[4].trim());
-
-                // Determine field type from CSS class and tooltip
-                const fieldType = this.getFieldType(spanClass, tooltip);
-    
-                if (value.startsWith('[[')) {
-                    // If value contains links, extract IDs as an array
-                    const ids = await this.extractLinkedIds(value, line, listing);
-                    data[key] = fieldType === 'single_link' ? (ids.length > 0 ? ids[0] : '') : ids;
-                } else {
-                    // Process based on detected field type
-                    switch (fieldType) {
-                        case 'number':
-                            const numValue = parseFloat(value);
-                            data[key] = isNaN(numValue) ? 0 : numValue;
-                            break;
-                        case 'multi_link':
-                        case 'array':
-                            if (value === '' || value === 'None') {
-                                data[key] = [];
-                            } else {
-                                data[key] = value.split(',').map(item => item.trim()).filter(item => item !== '');
-                            }
-                            break;
-                        case 'single_link':
-                            data[key] = value === '' || value === 'None' ? '' : value;
-                            break;
-                        case 'text':
-                        default:
-                            // Special handling for image fields
-                            if (key === 'image' || key === 'image_url') {
-                                data[key] = (value === 'None' || value === 'No image set') ? '' : value;
-                            } else {
-                                data[key] = value;
-                            }
-                            break;
-                    }
-                }
-            }
-        }
-    
-        return data;
-    }
-    
-    
     private extractWorldName(filePath: string): string {
         const pathParts = filePath.split('/');
         const worldIndex = pathParts.indexOf('Worlds');
@@ -481,48 +360,8 @@ export class CopyWorldCommand {
         return "Unknown World";  // Default if the world name cannot be determined
     }
     
-    private parseElement(content: string): { name: string, id: string } { 
-        // Adjust the regex to capture the full ID including dashes
-        const idMatch = content.match(/<span class="text-field" data-tooltip="Text">Id<\/span>:\s*([^\r\n<]+)/);
-        const nameMatch = content.match(/<span class="text-field" data-tooltip="Text">Name<\/span>:\s*([^\r\n<]+)/);
-        
-        const id = idMatch ? idMatch[1].trim() : "Unknown Id";
-        // Decode so name matches decoded [[wikilink]] text in findElementIdByNameInCategory.
-        const name = nameMatch ? decodeHtmlEntities(nameMatch[1].trim()) : "Unnamed Element";
-          
-        return { id, name };
-    }
-
-    // stop at dash 
-    // private parseElement(content: string): { id: string } {
-    //     const idMatch = content.match(/<span class="text-field" data-tooltip="Text">ID<\/span>:\s*([^<\r\n-]+)/);
-    //     const id = idMatch ? idMatch[1].trim() : "Unknown ID";
-    //     return { id };
-    // }
-
-   
     toSnakeCase(input: string): string {
         return input.toLowerCase().replace(/\s+/g, '_').replace(/\(|\)|,/g, '');
-    }
-    
-    // Dynamic field type detection based on CSS classes and tooltips
-    private getFieldType(spanClass: string, tooltip: string): string {
-        // Check CSS classes for field type indicators
-        if (spanClass.includes('number-field') || spanClass.includes('integer')) {
-            return 'number';
-        }
-        if (spanClass.includes('multi-link-field') || tooltip.toLowerCase().startsWith('multi')) {
-            return 'multi_link';
-        }
-        if (spanClass.includes('link-field') || tooltip.toLowerCase().startsWith('single')) {
-            return 'single_link';
-        }
-        if (spanClass.includes('text-field') || spanClass.includes('string')) {
-            return 'text';
-        }
-        
-        // Fallback to text type
-        return 'text';
     }
     
     // Helper method for World file numeric fields (minimal hardcoding for World-specific fields only)

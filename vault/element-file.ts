@@ -1282,8 +1282,7 @@ export async function worldElementNotes(app: App, worldName: string): Promise<Ar
  * note with its type (the folder spelling), the content read, for every
  * read after (no second read of a note in the run), and its front matter's
  * string id as `readElement` reads it from those bytes (null for a note with
- * none, an old span note included: each command counts an old span note by the
- * id its own parser emits). A candidate whose read fails (a file deleted
+ * none, an old span note included: Copy and Upload read no old span note). A candidate whose read fails (a file deleted
  * mid-run, a sync placeholder) is returned in `unreadable`: Copy and Upload
  * then stop and name it (unreadableStopMessage), copying and sending nothing.
  */
@@ -1321,6 +1320,15 @@ export function unparsedNoteRefusal(label: string, content: string, verb: "sent"
 }
 
 /**
+ * What Copy and Upload say about a note still in the old layout (span lines, no front matter): it is left out
+ * whole, because neither command has a second reader for it, and Migrate world is the one road that carries an old
+ * note across. Named by its type and file name, with the way out.
+ */
+export function oldLayoutRefusal(label: string, verb: "sent" | "copied"): string {
+	return `${label} was not ${verb}: it is still in the old layout. Run Migrate world first, then try again.`;
+}
+
+/**
  * What Copy and Upload say when a note in the world's folder could not be
  * read: the run stops, since a note nobody read may hold another note's id.
  * Named by its path in the vault (two notes may share a name); more than one:
@@ -1347,20 +1355,6 @@ export function notUuidIdRefusal(label: string, id: string | null | undefined, l
 	if (typeof id !== "string" || id.trim() === "" || isElementId(id)) return null;
 	const how = isElementId(String(id).trim().toLowerCase()) ? "Write the id in lower case." : "Give the note the id the world holds for it, or take the id line out.";
 	return `${label} not ${left}: its id "${id}" is not a lower-case UUID, so it is not an element of the world. ${how}`;
-}
-
-/**
- * The key a duplicate count gives an id a command emits: the id as text, or
- * null when it has none. An old span parser can emit a link's id list, which
- * counts as its text joined by commas, as the count over the emitted elements
- * always did (String of a list).
- */
-export function emittedIdKey(id: unknown): string | null {
-	if (!id) return null;
-	if (typeof id === "string") return id;
-	if (typeof id === "number") return String(id);
-	if (Array.isArray(id)) return id.map((v) => emittedIdKey(v) ?? "").join(",");
-	return null;
 }
 
 /**
