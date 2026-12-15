@@ -46,6 +46,7 @@ function notesOfType(listing: ListedNote[], type: string): ListedNote[] {
 export class UploadRun {
     /** Generic-link names left out because they match several types (row 2). */
     ambiguousLinks: string[] = [];
+    typelessLinks: Array<{ note: string; target: string }> = [];
     /** Notes this sweep does not send whole (an unclosed code fence), each with why (round C, 1). */
     refusedNotes: string[] = [];
     /** Notes whose `### Depends on` holds lines a person wrote: kept in the note, never sent, named in the summary. */
@@ -554,7 +555,7 @@ export class ExportWorldCommand {
             const recreated = landed.filter(id => leftOut.recreate.has(id));
             if (this.plugin && recreated.length > 0) await forgetDeleted(this.plugin, leftOut.worldId, recreated);
             if (run.ambiguousLinks.length > 0) {
-                new Notice(ambiguousLinksMessage(run.ambiguousLinks), 15000);
+                new Notice(ambiguousLinksMessage(run.ambiguousLinks, run.typelessLinks), 15000);
             }
             if (run.oldLayoutNotes.length > 0) {
                 const shown = run.oldLayoutNotes.slice(0, 5).map(n => n.label).join(', ');
@@ -730,6 +731,7 @@ export class ExportWorldCommand {
                         }
                         if (parsed) {
                             run.ambiguousLinks.push(...parsed.ambiguousLinks);
+                            run.typelessLinks.push(...(parsed.typelessLinks ?? []));
                             if (parsed.dependsOnKept) run.dependsOnKept.push(file.basename);
                             run.sentBytes.set(String(parsed.id), fileContent);
                             if (parsed.leftOutSeal !== undefined) run.seals.set(String(parsed.id), parsed.leftOutSeal);

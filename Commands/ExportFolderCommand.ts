@@ -1,7 +1,7 @@
 import { App, Modal, Notice, Platform, Setting, TFile, TFolder, normalizePath } from "obsidian";
 import { v7 as uuidv7 } from "uuid";
 import { ownConflictMessage, readElement, readRefusal } from "../vault/element-file";
-import { bodyFieldForCategory, getCategorySchema, parseRawFrontmatterScalars } from "../vault/element-transform";
+import { bodyFieldForCategory, getCategorySchema, parseRawFrontmatterScalars, withEmptyPair } from "../vault/element-transform";
 import { inUnreadFolder, isElementId, isUnderElements, typeOfPlace, worldNotePath } from "../vault/category-folder";
 import { isHiddenId, isStubNote, type HiddenListHost } from "../sync/hidden-on-server";
 import { readWorldIdMarker, writeWorldIdMarker } from "../vault/world-id-marker";
@@ -330,6 +330,14 @@ export class ExportFolderCommand {
 					refusedPaths.add(file.path);
 					continue;
 				}
+				// A target beside a blank Element type is half a pair: a folder holding it is refused by a folder upload (keel: both or
+				// neither), and writing the note without its target would lose the link unseen. Named, never written.
+				if (parsed.typelessLinks?.length) {
+					const target = parsed.typelessLinks[0].target;
+					failed.push({ path: file.path, reason: `it links ${target === "its target" ? "a target" : target} and its Element type section does not name a type, so it is not exported: write one (for example character), then export again` });
+					refusedPaths.add(file.path);
+					continue;
+				}
 				// Never written cut short (round C, 1): a fence that never closes, a heading twice.
 				const refusal = readRefusal(parsed, parsed.name);
 				if (refusal) {
@@ -339,7 +347,7 @@ export class ExportFolderCommand {
 				}
 				// A known-of note is written as the stub it is: `known_of: true`
 				// and only what it keeps (the folder spec §4.4 rule 1).
-				const payload: Record<string, unknown> = { ...parsed.fields, ...parsed.heldTrimmed, id: parsed.id, name: parsed.name };
+				const payload: Record<string, unknown> = withEmptyPair({ ...parsed.fields, ...parsed.heldTrimmed, id: parsed.id, name: parsed.name });
 				if (parsed.knownOf) payload.known_of = true;
 				// The hidden mark goes out as the note holds it. A note with no boolean under `hidden` says nothing: what an older import
 				// carried goes out (buildFolderElementBody), so an upgrade never un-hides an element. A note that says false is not hidden.

@@ -48,6 +48,7 @@ import {
 	heldHeadingsOf,
 	twinTextsDiffer,
 	wikilinkTarget,
+	pairWhole,
 } from "./element-transform";
 import {
 	KNOWN_OF_KEY,
@@ -101,6 +102,12 @@ export interface ParsedElement {
 	 * unresolvedLinks.
 	 */
 	ambiguousLinks: string[];
+	/**
+	 * A generic link's target (a Pin's `element_id`) in a note whose Element type section is blank or missing: half a pair, which keel
+	 * refuses. Both halves are left out of `fields` (the world keeps its pair), the target is also in `ambiguousLinks` so every caller
+	 * treats the link as left out, and the CALLER names it with `ambiguousLinksMessage`. The folder export and Copy world refuse the note.
+	 */
+	typelessLinks?: Array<{ note: string; target: string }>;
 	/**
 	 * A code fence in the body that never closes and swallows a `###`
 	 * heading, read as its text (round C, 1): the field it opened in, as its
@@ -168,6 +175,49 @@ export interface ParsedElement {
 	 * the note is refused by name, never sent with one of the two picked. Two copies that are equal read as one.
 	 */
 	twinTexts?: string[];
+}
+
+/** True when a property holds something: a non-blank string, or a list with one. */
+function holdsValue(value: unknown): boolean {
+	return Array.isArray(value) ? value.some(holdsValue) : typeof value === "string" && value.trim() !== "";
+}
+
+/**
+ * Makes `fields`' generic pair whole or absent (pairWhole), in place, and names a target that has no type: its entry goes in
+ * `ambiguous` (so every caller treats the link as left out; the one the resolver already put there for the same name is replaced,
+ * since writing the type is the fix for both) and in the returned list.
+ */
+function settlePair(
+	category: string,
+	fields: Record<string, unknown>,
+	holdsTarget: boolean,
+	note: string,
+	target: string,
+	ambiguous: string[]
+): Array<{ note: string; target: string }> {
+	const pair = pairWhole(category, fields, holdsTarget);
+	if (pair.fields !== fields) {
+		for (const k of ["element_id", "element_type"]) {
+			if (hasOwn(pair.fields, k)) fields[k] = pair.fields[k];
+			else delete fields[k];
+		}
+	}
+	if (!pair.typeless) return [];
+	const same = ambiguous.indexOf(target);
+	if (same >= 0) ambiguous.splice(same, 1);
+	ambiguous.push(target);
+	return [{ note, target }];
+}
+
+/** What a note's `element_id` shows a person: the `[[Name]]` it links, else its text; a bare id reads as "its target". */
+function targetLabel(value: unknown): string {
+	// An unquoted `element_id: [[Ana]]` is read by YAML as a nested list: its first leaf is the name.
+	let v: unknown = value;
+	while (Array.isArray(v)) v = v[0];
+	const name = wikilinkTarget(v);
+	if (name) return name;
+	const text = typeof v === "string" ? v.trim() : "";
+	return !text || isElementId(text.toLowerCase()) ? "its target" : text;
 }
 
 /**
@@ -485,6 +535,8 @@ export async function readElement(
 		if (!fields.name) {
 			fields.name = typeof fm.name === "string" ? fm.name : file.basename;
 		}
+		// The pair leaves whole or not at all (keel: both or neither). A target with no type is named, never guessed.
+		const typelessLinks = settlePair(category, fields, holdsValue(fm.element_id), file.basename, targetLabel(fm.element_id), ambiguous);
 		// The fields the trim mark names hold only what this reader was shown: kept apart, so no update sends them
 		// (servedTrimmedFields); a marked note is never created (trimmedCreateRefusal); the folder export and Copy world put them back.
 		const heldTrimmed: Record<string, unknown> = {};
@@ -502,6 +554,7 @@ export async function readElement(
 			fields,
 			unresolvedLinks: unresolved,
 			ambiguousLinks: ambiguous,
+			...(typelessLinks.length ? { typelessLinks } : {}),
 			...(unclosedFence ? { unclosedFence } : {}),
 			...(repeatedHeadings.length ? { repeatedHeadings } : {}),
 			...(twinTexts.length ? { twinTexts } : {}),
@@ -540,6 +593,9 @@ export async function readElement(
 		const bodyField = bodyFieldForCategory(category);
 		if (bodyValue) fields[bodyField] = bodyValue;
 		if (!fields.name) fields.name = parsed.name ?? file.basename;
+		const ambiguousSpan: string[] = [];
+		// A span note's Pin is held to the same pair rule: its target is the span's own `element_id`.
+		const typelessSpan = settlePair(category, fields, holdsValue(frontmatter.element_id), file.basename, targetLabel(frontmatter.element_id), ambiguousSpan);
 		return {
 			id: parsed.id,
 			name: String(fields.name),
@@ -547,7 +603,8 @@ export async function readElement(
 			worldName: pathInfo.worldName,
 			fields,
 			unresolvedLinks: unresolved,
-			ambiguousLinks: [],
+			ambiguousLinks: ambiguousSpan,
+			...(typelessSpan.length ? { typelessLinks: typelessSpan } : {}),
 			knownOf: false,
 			serverFields: {},
 		};
