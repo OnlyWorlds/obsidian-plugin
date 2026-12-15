@@ -1,0 +1,294 @@
+/**
+ * The picker and the rename listener write one key through the plugin's one writer, and the picker applies what the person did (#3066).
+ *
+ * `processFrontMatter` is forbidden on an element note (THE WRITE RULE): it can leave blank lines above the `---`, and a block not at
+ * byte 0 stops being front matter. The Link elements picker and the rename listener used it. They now set the one key's lines in
+ * place (setFrontMatterKey), write only an edit that reads back as the same properties with that one key set
+ * (setFrontMatterKeyChecked), and write once, in one `vault.process` of the note as it is then. The picker also replaced the whole
+ * field from the ids it lists and from the cache it opened on: a link it does not list, or typed since, was dropped. It now applies
+ * the person's unticks and ticks to the field as the note holds it then (pickerValue).
+ */
+import "./support/obsidian-shim"; // MUST stay first: routes `obsidian` to the mock
+import "./support/bare-paths";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { makeApp, __notices, parseYaml } from "./support/obsidian-mock";
+import { NoteLinker } from "../Listeners/NoteLinker";
+import { NameChanger } from "../Listeners/NameChanger";
+import { WorldService } from "../Scripts/WorldService";
+import { parseRawFrontmatter } from "../vault/element-file";
+import { pickerValue, removedInPicker, setFrontMatterKey, setFrontMatterKeyChecked } from "../vault/frontmatter-edit";
+
+const ID = "019e0000-0000-7000-8000-0000000007f1";
+const NOTE = `---\nname: Bob\nid: ${ID}\nfriends:\n  - "[[Ana]]"\n  - "[[Zed]]"\nlocation: "[[Keats]]"\nmood: tense # kept\n---\n\n### Description\n\nBob.\n`;
+const parse = (c: string): Record<string, unknown> | null => {
+	if (!c.startsWith("---")) return null;
+	const end = c.indexOf("\n---", 3);
+	if (end < 0) return null;
+	try {
+		const v = parseYaml(c.slice(3, end + 1));
+		return v && typeof v === "object" ? (v as Record<string, unknown>) : null;
+	} catch {
+		return null;
+	}
+};
+
+// --- the pure layer ----------------------------------------------------------------------------------------------------
+
+test("setFrontMatterKey: a block list is replaced in place and every other byte is as it was", () => {
+	const out = setFrontMatterKey(NOTE, "friends", ["[[Vee]]", "[[Ana]]"])!;
+	assert.equal(out, NOTE.replace('friends:\n  - "[[Ana]]"\n  - "[[Zed]]"\n', 'friends:\n  - "[[Vee]]"\n  - "[[Ana]]"\n'));
+});
+
+test("setFrontMatterKey: a single value, an empty list, null, a flow list, a quoted key and a key the note lacks", () => {
+	assert.equal(setFrontMatterKey(NOTE, "location", "[[Mill]]"), NOTE.replace('location: "[[Keats]]"', 'location: "[[Mill]]"'));
+	assert.match(setFrontMatterKey(NOTE, "friends", [])!, /^friends: \[\]$/m);
+	assert.match(setFrontMatterKey(NOTE, "location", null)!, /^location:$/m);
+	const flow = NOTE.replace('friends:\n  - "[[Ana]]"\n  - "[[Zed]]"', 'friends: ["[[Ana]]", "[[Zed]]"]');
+	assert.match(setFrontMatterKey(flow, "friends", ["[[Vee]]"])!, /^friends:\n {2}- "\[\[Vee\]\]"\nlocation:/m);
+	const quoted = NOTE.replace("location:", '"location":');
+	assert.match(setFrontMatterKey(quoted, "location", "[[Mill]]")!, /^location: "\[\[Mill\]\]"$/m);
+	const added = setFrontMatterKey(NOTE, "species", "[[Elf]]")!;
+	assert.match(added, /^mood: tense # kept\nspecies: "\[\[Elf\]\]"\n---\n/m);
+	const prefix = NOTE.replace("location:", "friends_of: x\nlocation:");
+	assert.ok(setFrontMatterKey(prefix, "friends", ["[[Vee]]"])!.includes("friends_of: x\n"), "a key that starts like the key was taken");
+});
+
+test("★ setFrontMatterKey: nothing else changes: an empty body, CRLF, mixed endings, a BOM, a missing blank line, a body with its own ---", () => {
+	const empty = `---\nname: Bob\nid: ${ID}\n---\n`;
+	assert.equal(setFrontMatterKey(empty, "name", "Robert"), `---\nname: Robert\nid: ${ID}\n---\n`);
+	const crlf = NOTE.replace(/\n/g, "\r\n");
+	assert.equal(setFrontMatterKey(crlf, "location", "[[Mill]]"), crlf.replace('location: "[[Keats]]"', 'location: "[[Mill]]"'));
+	const mixed = NOTE.replace("mood: tense # kept\n", "mood: tense # kept\r\n");
+	assert.equal(setFrontMatterKey(mixed, "location", "[[Mill]]"), mixed.replace('location: "[[Keats]]"', 'location: "[[Mill]]"'));
+	const bom = `﻿${NOTE}`;
+	assert.equal(setFrontMatterKey(bom, "location", "[[Mill]]"), bom.replace('location: "[[Keats]]"', 'location: "[[Mill]]"'));
+	const tight = NOTE.replace("---\n\n### Description", "---\n### Description");
+	assert.equal(setFrontMatterKey(tight, "location", "[[Mill]]"), tight.replace('location: "[[Keats]]"', 'location: "[[Mill]]"'), "the blank line before the body was added");
+	const hr = `${NOTE}\n---\n\nbelow a rule\n`;
+	assert.ok(setFrontMatterKey(hr, "location", "[[Mill]]")!.endsWith("\n---\n\nbelow a rule\n"));
+});
+
+test("setFrontMatterKey: nothing to edit is null: no block, a block not at byte 0, the key twice", () => {
+	assert.equal(setFrontMatterKey("just text\n", "name", "x"), null);
+	assert.equal(setFrontMatterKey(`\n\n${NOTE}`, "name", "x"), null, "a block not at byte 0 is not front matter, and is not repaired here");
+	assert.equal(setFrontMatterKey("---\nname: a\nname: b\n---\n\nbody\n", "name", "x"), null);
+});
+
+test("★ setFrontMatterKeyChecked: an edit that cannot be shown to change only the one key is not made", () => {
+	const ok = setFrontMatterKeyChecked(NOTE, "friends", ["[[Vee]]"], parse);
+	assert.ok(ok && /friends:\n {2}- "\[\[Vee\]\]"\nlocation:/.test(ok));
+	// A comment at column 0 between the key and its items: the text edit leaves the old item behind.
+	const comment = NOTE.replace('friends:\n  - "[[Ana]]"', 'friends:\n# note\n  - "[[Ana]]"');
+	assert.equal(setFrontMatterKeyChecked(comment, "friends", ["[[Vee]]"], parse), null);
+	// A line inside a multi-line quoted string that looks like the key.
+	const quote = `---\nsummary: "first\nname: inside"\nid: ${ID}\n---\n\nbody\n`;
+	assert.equal(setFrontMatterKeyChecked(quote, "name", "Robert", parse), null);
+	// A note that is not YAML.
+	assert.equal(setFrontMatterKeyChecked("---\nname: [unclosed\n---\n\nbody\n", "name", "x", parse), null);
+	// The control the checks stand on: a parser that reads every edit as fine lets the comment case through.
+	assert.notEqual(setFrontMatterKeyChecked(comment, "friends", ["[[Vee]]"], () => ({ friends: ["[[Vee]]"] })), null);
+});
+
+test("pickerValue: entries stay in place and in their text, unticked ones go, ticked ones are added once at the end, unanswered ones stay", () => {
+	const entries = [{ text: "[[Ana]]", id: "a" }, { text: "[[Zed]]", id: null }, { text: "[[Cora|my friend]]", id: "c" }, { text: "bare-id", id: "bare-id" }];
+	assert.deepEqual(pickerValue(entries, new Set(["c"]), [{ id: "v", link: "[[Vee]]" }]), ["[[Ana]]", "[[Zed]]", "bare-id", "[[Vee]]"]);
+	assert.deepEqual(pickerValue(entries, new Set(), [{ id: "a", link: "[[Ana]]" }, { id: "v", link: "[[Vee]]" }, { id: "v", link: "[[Vee]]" }]), ["[[Ana]]", "[[Zed]]", "[[Cora|my friend]]", "bare-id", "[[Vee]]"], "a link already held is not added again, nor twice");
+	assert.deepEqual(pickerValue([], new Set(), []), []);
+});
+
+test("★ setFrontMatterKey: a # anywhere in the key's lines is refused (a comment would be deleted, and which # is one is not guessed); other keys' comments stay", () => {
+	for (const c of ['friends:\n  - "[[Ana]]"\n  # - "[[Zed]]"\n', 'friends:\n  - "[[Ana]]" # my oldest\n', 'friends: # who\n  - "[[Ana]]"\n', "friends:\n  - [[O'Brien]] # see O'Neil\n", 'friends:\n  - a"b # parked "[[Zed]]"\n']) {
+		const note = `---\nname: Bob\n${c}mood: x\n---\n\nBob.\n`;
+		assert.equal(setFrontMatterKey(note, "friends", ["[[Vee]]"]), null, JSON.stringify(c));
+	}
+	const hash = `---\nname: Bob\nfriends:\n  - "[[Chapter #1]]"\nmood: x\n---\n\nBob.\n`;
+	assert.equal(setFrontMatterKey(hash, "friends", ["[[Vee]]"]), null, "a # in a quoted name is refused too: nothing is guessed about quotes");
+	const other = `---\nname: Bob # his name\nfriends:\n  - "[[Ana]]"\n---\n\nBob.\n`;
+	assert.match(setFrontMatterKey(other, "friends", ["[[Vee]]"])!, /^name: Bob # his name$/m, "a comment on another key was touched");
+});
+
+test("removedInPicker: only a link the picker showed ticked and the person unticked; bare ids compare without case", () => {
+	const r = removedInPicker(new Set(["A", "b", "OUT"]), new Set(["a", "B", "c"]), new Set(["b"]));
+	assert.deepEqual([...r].sort(), ["A"], "OUT is not listed by the picker, so it can not be unticked in it");
+	assert.deepEqual([...removedInPicker(new Set(["a"]), new Set(["a"]), new Set(["A"]))], [], "a pick in another case is the same element");
+});
+
+// --- the real picker write and the real rename listener, over the in-memory vault ----------------------------------------
+
+const BOB = "OnlyWorlds/Worlds/W/Elements/Character/Bob.md";
+const ANA = "019e0000-0000-7000-8000-0000000007a1";
+const VEE = "019e0000-0000-7000-8000-0000000007a2";
+
+type Linker = { writeLink(file: unknown, choice: unknown, selected: { name: string; id: string }[], preselected?: Set<string>, offered?: Set<string>): Promise<void> };
+async function setup(content: string) {
+	const { app, vault } = makeApp();
+	await vault.seed(BOB, content);
+	await vault.seed("OnlyWorlds/Worlds/W/Elements/Character/Ana.md", `---\nname: Ana\nid: ${ANA}\n---\n`);
+	await vault.seed("OnlyWorlds/Worlds/W/Elements/Character/Vee.md", `---\nname: Vee\nid: ${VEE}\n---\n`);
+	const file = vault.files.get(BOB)!.file;
+	(app.workspace as unknown as { getActiveViewOfType: () => null }).getActiveViewOfType = () => null; // no open view: the properties repaint is skipped
+	const linker = new NoteLinker(app as never, new WorldService(app as never), {} as never) as unknown as Linker;
+	return { app, vault, file, linker };
+}
+const choice = { key: "friends", label: "Friends", multi: true, target: "character", count: 2 };
+const bobWith = (friends: string) => `---\nname: Bob\nid: ${ID}\n${friends}mood: tense # kept\n---\n\n### Description\n\nBob.\n`;
+
+test("★ the picker adds a link beside what the field holds, in place and in one write; links it does not list stay", async () => {
+	const { vault, file, linker } = await setup(bobWith('friends:\n  - "[[Ana]]"\n  - "[[Zed]]"\n'));
+	const writes: string[] = [];
+	const real = vault.process.bind(vault);
+	vault.process = (async (f: never, fn: (d: string) => string) => { writes.push("process"); return real(f, fn); }) as typeof vault.process;
+	const modify = vault.modify.bind(vault);
+	let modifies = 0;
+	vault.modify = (async (f: never, c: string) => { modifies++; return modify(f, c); }) as typeof vault.modify;
+	__notices.length = 0;
+	await linker.writeLink(file, choice, [{ name: "Ana", id: ANA }, { name: "Vee", id: VEE }], new Set([ANA]));
+	assert.deepEqual(writes, ["process"], "one write, through process");
+	assert.equal(modifies, 1, "the process wrote the note once");
+	assert.equal(vault.contentAt(BOB), bobWith('friends:\n  - "[[Ana]]"\n  - "[[Zed]]"\n  - "[[Vee]]"\n'));
+	assert.ok(__notices.some((n) => /^Friends: Ana, Vee$/.test(n)), __notices.join(" | "));
+});
+
+test("★ the picker writes from the note as it is NOW: a link typed since it opened stays, one deleted by hand is not written back", async () => {
+	// The picker opened on a note holding Ana (preselected); since then the person typed Vee and deleted Ana.
+	const { vault, file, linker } = await setup(bobWith('friends:\n  - "[[Vee]]"\n'));
+	await linker.writeLink(file, choice, [{ name: "Ana", id: ANA }], new Set([ANA]));
+	const out = vault.contentAt(BOB)!;
+	assert.match(out, /^friends:\n {2}- "\[\[Vee\]\]"\nmood:/m, "the link typed since was dropped or the deleted one came back: " + out);
+});
+
+test("★ the picker unticks only what the person unticked, and keeps the order of the note", async () => {
+	const { vault, file, linker } = await setup(bobWith('friends:\n  - "[[Zed]]"\n  - "[[Vee]]"\n  - "[[Ana]]"\n'));
+	await linker.writeLink(file, choice, [{ name: "Vee", id: VEE }], new Set([ANA, VEE]));
+	assert.match(vault.contentAt(BOB)!, /^friends:\n {2}- "\[\[Zed\]\]"\n {2}- "\[\[Vee\]\]"\nmood:/m, vault.contentAt(BOB));
+});
+
+test("★ the picker leaves a note it cannot edit one key of as it is, and says so", async () => {
+	for (const bad of ["---\nname: Bob\nfriends: [unclosed\n---\n\nBob.\n", bobWith('friends:\n# note\n  - "[[Ana]]"\n')]) {
+		const { vault, file, linker } = await setup(bad);
+		__notices.length = 0;
+		await linker.writeLink(file, choice, [{ name: "Vee", id: VEE }], new Set());
+		assert.equal(vault.contentAt(BOB), bad);
+		assert.ok(__notices.some((n) => /Friends not changed on Bob: its properties could not be edited safely/.test(n)), __notices.join(" | "));
+	}
+});
+
+test("★ the picker never removes a link it does not list: a bare id, a note of another type, an unresolved name, the note itself", async () => {
+	const KEATS = "019e0000-0000-7000-8000-0000000007b1";
+	const BARE = "019e0000-0000-7000-8000-0000000007b2";
+	const { vault, file, linker } = await setup(bobWith(`friends:\n  - "[[Ana]]"\n  - ${BARE}\n  - "[[Keats]]"\n  - "[[Zed]]"\n  - "[[Bob]]"\n  - ${ANA.toUpperCase()}\n`));
+	await vault.seed("OnlyWorlds/Worlds/W/Elements/Location/Keats.md", `---\nname: Keats\nid: ${KEATS}\n---\n`);
+	// The picker lists Characters (not Keats, not Bob himself); Ana and Vee are shown, Ana ticked before and still ticked, Vee newly.
+	const before = vault.contentAt(BOB)!;
+	await linker.writeLink(file, choice, [{ name: "Ana", id: ANA }, { name: "Vee", id: VEE }], new Set([ANA, KEATS, BARE, ID]), new Set([ANA, VEE]));
+	const out = vault.contentAt(BOB)!;
+	assert.equal(out, before.replace(`  - ${ANA.toUpperCase()}\n`, `  - ${ANA.toUpperCase()}\n  - "[[Vee]]"\n`).replace("friends:", "friends:"), out);
+});
+
+test("★ a list item with a comma is one entry; only a field that is one string is split (the old comma-joined form)", async () => {
+	const a = await setup(bobWith('friends:\n  - "Smith, John"\n  - "[[Ana]] (sister, older)"\n'));
+	await a.linker.writeLink(a.file, choice, [{ name: "Vee", id: VEE }], new Set(), new Set([VEE]));
+	assert.match(a.vault.contentAt(BOB)!, /^friends:\n {2}- (?:"Smith, John"|Smith, John)\n {2}- "\[\[Ana\]\] \(sister, older\)"\n {2}- "\[\[Vee\]\]"\nmood:/m, a.vault.contentAt(BOB));
+	const b = await setup(bobWith('friends: "[[Ana]], [[Zed]]"\n'));
+	await b.linker.writeLink(b.file, choice, [{ name: "Vee", id: VEE }], new Set([ANA]), new Set([ANA, VEE]));
+	assert.match(b.vault.contentAt(BOB)!, /^friends:\n {2}- "\[\[Zed\]\]"\n {2}- "\[\[Vee\]\]"\nmood:/m, b.vault.contentAt(BOB));
+});
+
+test("★ a bare id in capitals is one element with its lower-case form: left ticked it stays as typed; unticked it goes, and is not added twice", async () => {
+	const keep = await setup(bobWith(`friends:\n  - ${ANA.toUpperCase()}\n`));
+	await keep.linker.writeLink(keep.file, choice, [{ name: "Ana", id: ANA }], new Set([ANA]), new Set([ANA, VEE]));
+	assert.equal(keep.vault.contentAt(BOB), bobWith(`friends:\n  - ${ANA.toUpperCase()}\n`), "an entry the person left ticked was rewritten or dropped");
+});
+
+test("★ the picker shows a bare id in capitals ticked: the ids it pre-ticks are in lower case, as the modal's own list is", async () => {
+	const { file, linker } = await setup(bobWith(`friends:\n  - ${ANA.toUpperCase()}\n`));
+	const ids = (linker as unknown as { currentLinkedIds(f: unknown, k: string): Set<string> }).currentLinkedIds(file, "friends");
+	assert.deepEqual([...ids], [ANA]);
+});
+
+test("★ the picker unticks an element held as a bare id in capitals, and does not add it twice", async () => {
+	const { vault, file, linker } = await setup(bobWith(`friends:\n  - ${ANA.toUpperCase()}\n`));
+	await linker.writeLink(file, choice, [{ name: "Vee", id: VEE }], new Set([ANA]), new Set([ANA, VEE]));
+	assert.match(vault.contentAt(BOB)!, /^friends:\n {2}- "\[\[Vee\]\]"\nmood:/m, vault.contentAt(BOB));
+});
+
+test("★ the picker works on a note with a byte-order mark (Vault.process hands the BOM), and keeps it", async () => {
+	const { vault, file, linker } = await setup("\uFEFF" + bobWith('friends:\n  - "[[Ana]]"\n'));
+	__notices.length = 0;
+	await linker.writeLink(file, choice, [{ name: "Ana", id: ANA }, { name: "Vee", id: VEE }], new Set([ANA]), new Set([ANA, VEE]));
+	assert.equal(vault.contentAt(BOB), "\uFEFF" + bobWith('friends:\n  - "[[Ana]]"\n  - "[[Vee]]"\n'), __notices.join(" | "));
+});
+
+test("★ the picker says so when the write itself fails, never silently", async () => {
+	const { vault, file, linker } = await setup(bobWith('friends:\n  - "[[Ana]]"\n'));
+	vault.process = (async () => { throw new Error("the note is gone"); }) as typeof vault.process;
+	__notices.length = 0;
+	await linker.writeLink(file, choice, [{ name: "Vee", id: VEE }], new Set([ANA]), new Set([ANA, VEE]));
+	assert.ok(__notices.some((n) => /Friends not changed on Bob: the note is gone/.test(n)), __notices.join(" | "));
+});
+
+test("★ the picker says so when the open editor cannot save first, and writes nothing", async () => {
+	const content = bobWith('friends:\n  - "[[Ana]]"\n');
+	const { app, vault, file, linker } = await setup(content);
+	(app as unknown as { openEditor: (p: string, t: string) => void }).openEditor(BOB, content + "typed\n");
+	const leaves = (app.workspace as unknown as { getLeavesOfType: (t: string) => { view: { save?: () => Promise<void> } }[] }).getLeavesOfType("markdown");
+	assert.ok(leaves.length > 0, "the mock opened no editor: the test would pass without testing the flush");
+	for (const l of leaves) l.view.save = () => Promise.reject(new Error("the disk is full"));
+	__notices.length = 0;
+	await linker.writeLink(file, choice, [{ name: "Vee", id: VEE }], new Set([ANA]));
+	assert.equal(vault.contentAt(BOB), content);
+	assert.ok(__notices.some((n) => /Friends not changed: the open note did not save first \(the disk is full\)/.test(n)), __notices.join(" | "));
+});
+
+test("★ the rename listener sets the name in place in one process, and leaves properties it cannot edit alone", async () => {
+	const { app, vault } = makeApp();
+	const NEW = "OnlyWorlds/Worlds/W/Elements/Character/Robert.md";
+	await vault.seed(NEW, `---\nname: Bobby\nid: ${ID}\nmood: tense # kept\n---\n`); // the file as the rename left it: its name still the old one
+	const handlers: Array<(f: unknown, old: string) => Promise<void>> = [];
+	(app.vault as unknown as { on: (n: string, h: (f: unknown, o: string) => Promise<void>) => void }).on = (n, h) => { if (n === "rename") handlers.push(h); };
+	new NameChanger(app as never).setupNameChangeListener();
+	assert.equal(handlers.length, 1);
+	const writes: string[] = [];
+	const real = vault.process.bind(vault);
+	vault.process = (async (f: never, fn: (d: string) => string) => { writes.push("process"); return real(f, fn); }) as typeof vault.process;
+	await handlers[0]!(vault.files.get(NEW)!.file, "OnlyWorlds/Worlds/W/Elements/Character/Bobby.md");
+	assert.deepEqual(writes, ["process"]);
+	assert.equal(vault.contentAt(NEW), `---\nname: Robert\nid: ${ID}\nmood: tense # kept\n---\n`);
+	// Properties the one-key edit cannot be shown safe on are left as they are (the listener does not throw).
+	const NEW2 = "OnlyWorlds/Worlds/W/Elements/Character/Cora.md";
+	const odd = `---\nname: Bobby\nid: ${ID}\nfriends:\n# note\n  - a\n---\n`;
+	await vault.seed(NEW2, odd);
+	await handlers[0]!(vault.files.get(NEW2)!.file, "OnlyWorlds/Worlds/W/Elements/Character/Bobby.md");
+	assert.ok(vault.contentAt(NEW2)!.includes("name: Cora"), "the name key sits apart from the odd layout and is set: " + vault.contentAt(NEW2));
+	assert.equal(parseRawFrontmatter(vault.contentAt(NEW)!)?.name, "Robert");
+});
+
+test("★ the rename listener sets a name only if it still tracked the old file name in the note as it is, says when it cannot, and keeps a BOM", async () => {
+	const { app, vault } = makeApp();
+	const handlers: Array<(f: unknown, old: string) => Promise<void>> = [];
+	(app.vault as unknown as { on: (n: string, h: (f: unknown, o: string) => Promise<void>) => void }).on = (n, h) => { if (n === "rename") handlers.push(h); };
+	new NameChanger(app as never).setupNameChangeListener();
+	const dir = "OnlyWorlds/Worlds/W/Elements/Character/";
+	// The cache said the name tracked the old file; the note, as it is now, holds a name the person typed since: it is left alone.
+	await vault.seed(`${dir}Robert.md`, `---\nname: Bob the Great\nid: ${ID}\n---\n`);
+	const cache = (app.metadataCache as unknown as { getFileCache: (f: unknown) => unknown });
+	cache.getFileCache = () => ({ frontmatter: { name: "Bobby", id: ID } });
+	__notices.length = 0;
+	await handlers[0]!(vault.files.get(`${dir}Robert.md`)!.file, `${dir}Bobby.md`);
+	assert.equal(vault.contentAt(`${dir}Robert.md`), `---\nname: Bob the Great\nid: ${ID}\n---\n`, "a name typed since was overwritten");
+	// A BOM stays, the name is set.
+	await vault.seed(`${dir}Cora.md`, `\uFEFF---\nname: Bobby\nid: ${ID}\n---\n`);
+	await handlers[0]!(vault.files.get(`${dir}Cora.md`)!.file, `${dir}Bobby.md`);
+	assert.equal(vault.contentAt(`${dir}Cora.md`), `\uFEFF---\nname: Cora\nid: ${ID}\n---\n`);
+	// A layout it cannot edit one key of: left as it is, and the person is told.
+	const odd = `---\nname: Bobby # his name\nid: ${ID}\n---\n`;
+	await vault.seed(`${dir}Dara.md`, odd);
+	await handlers[0]!(vault.files.get(`${dir}Dara.md`)!.file, `${dir}Bobby.md`);
+	assert.equal(vault.contentAt(`${dir}Dara.md`), odd);
+	assert.ok(!__notices.some((n) => /Dara/.test(n)), "a Notice for a refusal: a pull renames notes too, and the advice would be wrong there");
+	// A name that is not text never tracked the file name: left alone.
+	await vault.seed(`${dir}Eli.md`, `---\nname: 1066\nid: ${ID}\n---\n`);
+	await handlers[0]!(vault.files.get(`${dir}Eli.md`)!.file, `${dir}Bobby.md`);
+	assert.equal(vault.contentAt(`${dir}Eli.md`), `---\nname: 1066\nid: ${ID}\n---\n`);
+});

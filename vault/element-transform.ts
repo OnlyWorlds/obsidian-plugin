@@ -1917,7 +1917,7 @@ function withUnquotedLinkEntries(value: unknown): unknown {
 export function linkEntries(raw: unknown): string[] {
 	const read = withUnquotedWikilinks(raw);
 	const values = Array.isArray(read) ? read : read == null || read === "" ? [] : [read];
-	return values.map((v) => String(v)).filter((s) => s !== "");
+	return values.filter((v): v is string => typeof v === "string" && v.trim() !== "");
 }
 
 export function frontmatterToPayloadFields(
