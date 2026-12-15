@@ -9,10 +9,10 @@ import { changeSeqOf, heldKey, PASTED_SEQ, readChangeSeqIndex, recordChangeSeqs 
 import { readServedLensNotes, recordServedLensNotes } from '../vault/served-lens-notes';
 import { keysToRecord, lensAsKept, noteKeysOf, withNoteNulls } from '../vault/served-lens-notes-core';
 import { readHeldLinks, recordHeldLinks } from '../vault/held-links';
-import { entryToRecord, heldAt, heldBackDiffering, withoutUnchangedLinks } from '../vault/held-links-core';
+import { entryToRecord, heldAt, heldBackDiffering, keepUnsent, withoutUnchangedLinks, withWorldHolds } from '../vault/held-links-core';
 import { groupKeysById, groupMarkEntries, markKey, noteMark, sameUpToLayout, valueMark } from '../vault/note-mark-core';
 import { staleSaveMessage, unguardedSaveMessage } from '../sync/stale-save';
-import { carriesServerFields, dependsOnKeptMessage, diffPayload, getCategorySchema, holdsGroup, holdsTrimMark, isOldSpanNote, keepServerEscapes, LEFT_OUT_SEAL_KEY, leftOutSealOf, withGroupCleared, withLeftOutSeal, withServerFieldLines } from '../vault/element-transform';
+import { carriesServerFields, dependsOnKeptMessage, diffPayload, GENERIC_PAIR_KEYS, getCategorySchema, holdsGroup, holdsTrimMark, isOldSpanNote, keepServerEscapes, LEFT_OUT_SEAL_KEY, leftOutSealOf, withGroupCleared, withLeftOutSeal, withServerFieldLines } from '../vault/element-transform';
 import { CreateFirstModal, cannotTellLine, type CannotTellReason, type CreateFirstItem } from '../Modals/CreateFirstModal';
 import { forgetDeleted, readDeletedOnServer, storedDeleted, type DeletedListClient, type DeletedView } from '../sync/deleted-on-server';
 import { HIDDEN_NOT_SAVED, LEFT_VIEW_NOT_SAVED, isHiddenId, isLeftViewId, isStubNote } from '../sync/hidden-on-server';
@@ -239,20 +239,26 @@ function linkIdsOf(
 /**
  * `fields` with the given element ids taken out of its link fields: a single
  * link holding one is dropped from the payload (the server keeps its value), a
- * multi-link loses it from its list. Other fields are untouched.
+ * multi-link loses it from its list. Other fields are untouched, except that a generic link's pair (`element_type` and `element_id`) goes
+ * whole when its id is dropped: keel refuses one half alone, so a PATCH carrying the type by itself would fail the note's other edits too.
  */
 export function withoutLinks(type: string, fields: Record<string, unknown>, ids: string[] | undefined): Record<string, unknown> {
     if (!ids || ids.length === 0) return fields;
     const drop = new Set(ids);
     const schema = getCategorySchema(type);
     const out: Record<string, unknown> = {};
+    let pairDropped = false;
     for (const [key, value] of Object.entries(fields)) {
         const def = schema?.[key];
-        if (def?.type === 'single_link' && typeof value === 'string' && drop.has(value)) continue;
+        if (def?.type === 'single_link' && typeof value === 'string' && drop.has(value)) {
+            if (GENERIC_PAIR_KEYS.has(key)) pairDropped = true;
+            continue;
+        }
         out[key] = def?.type === 'multi_link' && Array.isArray(value)
             ? value.filter((v) => !(typeof v === 'string' && drop.has(v)))
             : value;
     }
+    if (pairDropped) for (const key of GENERIC_PAIR_KEYS) delete out[key];
     return out;
 }
 
@@ -667,11 +673,23 @@ export class SaveElementCommand {
         // travel; never the server's answer. No number recorded: no entry.
         // A field held back above was not sent, so it keeps the baseline the note was pulled or saved with, a link left out of ANOTHER field in it too (#3040):
         // only the fields that were sent or left to the second pass are cut by the left-out ids.
-        const keepLinks = async (seq: number | null, leftOutIds?: string[]): Promise<void> => {
+        // An id the entry (at this very number) held and the reader's copy lacks is still the world's: not deleted (a delete moves the
+        // number), so hidden or out of view, and keel puts it back. The entry keeps it in a field the write SENT, appended
+        // as keel puts it; a field the write did not send keeps the entry's own order, so a reorder the strip left unsent stays the
+        // person's change. Not a link the note added while the target was hidden, which the entry never held.
+        const worldAtRecord = linkRecord !== undefined && knownSeq !== null && changeSeqOf(current) === knownSeq;
+        const keepLinks = async (seq: number | null, plan?: CreateFirstPlan, sent: readonly string[] = []): Promise<void> => {
             const heldWhole = new Set(heldBack);
-            const cut = withoutLinks(type, payload, leftOutIds);
+            const cut = withoutLinks(type, payload, plan?.leftOutIds);
             const sendableOnly = { ...cut, ...Object.fromEntries(Object.entries(payload).filter(([key]) => heldWhole.has(key))) };
-            await recordHeldLinks(this.app, worldName, { [elementUuid]: entryToRecord(type, sendableOnly, seq, heldAll[elementUuid], [...unorderedKeys]) });
+            const sentKeys = new Set(sent);
+            let entry = entryToRecord(type, sendableOnly, seq, heldAll[elementUuid], [...unorderedKeys]);
+            if (worldAtRecord) {
+                const shownNow = (key: string, id: string) => linkHolds(current?.[key], id);
+                entry = keepUnsent(type, entry, linkRecord, current, (key) => sentKeys.has(key) || heldWhole.has(key), shownNow);
+                entry = withWorldHolds(type, entry, linkRecord, (key, id) => sentKeys.has(key) && !shownNow(key, id));
+            }
+            await recordHeldLinks(this.app, worldName, { [elementUuid]: entry });
         };
         const withNulls = withNoteNulls(sendable, servedNotes);
         // Whether the lens changes is judged as keel would store it (a note the note lacks stays, unless a null removes it); what goes out is the lens as the note holds it, with the nulls.
@@ -758,7 +776,7 @@ export class SaveElementCommand {
                 // The stale check above lets only a note with no number, a read with no number, or a read at the note's own number
                 // come here: the read never moves a numbered note's number on this path, so the path above's condition never holds.
                 await keepServed();
-                await keepLinks(serverSeq, plan.leftOutIds);
+                await keepLinks(serverSeq, plan, Object.keys(toSend));
                 if (serverSeq !== null) await this.recordSeqs(worldName, [elementUuid], serverSeq, holdsGroup(payload));
                 await this.refreshServerFields(activeFile, current, content, worldName, elementUuid, category, v2.unresolvedLinks.length > 0 || v2.ambiguousLinks.length > 0 || (plan.leftOutIds?.length ?? 0) > 0);
                 const renameNote = await this.pendingRenameNote(activeFile, worldName, elementUuid, elementData.name, manual);
@@ -778,7 +796,7 @@ export class SaveElementCommand {
             const saved = await client.update(type, elementUuid, withLeftOutSeal(toSend, v2.leftOutSeal), { ifMatch: knownSeq });
             // What the note holds is what it was shown at the world's copy now: the next removal is worked out against it.
             await keepServed();
-            await keepLinks(changeSeqOf(saved), plan.leftOutIds);
+            await keepLinks(changeSeqOf(saved), plan, Object.keys(toSend));
             // The answer's change_seq guards the next save; an answer without
             // one clears the old number, which is no longer the element's.
             await this.recordSeqs(worldName, [elementUuid], changeSeqOf(saved), holdsGroup(payload));

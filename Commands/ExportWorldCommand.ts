@@ -10,7 +10,7 @@ import { changeSeqOf, heldKey, readChangeSeqIndex, recordChangeSeqs } from '../v
 import { readServedLensNotes, recordServedLensNotes } from '../vault/served-lens-notes';
 import { noteKeysOf } from '../vault/served-lens-notes-core';
 import { readHeldLinks, recordHeldLinks, type HeldLinksRecord } from '../vault/held-links';
-import { entryToRecord, heldAt, withoutUnchangedLinks, type HeldEntry } from '../vault/held-links-core';
+import { entryToRecord, heldAt, withoutUnchangedLinks, withWorldHolds, type HeldEntry } from '../vault/held-links-core';
 import { groupKeysById, groupMarkClears, holdsUnsavedEdits, markKey } from '../vault/note-mark-core';
 import { staleUploadMessage } from '../sync/stale-save';
 import { LOCAL_WORLD_SYNC_MESSAGE, READ_ONLY_WORLD_MESSAGE, resolveWorldKey, splitWorldsByWrite } from '../vault/world-key';
@@ -331,30 +331,30 @@ export class ExportWorldCommand {
             // A stub whose element the feed serves again (unhidden since the pull) is still not sent, but a link to it stays: keel
             // puts back only links to what is still hidden, so a link left out here would be removed.
             const stripIds = [...[...leftOut.deleted].filter(id => !leftOut.recreate.has(id)), ...[...hiddenIds].filter(id => latestOp.get(id) !== 'upsert'), ...leftViewIds, ...knownOfAbsent, ...trimmedIds];
+            // The targets a strip took out of the fields `keys` of a payload (a link still in `out` is not one).
+            const strippedFrom = (fields: Record<string, unknown>, out: Record<string, unknown>, keys: readonly string[]): string[] => {
+                const kept = new Set(Object.values(out).flat());
+                return keys.flatMap(key => [fields[key]].flat()).filter((v): v is string => typeof v === 'string' && stripIds.includes(v) && !kept.has(v));
+            };
             if (stripIds.length > 0) {
                 const strip = (type: string, fields: Record<string, unknown>) => {
                     const out = withoutLinks(type, fields, stripIds);
-                    if (JSON.stringify(out) === JSON.stringify(fields)) return fields;
-                    linksStripped++;
-                    const kept = new Set(Object.values(out).flat());
-                    for (const v of Object.values(fields).flat()) {
-                        if (typeof v === 'string' && stripIds.includes(v) && !kept.has(v)) strippedTargets.add(v);
-                    }
-                    return out;
+                    return JSON.stringify(out) === JSON.stringify(fields) ? fields : out;
                 };
-                for (const item of toCreate) item.element = strip(item.type, item.element);
+                for (const item of toCreate) {
+                    const out = strip(item.type, item.element);
+                    if (out === item.element) continue;
+                    linksStripped++;
+                    for (const id of strippedFrom(item.element, out, Object.keys(item.element))) strippedTargets.add(id);
+                    item.element = out;
+                }
+                // An update is counted below, once the held-back compare says which of the fields a strip changed still travel.
                 for (const item of toUpdate) {
                     const before = item.payload;
                     item.payload = strip(item.type, item.payload);
                     if (item.payload !== before) item.unstripped = before;
-                    // A PATCH of a stripped payload replaces the field: the world loses a link the note still holds, so the note's mark goes
-                    // (before any request, so a write that lands and then fails to answer clears it too).
-                    if (item.payload !== before) strippedIds.add(item.id);
                 }
             }
-            const strippedNames = [...strippedTargets].map(id => leftOut.nameOf.get(id) ?? run.stubNames.get(id) ?? run.knownOfNames.get(id) ?? run.trimmedLabels.get(id) ?? feedName.get(id)
-                ?? (hiddenIds.has(id) ? `an element hidden by the world's owner (${id})`
-                    : leftViewIds.has(id) ? `an element no longer in your view (${id})` : `an element deleted there (${id})`));
 
             const trimmedLeft = toUpdate.filter((u) => (run.trimmedNames.get(u.id) ?? []).length > 0).length;
 
@@ -399,6 +399,53 @@ export class ExportWorldCommand {
             // saved at as If-Match: an element another
             // writer changed since is refused (412), not reverted, and named.
             const knownSeqs = run.knownSeqs ?? await readChangeSeqIndex(this.app, worldFolder);
+            const heldRecord = run.heldLinks ?? await readHeldLinks(this.app, worldFolder);
+            // What each update sends of its link fields, and what it records: the one reading of the record both the mark below and the
+            // request after it stand on. A throw here is left to the update's own try, which names the note.
+            const planOf = (item: typeof toUpdate[number]) => {
+                // As Save does: a note with no group, whose number and mark agree (it showed the group the world holds), clears it.
+                const knownSeq = knownSeqs[item.id] ?? null;
+                // As Save does: a link field whose ids are the ones its note was pulled or saved with is left out, so a link the world
+                // holds and the note was never shown stays. Only an entry at the If-Match number, which keel checks before it writes.
+                // The compare is made on the list the note holds as well as on the one a strip left (#3039): a target hidden since the
+                // pull is in the record, so the shorter list would read as the person's edit and send the world's own element out.
+                // On an entry with no order that compare is a set's, so a reorder alone of such a note is held back while a target in it is hidden.
+                const held = heldAt(heldRecord[item.id], knownSeq);
+                const left = withoutUnchangedLinks(item.type, item.payload, held);
+                const whole = item.unstripped ? withoutUnchangedLinks(item.type, item.unstripped, held) : left;
+                const wholeBack = new Set(whole.heldBack);
+                const linkSendable = Object.fromEntries(Object.entries(left.payload).filter(([key]) => !wholeBack.has(key)));
+                const unordered = [...new Set([...left.unordered, ...whole.unordered])];
+                // A field held back was not sent: it is recorded as the note was pulled or saved with it (hidden ids included), the baseline, not a read of the world.
+                const recordFrom = item.unstripped ? { ...item.payload, ...Object.fromEntries(Object.entries(item.unstripped).filter(([key]) => wholeBack.has(key))) } : item.payload;
+                return { knownSeq, held, wholeBack, linkSendable, unordered, recordFrom };
+            };
+            // A link left out as hidden or out of view is still the world's (keel puts it back): the entry keeps it where the note was
+            // pulled or saved with it. One left out as deleted, or never in the entry, is not kept.
+            // The feed's last word on an id decides: a delete with no hidden reason is gone for the world, whatever a stored list still says.
+            const goneIds = new Set<string>();
+            for (const change of walk.changes) {
+                if (change.op === 'delete' && (change.reason === undefined || change.reason === 'deleted')) goneIds.add(change.id);
+                else goneIds.delete(change.id);
+            }
+            const worldHolds = new Set([...[...hiddenIds].filter(id => latestOp.get(id) !== 'upsert'), ...leftViewIds, ...knownOfAbsent.filter(id => !latestOp.has(id))].filter(id => !goneIds.has(id)));
+            const plans = new Map<string, ReturnType<typeof planOf>>();
+            for (const item of toUpdate) {
+                try { plans.set(item.id, planOf(item)); } catch { /* the update's own try reports it */ }
+                const plan = plans.get(item.id);
+                if (!item.unstripped || !plan) continue;
+                // A strip changed these fields. One the compare holds back is not sent: the note holds what the world holds, and the world
+                // loses nothing. One that goes (or is dropped whole) replaces or leaves out a link the note still holds: its mark goes
+                // (before any request, so a write that lands and then fails to answer clears it too) and the notice names the targets.
+                const changed = Object.keys(item.unstripped).filter(key => JSON.stringify(item.unstripped?.[key]) !== JSON.stringify(item.payload[key]) && !plan.wholeBack.has(key));
+                if (changed.length === 0) continue;
+                strippedIds.add(item.id);
+                linksStripped++;
+                for (const id of strippedFrom(item.unstripped, item.payload, changed)) strippedTargets.add(id);
+            }
+            const strippedNames = [...strippedTargets].map(id => leftOut.nameOf.get(id) ?? run.stubNames.get(id) ?? run.knownOfNames.get(id) ?? run.trimmedLabels.get(id) ?? feedName.get(id)
+                ?? (hiddenIds.has(id) ? `an element hidden by the world's owner (${id})`
+                    : leftViewIds.has(id) ? `an element no longer in your view (${id})` : `an element deleted there (${id})`));
             // /bulk answers no change_seq: a number kept for a created id is not its own.
             const seqs: Record<string, number | null> = {};
             for (const id of strippedIds) seqs[markKey(id)] = null;
@@ -418,32 +465,17 @@ export class ExportWorldCommand {
             const progressEvery = 50;
             // The notes an update sent for a lens: what the person holds now, added to what the record already says they were served.
             const sentLensKeys: Record<string, string[]> = {};
-            const heldRecord = run.heldLinks ?? await readHeldLinks(this.app, worldFolder);
             // The links each update that landed records: what its note holds, less the links stripped above (they never travelled).
             const heldEntries: Record<string, HeldEntry | null> = Object.fromEntries([...landed].map((id) => [id, null]));
             for (const item of toUpdate) {
                 const name = item.payload.name ? String(item.payload.name) : item.id;
                 try {
-                    // As Save does: a note with no group, whose number and mark agree (it showed the group the world holds), clears it.
-                    const knownSeq = knownSeqs[item.id] ?? null;
-                    // As Save does: a link field whose ids are the ones its note was pulled or saved with is left out, so a link the world
-                    // holds and the note was never shown stays. Only an entry at the If-Match number, which keel checks before it writes.
-                    // The compare is made on the list the note holds as well as on the one a strip left (#3039): a target hidden since the
-                    // pull is in the record, so the shorter list would read as the person's edit and send the world's own element out.
-                    // On an entry with no order that compare is a set's, so a reorder alone of such a note is held back while a target in it is hidden.
-                    const held = heldAt(heldRecord[item.id], knownSeq);
-                    const left = withoutUnchangedLinks(item.type, item.payload, held);
-                    const whole = item.unstripped ? withoutUnchangedLinks(item.type, item.unstripped, held) : left;
-                    const wholeBack = new Set(whole.heldBack);
-                    const linkSendable = Object.fromEntries(Object.entries(left.payload).filter(([key]) => !wholeBack.has(key)));
-                    const unordered = [...new Set([...left.unordered, ...whole.unordered])];
-                    // A field held back was not sent: it is recorded as the note was pulled or saved with it (hidden ids included), the baseline, not a read of the world.
-                    const recordFrom = item.unstripped ? { ...item.payload, ...Object.fromEntries(Object.entries(item.unstripped).filter(([key]) => wholeBack.has(key))) } : item.payload;
+                    const { knownSeq, held, linkSendable, unordered, recordFrom } = plans.get(item.id) ?? planOf(item);
                     const body = withGroupCleared(linkSendable, knownSeq !== null && knownSeqs[heldKey(item.id)] === knownSeq);
                     // As Save does: the note's seal, byte for byte, beside the fields read from the same bytes (none: no key).
                     const saved = await client.update(item.type, item.id, withLeftOutSeal(body, run.seals.get(item.id)), { ifMatch: knownSeq });
                     seqs[item.id] = changeSeqOf(saved);
-                    heldEntries[item.id] = entryToRecord(item.type, recordFrom, seqs[item.id], heldRecord[item.id], unordered);
+                    heldEntries[item.id] = withWorldHolds(item.type, entryToRecord(item.type, recordFrom, seqs[item.id], heldRecord[item.id], unordered), held, (_key, id) => worldHolds.has(id));
                     const sentKeys = noteKeysOf(body.x_lens);
                     if (sentKeys) sentLensKeys[item.id] = sentKeys;
                     seqs[heldKey(item.id)] = holdsGroup(item.payload) ? changeSeqOf(saved) : null;

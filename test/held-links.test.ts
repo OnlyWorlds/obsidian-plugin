@@ -16,9 +16,10 @@ import { makeApp, setRequestUrl, __notices, __requests } from "./support/obsidia
 import { harnessSave } from "./support/save-harness";
 import { harnessUpload } from "./support/upload-harness";
 import { DownloadWorldCommand } from "../Commands/DownloadWorldCommand";
-import { SaveElementCommand } from "../Commands/SaveElementCommand";
+import { SaveElementCommand, withoutLinks } from "../Commands/SaveElementCommand";
 import { V2Client } from "../client-v2";
-import { entryToRecord, heldAt, heldBackDiffering, heldLinksOf, linkIdsIn, withoutUnchangedLinks } from "../vault/held-links-core";
+import { markKey, noteMark } from "../vault/note-mark-core";
+import { entryToRecord, heldAt, heldBackDiffering, heldLinksOf, keepUnsent, linkIdsIn, withoutUnchangedLinks, withWorldHolds } from "../vault/held-links-core";
 
 const ANA = "019e0000-0000-7000-8000-0000000009a1";
 const VEE = "019e0000-0000-7000-8000-0000000009a2";
@@ -444,6 +445,239 @@ test("★ Upload (#3039): a link field the note holds as it was pulled is held b
 		answerSeq: () => 9,
 	});
 	assert.deepEqual(edited.patches[ANA]?.friends, [WEN, XAN], edited.notices.join(" | "));
+});
+
+test("★ Upload: a field stripped of a hidden target and then held back sends nothing, so the note keeps its mark and the notice names no note", async () => {
+	const hiddenVee = { op: "delete", type: "character", id: VEE, change_seq: 6, reason: "hidden" };
+	const text = note(ANA, "Ana", friends("Vee", "Wen"));
+	const held = await harnessUpload({
+		notes: { ...cast, "Character/Ana.md": text },
+		changes: [...feed, hiddenVee],
+		seqs: { [ANA]: 5, [markKey(ANA)]: noteMark(text) },
+		heldLinks: { [ANA]: atO(5, { friends: [VEE, WEN] }) },
+		answerSeq: () => 9,
+	});
+	assert.ok(held.patches[ANA], held.notices.join(" | "));
+	assert.ok(!("friends" in held.patches[ANA]), `the shorter list went out ${JSON.stringify(held.patches[ANA])}`);
+	assert.equal(held.seqIndex[markKey(ANA)], noteMark(text), `the mark was cleared though the world lost nothing: ${JSON.stringify(held.seqIndex)}`);
+	assert.ok(!held.notices.some((n) => /left out of/.test(n)), `a note was named though nothing was left out: ${held.notices.join(" | ")}`);
+	// Control: the person adds a link beside the hidden one, so the stripped list does go out: the mark goes and the notice names it.
+	const edited = note(ANA, "Ana", friends("Vee", "Wen", "Bo"));
+	const sent = await harnessUpload({
+		notes: { ...cast, "Character/Ana.md": edited, "Character/Bo.md": note(XAN, "Bo") },
+		changes: [...feed, upsert(XAN, "Bo", 4), hiddenVee],
+		seqs: { [ANA]: 5, [XAN]: 4, [markKey(ANA)]: noteMark(edited) },
+		heldLinks: { [ANA]: atO(5, { friends: [VEE, WEN] }) },
+		answerSeq: () => 9,
+	});
+	assert.deepEqual(sent.patches[ANA]?.friends, [WEN, XAN], sent.notices.join(" | "));
+	assert.equal(markKey(ANA) in sent.seqIndex, false, `a send that left a link out kept the mark: ${JSON.stringify(sent.seqIndex)}`);
+	assert.ok(sent.notices.some((n) => /left out of 1 note/.test(n)), sent.notices.join(" | "));
+});
+
+test("withWorldHolds: only an id the prior entry held, in a field the write sent, and only one the world still holds", () => {
+	const all = () => true;
+	const prior = view({ friends: [VEE, WEN].sort(), rivals: [DEE] }, { friends: [VEE, WEN] });
+	// Put back at the end of the list and in the sorted ids; the field's own order is kept.
+	assert.deepEqual(withWorldHolds("character", { seq: 9, links: { friends: [WEN] }, order: { friends: [WEN] } }, prior, (_k, id) => id === VEE), { seq: 9, links: { friends: [VEE, WEN].sort() }, order: { friends: [WEN, VEE] } });
+	// An entry with no order for the field gets none.
+	assert.deepEqual(withWorldHolds("character", { seq: 9, links: { friends: [WEN] } }, prior, all), { seq: 9, links: { friends: [VEE, WEN].sort() } });
+	// A prior entry with no order knows keel's order of the ids it puts back only for one: with two, the field has none.
+	const unordered = view({ friends: [DEE, VEE, WEN].sort() });
+	assert.deepEqual(withWorldHolds("character", { seq: 9, links: { friends: [WEN] }, order: { friends: [WEN] } }, unordered, (_k, id) => id !== WEN), { seq: 9, links: { friends: [DEE, VEE, WEN].sort() } });
+	assert.deepEqual(withWorldHolds("character", { seq: 9, links: { friends: [WEN] }, order: { friends: [WEN] } }, unordered, (_k, id) => id === VEE), { seq: 9, links: { friends: [VEE, WEN].sort() }, order: { friends: [WEN, VEE] } });
+	// A field the prior entry never held (the note added it), an id the world does not hold, a field the entry does not record: none.
+	assert.deepEqual(withWorldHolds("character", { seq: 9, links: { allies: [WEN] }, order: { allies: [WEN] } }, prior, all), { seq: 9, links: { allies: [WEN] }, order: { allies: [WEN] } });
+	assert.deepEqual(withWorldHolds("character", { seq: 9, links: { friends: [VEE] }, order: { friends: [VEE] } }, view({ friends: [VEE, WEN].sort() }, { friends: [VEE, WEN] }), (_k, id) => id === DEE), { seq: 9, links: { friends: [VEE] }, order: { friends: [VEE] } });
+	assert.deepEqual(withWorldHolds("character", { seq: 9, links: {} }, prior, all), { seq: 9, links: {} });
+	// The predicate is per field: a field the write did not send gets nothing.
+	assert.deepEqual(withWorldHolds("character", { seq: 9, links: { friends: [WEN] }, order: { friends: [WEN] } }, prior, (key) => key === "rivals"), { seq: 9, links: { friends: [WEN] }, order: { friends: [WEN] } });
+	// No prior entry at the number, no entry: unchanged.
+	const entry = { seq: 9, links: { friends: [WEN] }, order: { friends: [WEN] } };
+	assert.equal(withWorldHolds("character", entry, undefined, all), entry);
+	assert.equal(withWorldHolds("character", null, prior, all), null);
+	// A single link the person replaced stands as sent; one left empty gets the hidden target back (keel puts it back).
+	const place = view({ birthplace: [LOC] }, { birthplace: [LOC] });
+	assert.deepEqual(withWorldHolds("character", { seq: 9, links: { birthplace: [DEE] }, order: { birthplace: [DEE] } }, place, all), { seq: 9, links: { birthplace: [DEE] }, order: { birthplace: [DEE] } });
+	assert.deepEqual(withWorldHolds("character", { seq: 9, links: { birthplace: [] }, order: { birthplace: [] } }, place, all), { seq: 9, links: { birthplace: [LOC] }, order: { birthplace: [LOC] } });
+	// A generic pair comes back whole when its id was cleared, and stands when the person named another.
+	const pair = view({ element_id: [LOC], element_type: ["location"] }, { element_id: [LOC], element_type: ["location"] });
+	assert.deepEqual(withWorldHolds("pin", { seq: 9, links: { element_id: [], element_type: [] }, order: { element_id: [], element_type: [] } }, pair, all), { seq: 9, links: { element_id: [LOC], element_type: ["location"] }, order: { element_id: [LOC], element_type: ["location"] } });
+	assert.deepEqual(withWorldHolds("pin", { seq: 9, links: { element_id: [DEE], element_type: ["character"] } }, pair, all), { seq: 9, links: { element_id: [DEE], element_type: ["character"] } });
+});
+
+test("keepUnsent: a field the write did not send keeps the prior entry's order while the reader's copy is the prior's visible part", () => {
+	const prior = view({ friends: [VEE, WEN].sort() }, { friends: [VEE, WEN] });
+	const shown = (_k: string, id: string) => id !== VEE; // Vee is hidden from this reader
+	const none = () => false;
+	const entry = { seq: 5, links: { friends: [WEN] }, order: { friends: [WEN] } };
+	assert.deepEqual(keepUnsent("character", entry, prior, { friends: [WEN] }, none, shown), { seq: 5, links: { friends: [VEE, WEN].sort() }, order: { friends: [VEE, WEN] } });
+	// The reader's copy moved on its own (an id unhidden since, or added by hand) and nothing is hidden now: what the note holds stands.
+	assert.deepEqual(keepUnsent("character", { seq: 5, links: { friends: [WEN, XAN] }, order: { friends: [WEN, XAN] } }, prior, { friends: [WEN, XAN] }, none, () => true), { seq: 5, links: { friends: [WEN, XAN] }, order: { friends: [WEN, XAN] } });
+	// A field sent or held back, an entry with no prior, no copy: unchanged.
+	assert.equal(keepUnsent("character", entry, prior, { friends: [WEN] }, () => true, shown), entry);
+	assert.equal(keepUnsent("character", entry, undefined, { friends: [WEN] }, none, shown), entry);
+	assert.equal(keepUnsent("character", entry, prior, null, none, shown), entry);
+	// A prior with no order is compared as a set and gives none.
+	assert.deepEqual(keepUnsent("character", entry, view({ friends: [VEE, WEN].sort() }), { friends: [WEN] }, none, shown), { seq: 5, links: { friends: [VEE, WEN].sort() } });
+	// The copy moved on its own (Xan unhidden since the pull, the note holds him by hand) while Vee is still hidden: Vee is added, with no order.
+	assert.deepEqual(keepUnsent("character", { seq: 5, links: { friends: [WEN, XAN].sort() }, order: { friends: [XAN, WEN] } }, prior, { friends: [XAN, WEN] }, none, shown), { seq: 5, links: { friends: [VEE, WEN, XAN].sort() } });
+	// A single link a moved copy names: the hidden id is not added over it.
+	assert.deepEqual(keepUnsent("character", { seq: 5, links: { birthplace: [DEE] }, order: { birthplace: [DEE] } }, view({ birthplace: [LOC] }, { birthplace: [LOC] }), { birthplace: DEE }, none, (_k, id) => id !== LOC), { seq: 5, links: { birthplace: [DEE] }, order: { birthplace: [DEE] } });
+	// A generic pair the write did not send comes back whole, and stays as it is when a half was sent.
+	const pair = view({ element_id: [LOC], element_type: ["location"] }, { element_id: [LOC], element_type: ["location"] });
+	const cleared = { seq: 5, links: { element_id: [], element_type: [] }, order: { element_id: [], element_type: [] } };
+	assert.deepEqual(keepUnsent("pin", cleared, pair, { element_id: null, element_type: "" }, none, (_k, id) => id !== LOC), { seq: 5, links: { element_id: [LOC], element_type: ["location"] }, order: { element_id: [LOC], element_type: ["location"] } });
+	assert.equal(keepUnsent("pin", cleared, pair, { element_id: null, element_type: "" }, (key) => key === "element_type", (_k, id) => id !== LOC), cleared);
+	// ... unless nothing is hidden: the reader's copy is the world's, and its order is recorded.
+	assert.deepEqual(keepUnsent("character", { seq: 5, links: { friends: [WEN, XAN] }, order: { friends: [XAN, WEN] } }, view({ friends: [WEN, XAN].sort() }), { friends: [WEN, XAN] }, none, () => true), { seq: 5, links: { friends: [WEN, XAN].sort() }, order: { friends: [WEN, XAN] } });
+});
+
+test("★ Save: a reorder the strip left unsent stays the person's change, and a hidden link taken out by hand is sent once in view", async () => {
+	const hidden = { deleted: [VEE], hidden: [VEE] };
+	const vee = { "Character/Vee.md": note(VEE, "Vee") };
+	// Pulled [V, W] at 5; V is hidden from this reader now; the note is reordered to [W, V] and auto-sync saves: the stripped list is the served one, nothing goes out.
+	const first = await harnessSave({
+		notes: { ...cast, ...vee, "Character/Ana.md": note(ANA, "Ana", friends("Wen", "Vee")), ...heldFile({ [ANA]: atO(5, { friends: [VEE, WEN] }) }) },
+		save: "Character/Ana.md", manual: false, seqs: { [ANA]: 5 }, server: { [ANA]: anaOnServer({ friends: [WEN] }) }, ...hidden,
+	});
+	assert.deepEqual(first.sent, [], first.notices.join(" | "));
+	const rec = (await readJson(first.app, HELD_PATH))[ANA];
+	assert.deepEqual(rec?.order?.friends, [VEE, WEN], `nothing was written, so the world still holds [V, W]: ${JSON.stringify(rec)}`);
+	// V in view again, the note as it was: the reorder is the person's change.
+	const reorder = await harnessSave({
+		notes: { ...cast, ...vee, "Character/Ana.md": note(ANA, "Ana", friends("Wen", "Vee")), ...heldFile(await readJson(first.app, HELD_PATH)) },
+		save: "Character/Ana.md", manual: false, seqs: { [ANA]: 5 }, server: { [ANA]: anaOnServer({ friends: [VEE, WEN] }) },
+	});
+	assert.deepEqual(reorder.sent[0]?.friends, [WEN, VEE], reorder.notices.join(" | "));
+	// V in view again, the person takes it out of the note: sent.
+	const removed = await harnessSave({
+		notes: { ...cast, ...vee, "Character/Ana.md": note(ANA, "Ana", friends("Wen")), ...heldFile(await readJson(first.app, HELD_PATH)) },
+		save: "Character/Ana.md", manual: false, seqs: { [ANA]: 5 }, server: { [ANA]: anaOnServer({ friends: [VEE, WEN] }) },
+	});
+	assert.deepEqual(removed.sent[0]?.friends, [WEN], removed.notices.join(" | "));
+	// The person takes V out WHILE it is hidden (nothing to send, the world keeps it): the entry still holds it, so the removal after is sent.
+	const early = await harnessSave({
+		notes: { ...cast, ...vee, "Character/Ana.md": note(ANA, "Ana", friends("Wen")), ...heldFile({ [ANA]: atO(5, { friends: [VEE, WEN] }) }) },
+		save: "Character/Ana.md", manual: false, seqs: { [ANA]: 5 }, server: { [ANA]: anaOnServer({ friends: [WEN] }) }, ...hidden,
+	});
+	assert.deepEqual(early.sent, [], early.notices.join(" | "));
+	assert.deepEqual((await readJson(early.app, HELD_PATH))[ANA]?.order?.friends, [VEE, WEN]);
+	const later = await harnessSave({
+		notes: { ...cast, ...vee, "Character/Ana.md": note(ANA, "Ana", friends("Wen")), ...heldFile(await readJson(early.app, HELD_PATH)) },
+		save: "Character/Ana.md", manual: false, seqs: { [ANA]: 5 }, server: { [ANA]: anaOnServer({ friends: [VEE, WEN] }) },
+	});
+	assert.deepEqual(later.sent[0]?.friends, [WEN], later.notices.join(" | "));
+	// A write that carries the field: the person adds a visible link beside the hidden one; keel puts V back at the end, and the entry says so.
+	const bo = { "Character/Bo.md": note(XAN, "Bo") };
+	const sent = await harnessSave({
+		notes: { ...cast, ...vee, ...bo, "Character/Ana.md": note(ANA, "Ana", friends("Wen", "Bo")), ...heldFile({ [ANA]: atO(5, { friends: [VEE, WEN] }) }) },
+		save: "Character/Ana.md", manual: false, seqs: { [ANA]: 5, [XAN]: 4 }, server: { [ANA]: anaOnServer({ friends: [WEN] }), [XAN]: { name: "Bo" } }, ...hidden,
+		answer: answered({ friends: [WEN, XAN, VEE], change_seq: 6 }),
+	});
+	assert.deepEqual(sent.sent[0]?.friends, [WEN, XAN], sent.notices.join(" | "));
+	assert.deepEqual((await readJson(sent.app, HELD_PATH))[ANA]?.order?.friends, [WEN, XAN, VEE]);
+	// A write that carries ANOTHER field only (a description edit): the reorder it did not send is not recorded as the world's.
+	const other = await harnessSave({
+		notes: { ...cast, ...vee, "Character/Ana.md": note(ANA, "Ana", friends("Wen", "Vee"), "About Ana, edited."), ...heldFile({ [ANA]: atO(5, { friends: [VEE, WEN] }) }) },
+		save: "Character/Ana.md", manual: false, seqs: { [ANA]: 5 }, server: { [ANA]: anaOnServer({ friends: [WEN] }) }, ...hidden,
+		answer: answered({ description: "About Ana, edited.", change_seq: 6 }),
+	});
+	assert.ok(!("friends" in (other.sent[0] ?? {})), JSON.stringify(other.sent));
+	assert.deepEqual((await readJson(other.app, HELD_PATH))[ANA]?.order?.friends, [VEE, WEN], "the world's order after a write that never touched friends");
+});
+
+test("★ Save: a Pin's pair cleared while its target is hidden is kept in the record, so the clear is sent once the target is in view", async () => {
+	const base = { name: "Here", description: "A pin, edited.", map: MAP, change_seq: 5 };
+	const notes = { "Map/Old map.md": note(MAP, "Old map"), "Location/Place.md": note(LOC, "Place"), "Pin/Here.md": pinNote("", "") };
+	const first = await harnessSave({
+		notes: { ...notes, ...heldFile({ [PIN]: atO(5, { map: [MAP], element_id: [LOC], element_type: ["location"] }) }) },
+		save: "Pin/Here.md", manual: false, seqs: { [PIN]: 5 },
+		server: { [PIN]: { ...base, element_type: "", element_id: null } }, deleted: [LOC], hidden: [LOC],
+	});
+	assert.deepEqual(first.sent, [], first.notices.join(" | "));
+	const rec = (await readJson(first.app, HELD_PATH))[PIN];
+	assert.deepEqual(rec?.links?.element_id, [LOC], `the world still holds the hidden target: ${JSON.stringify(rec)}`);
+	assert.deepEqual(rec?.links?.element_type, ["location"], JSON.stringify(rec));
+	const again = await harnessSave({
+		notes: { ...notes, ...heldFile(await readJson(first.app, HELD_PATH)) },
+		save: "Pin/Here.md", manual: false, seqs: { [PIN]: 5 },
+		server: { [PIN]: { ...base, element_type: "location", element_id: LOC } },
+	});
+	assert.equal(again.sent.length, 1, `the clear was held back: ${again.notices.join(" | ")}`);
+});
+
+test("★ Upload: a send that left a still-hidden link out keeps it in the record; one the note added while hidden, or one deleted since, stays out", async () => {
+	const hiddenVee = { op: "delete", type: "character", id: VEE, change_seq: 6, reason: "hidden" };
+	const first = await harnessUpload({
+		notes: { ...cast, "Character/Ana.md": note(ANA, "Ana", friends("Wen", "Vee")) },
+		changes: [...feed, hiddenVee],
+		seqs: { [ANA]: 5 },
+		heldLinks: { [ANA]: atO(5, { friends: [VEE, WEN] }) },
+		answerSeq: () => 9,
+	});
+	assert.deepEqual(first.patches[ANA]?.friends, [WEN], first.notices.join(" | "));
+	assert.deepEqual(first.heldRecord[ANA]?.links, { friends: [VEE, WEN].sort() }, `the world still holds the hidden Vee: ${JSON.stringify(first.heldRecord[ANA])}`);
+	assert.deepEqual((first.heldRecord[ANA] as { order?: Record<string, string[]> }).order?.friends, [WEN, VEE]);
+	// In view again, the person takes it out by hand: sent.
+	const again = await harnessUpload({
+		notes: { ...cast, "Character/Ana.md": note(ANA, "Ana", friends("Wen")) },
+		changes: feed,
+		seqs: { [ANA]: 9 },
+		heldLinks: first.heldRecord,
+		answerSeq: () => 10,
+	});
+	assert.deepEqual(again.patches[ANA]?.friends, [WEN], again.notices.join(" | "));
+	// Control (trap 5): a hidden link the note added was never in the record, so it is not put there.
+	const added = await harnessUpload({
+		notes: { ...cast, "Character/Ana.md": note(ANA, "Ana", friends("Wen", "Vee")) },
+		changes: [...feed, hiddenVee],
+		seqs: { [ANA]: 5 },
+		heldLinks: { [ANA]: atO(5, { friends: [WEN] }) },
+		answerSeq: () => 9,
+	});
+	assert.deepEqual(added.heldRecord[ANA]?.links, { friends: [WEN] }, JSON.stringify(added.heldRecord[ANA]));
+	// Hidden, then truly deleted (the stored hidden list still names it): the world no longer holds it, so the record does not.
+	const gone = await harnessUpload({
+		notes: { ...cast, "Character/Ana.md": note(ANA, "Ana", friends("Wen", "Vee")) },
+		changes: [...feed, hiddenVee, { op: "delete", type: "character", id: VEE, change_seq: 7 }],
+		hidden: [VEE],
+		seqs: { [ANA]: 5 },
+		heldLinks: { [ANA]: atO(5, { friends: [VEE, WEN] }) },
+		answerSeq: () => 9,
+	});
+	assert.deepEqual(gone.heldRecord[ANA]?.links, { friends: [WEN] }, JSON.stringify(gone.heldRecord[ANA]));
+	// A delete row with a reason this build does not know is not read as a delete: the id stays the world's.
+	const unknown = await harnessUpload({
+		notes: { ...cast, "Character/Ana.md": note(ANA, "Ana", friends("Wen", "Vee")) },
+		changes: [...feed, { op: "delete", type: "character", id: VEE, change_seq: 7, reason: "out_of_view" }],
+		hidden: [VEE],
+		seqs: { [ANA]: 5 },
+		heldLinks: { [ANA]: atO(5, { friends: [VEE, WEN] }) },
+		answerSeq: () => 9,
+	});
+	assert.deepEqual(unknown.heldRecord[ANA]?.links, { friends: [VEE, WEN].sort() }, JSON.stringify(unknown.heldRecord[ANA]));
+});
+
+test("★ a stripped generic link takes its pair's other half with it: a PATCH never carries element_type alone", async () => {
+	// Pure: the id is dropped, so the type goes too (keel refuses one half alone).
+	assert.deepEqual(withoutLinks("pin", { name: "P", map: MAP, element_type: "location", element_id: LOC }, [LOC]), { name: "P", map: MAP });
+	assert.deepEqual(withoutLinks("pin", { name: "P", element_type: "location", element_id: LOC }, [DEE]), { name: "P", element_type: "location", element_id: LOC }, "an id nobody drops keeps its pair");
+	// Upload: the note points the Pin at an element hidden since the pull; the description edit still goes, neither half does.
+	const r = await harnessUpload({
+		notes: { "Map/Old map.md": note(MAP, "Old map"), "Pin/Here.md": pinNote(LOC, "location"), ...{} },
+		changes: [
+			{ op: "upsert", type: "map", id: MAP, change_seq: 1, element: { id: MAP, name: "Old map" } },
+			{ op: "upsert", type: "pin", id: PIN, change_seq: 5, element: { id: PIN, name: "Here", map: MAP, element_type: "character", element_id: ANA } },
+			{ op: "upsert", type: "location", id: LOC, change_seq: 2, element: { id: LOC, name: "Place" } },
+			{ op: "delete", type: "location", id: LOC, change_seq: 6, reason: "hidden" },
+		],
+		seqs: { [PIN]: 5 },
+		heldLinks: { [PIN]: at(5, { map: [MAP], element_id: [ANA], element_type: ["character"] }) },
+		answerSeq: () => 9,
+	});
+	assert.ok(r.patches[PIN], r.notices.join(" | "));
+	assert.ok(!("element_type" in r.patches[PIN]) && !("element_id" in r.patches[PIN]), `half a pair went out: ${JSON.stringify(r.patches[PIN])}`);
 });
 
 test("★ a record write that fails after a landed Upload leaves an entry at the old number: the person's reversal is sent", async () => {
