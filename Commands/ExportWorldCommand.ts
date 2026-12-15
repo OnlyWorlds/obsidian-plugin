@@ -240,7 +240,8 @@ export class ExportWorldCommand {
 
             // Partition local elements.
             const toCreate: { type: string; element: Record<string, unknown> }[] = [];
-            const toUpdate: { type: string; id: string; payload: Record<string, unknown> }[] = [];
+            /** `unstripped`: the payload as the note holds it, kept when a strip below took a link out of it (the record is compared with that too). */
+            const toUpdate: { type: string; id: string; payload: Record<string, unknown>; unstripped?: Record<string, unknown> }[] = [];
             for (const category in worldData) {
                 if (category === 'World') continue;
                 const elements = worldData[category];
@@ -345,6 +346,7 @@ export class ExportWorldCommand {
                 for (const item of toUpdate) {
                     const before = item.payload;
                     item.payload = strip(item.type, item.payload);
+                    if (item.payload !== before) item.unstripped = before;
                     // A PATCH of a stripped payload replaces the field: the world loses a link the note still holds, so the note's mark goes
                     // (before any request, so a write that lands and then fails to answer clears it too).
                     if (item.payload !== before) strippedIds.add(item.id);
@@ -426,12 +428,22 @@ export class ExportWorldCommand {
                     const knownSeq = knownSeqs[item.id] ?? null;
                     // As Save does: a link field whose ids are the ones its note was pulled or saved with is left out, so a link the world
                     // holds and the note was never shown stays. Only an entry at the If-Match number, which keel checks before it writes.
-                    const { payload: linkSendable, unordered } = withoutUnchangedLinks(item.type, item.payload, heldAt(heldRecord[item.id], knownSeq));
+                    // The compare is made on the list the note holds as well as on the one a strip left (#3039): a target hidden since the
+                    // pull is in the record, so the shorter list would read as the person's edit and send the world's own element out.
+                    // On an entry with no order that compare is a set's, so a reorder alone of such a note is held back while a target in it is hidden.
+                    const held = heldAt(heldRecord[item.id], knownSeq);
+                    const left = withoutUnchangedLinks(item.type, item.payload, held);
+                    const whole = item.unstripped ? withoutUnchangedLinks(item.type, item.unstripped, held) : left;
+                    const wholeBack = new Set(whole.heldBack);
+                    const linkSendable = Object.fromEntries(Object.entries(left.payload).filter(([key]) => !wholeBack.has(key)));
+                    const unordered = [...new Set([...left.unordered, ...whole.unordered])];
+                    // A field held back was not sent: it is recorded as the note was pulled or saved with it (hidden ids included), the baseline, not a read of the world.
+                    const recordFrom = item.unstripped ? { ...item.payload, ...Object.fromEntries(Object.entries(item.unstripped).filter(([key]) => wholeBack.has(key))) } : item.payload;
                     const body = withGroupCleared(linkSendable, knownSeq !== null && knownSeqs[heldKey(item.id)] === knownSeq);
                     // As Save does: the note's seal, byte for byte, beside the fields read from the same bytes (none: no key).
                     const saved = await client.update(item.type, item.id, withLeftOutSeal(body, run.seals.get(item.id)), { ifMatch: knownSeq });
                     seqs[item.id] = changeSeqOf(saved);
-                    heldEntries[item.id] = entryToRecord(item.type, item.payload, seqs[item.id], heldRecord[item.id], unordered);
+                    heldEntries[item.id] = entryToRecord(item.type, recordFrom, seqs[item.id], heldRecord[item.id], unordered);
                     const sentKeys = noteKeysOf(body.x_lens);
                     if (sentKeys) sentLensKeys[item.id] = sentKeys;
                     seqs[heldKey(item.id)] = holdsGroup(item.payload) ? changeSeqOf(saved) : null;
