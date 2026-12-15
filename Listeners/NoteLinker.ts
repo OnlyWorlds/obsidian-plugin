@@ -6,7 +6,7 @@ import { getCategorySchema, linkEntries, normalizeCategory, splitLinkString, toW
 import { sanitizeFileName } from 'Scripts/WorldService';
 import { categoryFolderType, isInCategoryFolder } from '../vault/category-folder';
 import { flushOpenEditors, parseRawFrontmatter } from '../vault/element-file';
-import { pickerValue, removedInPicker, setFrontMatterKeyChecked, withoutBom } from '../vault/frontmatter-edit';
+import { PickerChange, PickerRow, pickerValue, setFrontMatterKeyChecked, withoutBom } from '../vault/frontmatter-edit';
 
 /**
  * NoteLinker (Phase B — frontmatter).
@@ -124,8 +124,8 @@ export class NoteLinker {
 			choice.label,
 			choice.multi,
 			preselectedIds,
-			// The picker returns the FULL desired set; writeLink applies what the person did to it (removed, added) to the note as it is then.
-			(selected) => void this.writeLink(file, choice, selected, preselectedIds, new Set(elements.map((e) => e.id))),
+			// The picker returns what the person toggled against how it opened; writeLink applies exactly that to the note as it is then.
+			(change) => void this.writeLink(file, choice, change),
 			this.worldService,
 			this.manifest,
 			fetchElements
@@ -164,20 +164,17 @@ export class NoteLinker {
 	}
 
 	/** Apply what the person did in the picker to the field, as the note is when the write happens: the entries it holds stay in their own
-	 *  text and place, those unticked go, those ticked are added as clickable `[[Name]]` wikilinks (target = sanitized name, which matches
-	 *  the element note's on-disk basename so it resolves). A single link is replaced by the chosen one. 3.0.0: link fields render as names. */
-	private async writeLink(
-		file: TFile,
-		choice: LinkFieldChoice,
-		selected: { name: string; id: string }[],
-		preselectedIds: Set<string> = new Set(),
-		offeredIds: Set<string> = preselectedIds
-	): Promise<void> {
-		const chosen = selected.map((e) => ({ id: e.id, link: toWikilink(sanitizeFileName(e.name)) }));
-		const selectedIds = new Set(selected.map((e) => e.id));
-		// Only a link the picker showed ticked and the person unticked goes: what it never lists (a bare id, a note of another type) stays.
-		const removed = removedInPicker(preselectedIds, offeredIds, selectedIds);
-		const added = chosen.filter((c) => !preselectedIds.has(c.id));
+	 *  text and place, those unticked go, those ticked are added as clickable `[[Name]]` wikilinks written with the element note's own file
+	 *  name (what resolves; its `name` property can differ). A single link is replaced by the chosen one. Nothing toggled is nothing written:
+	 *  a single link the person picked again keeps its alias, and Done with nothing changed leaves the note alone. 3.0.0: link fields render as names. */
+	private async writeLink(file: TFile, choice: LinkFieldChoice, change: PickerChange): Promise<void> {
+		if (change.added.length === 0 && change.removed.length === 0) {
+			new Notice(`${choice.label}: no change`);
+			return;
+		}
+		const linkOf = (r: PickerRow) => toWikilink(r.file ?? sanitizeFileName(r.name));
+		const added = change.added.map((r) => ({ id: r.id, link: linkOf(r) }));
+		const removed = new Set(change.removed.map((r) => r.id));
 		// THE WRITE RULE: an open editor saved first, then the one key set in its own lines in one process of the note as it is NOW (the
 		// metadata cache the picker opened on lags typing), and the result written only when it reads as the same properties with that key set.
 		try {
@@ -192,7 +189,7 @@ export class NoteLinker {
 		try {
 		await this.app.vault.process(file, (cur) => {
 			const fm = parse(cur);
-			let value: string | string[] | null = chosen.length ? chosen[0].link : null;
+			let value: string | string[] | null = added.length ? added[0].link : null;
 			if (choice.multi) {
 				const entries = this.entriesOf(file, fm?.[choice.key]);
 				value = pickerValue(entries, removed, added);
@@ -213,8 +210,8 @@ export class NoteLinker {
 			return;
 		}
 		await this.refreshPropertiesView(file);
-		const label = selected.length ? selected.map((e) => e.name).join(', ') : '(none)';
-		new Notice(`${choice.label}: ${label}`);
+		const names = (rows: PickerRow[]) => rows.map((r) => r.name).join(', ');
+		new Notice(`${choice.label}: ${[change.added.length ? `added ${names(change.added)}` : '', change.removed.length ? `removed ${names(change.removed)}` : ''].filter(Boolean).join('; ')}`);
 	}
 
 	/**
@@ -241,19 +238,19 @@ export class NoteLinker {
 		worldName: string,
 		target: string,
 		selfId?: string
-	): Promise<{ name: string; id: string }[]> {
+	): Promise<PickerRow[]> {
 		const folder = capitalize(target);
 		const elements = `OnlyWorlds/Worlds/${worldName}/Elements`;
 		const files = this.app.vault
 			.getMarkdownFiles()
 			.filter((f) => isInCategoryFolder(f.path, elements, folder));
-		const out: { name: string; id: string }[] = [];
+		const out: PickerRow[] = [];
 		for (const f of files) {
 			const fm = this.app.metadataCache.getFileCache(f)?.frontmatter;
 			const id = fm?.id;
 			if (typeof id !== 'string' || id === selfId) continue;
 			const name = typeof fm?.name === 'string' ? fm.name : f.basename;
-			out.push({ name, id });
+			out.push({ name, id, file: f.basename });
 		}
 		out.sort((a, b) => a.name.localeCompare(b.name));
 		return out;

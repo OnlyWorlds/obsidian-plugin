@@ -111,13 +111,35 @@ export function pickerValue(
 	return out;
 }
 
+/** A row the picker lists: the element's name, its id, and the file name of its note (what a link to it is written with). */
+export type PickerRow = { name: string; id: string; file?: string };
+
+/** What the person did in a picker, against how it opened: the rows they ticked that the field did not hold, and the rows they unticked. */
+export type PickerChange = { added: PickerRow[]; removed: PickerRow[] };
+
 /**
- * What the person took out of a picker: the links it SHOWED ticked (`preselected` and `offered`: the ids it lists) that they then left
- * unticked. A link the picker never lists (a bare id, a note of another type, the note itself) can never be unticked in it, so it is
- * never removed by it.
+ * What the person did in a picker, read from the picker's own state and nothing else: `start` is the ids the field held when it opened
+ * (ticked), `rows` what it lists, `selected` what is ticked now. A row ticked that did not start ticked is added; a row that started
+ * ticked and is not ticked now is removed. A link the picker never lists (a bare id, a note of another type) is in neither: it can
+ * never be unticked in it. Ids compare without case (keel reads either). Nothing toggled, or toggled back, is an empty change.
  */
-export function removedInPicker(preselected: Set<string>, offered: Set<string>, selected: Set<string>): Set<string> {
-	const listed = new Set([...offered].map((id) => id.toLowerCase()));
-	const chosen = new Set([...selected].map((id) => id.toLowerCase()));
-	return new Set([...preselected].filter((id) => listed.has(id.toLowerCase()) && !chosen.has(id.toLowerCase())));
+export function pickerChange(start: Set<string>, rows: PickerRow[], selected: Set<string>): PickerChange {
+	const was = new Set([...start].map((id) => id.toLowerCase()));
+	const now = new Set([...selected].map((id) => id.toLowerCase()));
+	const seen = new Set<string>();
+	const added: PickerRow[] = [];
+	const removed: PickerRow[] = [];
+	for (const r of rows) {
+		const id = r.id.toLowerCase();
+		if (seen.has(id)) continue;
+		seen.add(id);
+		if (now.has(id) && !was.has(id)) added.push(r);
+		else if (was.has(id) && !now.has(id)) removed.push(r);
+	}
+	return { added, removed };
+}
+
+/** A single link's Clear: every id the field held when the picker opened goes, listed or not (the person pressed Clear on what they saw). */
+export function clearChange(start: Set<string>): PickerChange {
+	return { added: [], removed: [...start].map((id) => ({ id, name: id })) };
 }

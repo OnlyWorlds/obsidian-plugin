@@ -39,6 +39,7 @@ import { upsertWorldUnits, worldUnitsFromBody } from '../vault/world-units';
 import { writeWorldBasesFileQuietly } from '../vault/bases-writer';
 import { RENAME_START_NOTICE, plainFoldersNotice, renameCountedCategoryFolders } from '../vault/plain-folders';
 import { keptDeleteCount } from '../sync/deleted-on-server';
+import { asOwnRename } from '../vault/own-renames';
 import { hiddenNotices, planHidden, resyncReasonOf, stubNote, type ResyncReason } from '../sync/hidden-on-server';
 import { isKnownOfElement, knownOfKeptText, knownOfNotices, knownOfWrite, nextLastKnown, noteStateOf, type NoteState } from '../sync/known-of';
 
@@ -887,7 +888,7 @@ export class DownloadWorldCommand {
                     try {
                         const existingFile = this.app.vault.getAbstractFileByPath(plan.renameFrom);
                         if (existingFile) {
-                            await this.app.fileManager.renameFile(existingFile, notePath);
+                            await asOwnRename(notePath, () => this.app.fileManager.renameFile(existingFile, notePath));
                         } else {
                             notePath = plan.renameFrom;
                         }
