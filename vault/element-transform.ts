@@ -203,7 +203,7 @@ export function servedTrimmedFields(value: unknown, category: string): string[] 
 	for (const name of value) {
 		if (typeof name !== "string") continue;
 		// A lens's trimmed `notes` hold nothing: they ride inside its `x_lens`, and keel puts back the notes its writer is not served
-		// (keel #714), so an update may send the extension as shown. Only a link field is trimmed (a Message's addressing, a lens's
+		// so an update may send the extension as shown. Only a link field is trimmed (a Message's addressing, a lens's
 		// anchors); a mark naming text, a number or the lens's notes names no field to hold.
 		const isLink = hasOwn(schema, name) && (schema[name].type === "single_link" || schema[name].type === "multi_link");
 		if (isLink && !out.includes(name)) out.push(name);

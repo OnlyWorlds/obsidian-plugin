@@ -342,7 +342,7 @@ export class ExportFolderCommand {
 					continue;
 				}
 				// A link no note answers, or a name that matches several types, is left out of the read and written as the empty value (a
-				// folder upload then clears the world's link): the note is still written, so its links stay whole, and the report names each (#3061).
+				// folder upload then clears the world's link): the note is still written, so its links stay whole, and the report names each.
 				// A known-of stub keeps only its keys (its missing fields are unknown, never written empty), so it names nothing.
 				const dropped = parsed.knownOf ? null : droppedLinksOf(parsed);
 				if (dropped) droppedLinks.set(file.path, droppedLinksLine(`${parsed.category[0].toUpperCase()}${parsed.category.slice(1)} "${parsed.name}"`, dropped, isOldSpanNote(text)));
@@ -889,7 +889,7 @@ class ExportReportModal extends Modal {
 		private idNote: string | null = null,
 		/** What happened to the world's records (vault/records.ts recordsReportLines). */
 		private recordsLines: string[] = [],
-		/** One line per written note that lost a link (droppedLinksLine), after the Skipped list with the sentence that explains them (#3061). */
+		/** One line per written note that lost a link (droppedLinksLine), after the Skipped list with the sentence that explains them. */
 		private linkLines: string[] = []
 	) {
 		super(app);

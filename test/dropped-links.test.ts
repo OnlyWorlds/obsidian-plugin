@@ -1,5 +1,5 @@
 /**
- * A link no note answers is named by every path that reads it (#3061).
+ * A link no note answers is named by every path that reads it.
  *
  * The read leaves a link field out when a `[[Name]]` in it resolves to no note (or to notes of several types). Save and Upload keep
  * the world's value; Export as folder wrote the field as the empty value (a folder upload then clears the world's link) and Copy

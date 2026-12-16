@@ -407,7 +407,7 @@ test("★ Download then Save: a body with a tenth key gives a note that never se
 	assert.ok(!JSON.stringify(parsed.fields).includes("tenth"), JSON.stringify(parsed.fields));
 });
 
-test("★ Download records the keys of the notes a lens was served with (.ow-lens-notes.json); a lens without notes clears its entry (keel #717)", async () => {
+test("★ Download records the keys of the notes a lens was served with (.ow-lens-notes.json); a lens without notes clears its entry", async () => {
 	const LENS = "019e0000-0000-7000-8000-0000000007d9";
 	const { app } = makeApp();
 	const lens = { type: "construct", id: LENS, name: "A lens", supertype: "Lens", x_lens: { depth: 1, notes: { [IRE]: "watch her" } }, ...SERVED };

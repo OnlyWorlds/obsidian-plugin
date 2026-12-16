@@ -299,7 +299,7 @@ export function readRefusal(
 }
 
 /**
- * The links a note lost in the read because no note answers them, or because a name matches notes of several types (#3061). Export as
+ * The links a note lost in the read because no note answers them, or because a name matches notes of several types. Export as
  * folder writes such a link field as the empty value (a folder upload then clears the world's link) and Copy world copies it as
  * nothing; the notes are still written, so refusing them would break every link to them in the folder. Each is named instead, once,
  * by the command (droppedLinksLine). Null when the note lost no link. A target beside a blank type is `typelessLinks`, refused by

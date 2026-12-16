@@ -1,5 +1,5 @@
 /**
- * A generic link's pair leaves the reader whole or not at all (#3058).
+ * A generic link's pair leaves the reader whole or not at all.
  *
  * keel takes a generic link's type and target both or neither (a 400 or a 422 "element_type and element_id must be set together"), and
  * the refusal fails the note's other edits with it. 3.34.3 sent the empty pair for a type beside no target. The other shapes still

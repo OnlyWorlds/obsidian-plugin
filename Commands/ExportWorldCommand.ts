@@ -46,7 +46,7 @@ function notesOfType(listing: ListedNote[], type: string): ListedNote[] {
 export class UploadRun {
     /** Generic-link names left out because they match several types (row 2). */
     ambiguousLinks: string[] = [];
-    /** One entry per note and link no note answers: the field is left out of the send, so the world keeps its value (#3061 names them). */
+    /** One entry per note and link no note answers: the field is left out of the send, so the world keeps its value. */
     unresolvedLinks: string[] = [];
     typelessLinks: Array<{ note: string; target: string }> = [];
     /** Notes this sweep does not send whole (an unclosed code fence), each with why (round C, 1). */
@@ -410,7 +410,7 @@ export class ExportWorldCommand {
                 const knownSeq = knownSeqs[item.id] ?? null;
                 // As Save does: a link field whose ids are the ones its note was pulled or saved with is left out, so a link the world
                 // holds and the note was never shown stays. Only an entry at the If-Match number, which keel checks before it writes.
-                // The compare is made on the list the note holds as well as on the one a strip left (#3039): a target hidden since the
+                // The compare is made on the list the note holds as well as on the one a strip left: a target hidden since the
                 // pull is in the record, so the shorter list would read as the person's edit and send the world's own element out.
                 // On an entry with no order that compare is a set's, so a reorder alone of such a note is held back while a target in it is hidden.
                 const held = heldAt(heldRecord[item.id], knownSeq);

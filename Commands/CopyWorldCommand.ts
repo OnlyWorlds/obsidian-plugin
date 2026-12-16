@@ -266,7 +266,7 @@ export class CopyWorldCommand {
                             return {};
                         }
                         // A link no note answers, or a name matching several types, is left out of the read and copied as nothing: the note
-                        // is still copied, and one notice after the sweep names each (#3061). After every refusal: a refused note is not named.
+                        // is still copied, and one notice after the sweep names each. After every refusal: a refused note is not named.
                         const dropped = droppedLinksOf(parsed);
                         if (dropped) droppedLinkLines.push(droppedLinksLine(`${category} "${parsed.name}"`, dropped, isOldSpanNote(fileContent)));
                         // The fields a trim mark names go with the copy, and the mark with them: the pasted note stays a partial

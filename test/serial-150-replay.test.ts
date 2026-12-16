@@ -134,7 +134,7 @@ test("serial 150 replay: id-tail, unsafe-ids and case-collide through Export as 
 	// names are refused and named, no file is written for them, and every other element is written or refused by the same rule.
 	await refusedByNote("case-collide", collide.refused);
 	// Serial 156: one id under two types is written under none of them. The plugin refuses both notes by id alone before it plans a path
-	// (a person's notes, naming the notes and not the id: the standard's ruling, OW Council #2798), so only the refused cases run here; the
+	// (a person's notes, naming the notes and not the id: the standard's ruling), so only the refused cases run here; the
 	// written ones (one id twice in one type, as last given) are for a writer handed elements, which this export is not.
 	const twice = load("one-id-twice");
 	for (const c of twice.refused as { elements: El[] }[]) {

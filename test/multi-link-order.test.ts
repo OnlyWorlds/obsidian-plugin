@@ -3,7 +3,7 @@
  * file and its two folders the standard's bytes, sha256 prefix held below). A tool that decides whether a list changed compares it
  * place by place, and a writer that reads a list writes it back in the order it read.
  *
- * The plugin's side (#2954): a Save or an Upload sends a reorder alone; an untouched list is still not sent. The held-links record
+ * The plugin's side: a Save or an Upload sends a reorder alone; an untouched list is still not sent. The held-links record
  * keeps the order the note was pulled or saved with beside its sorted ids; an entry an older build wrote has no order, and its
  * field is compared as a set until the next pull or save records one.
  */
