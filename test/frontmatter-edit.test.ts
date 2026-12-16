@@ -344,13 +344,19 @@ test("★ a single link picked again keeps its alias; a different pick replaces 
 	const note = `---\nname: Bob\nid: ${ID}\nlocation: "[[Keats|home]]"\nmood: tense # kept\n---\n\nBob.\n`;
 	const rows = [{ id: KEATS, name: "Keats", file: "Keats" }, { id: OTHER, name: "Mill", file: "Mill" }];
 	const a = await setup(note);
-	await a.linker.writeLink(a.file, single, pickerChange(new Set([KEATS]), rows, new Set([KEATS])));
+	await a.vault.seed("OnlyWorlds/Worlds/W/Elements/Location/Keats.md", `---\nname: Keats\nid: ${KEATS}\n---\n`); // the note the held link answers to
+	const pick = (start: string, id: string) => ({ ...pickerChange(new Set([start]), rows, new Set([id])), picked: rows.find((r) => r.id === id)! });
+	await a.linker.writeLink(a.file, single, pick(KEATS, KEATS));
 	assert.equal(a.vault.contentAt(BOB), note, "the alias was lost on a pick of the same element");
-	await a.linker.writeLink(a.file, single, pickerChange(new Set([KEATS]), rows, new Set([OTHER])));
+	await a.linker.writeLink(a.file, single, pick(KEATS, OTHER));
 	assert.equal(a.vault.contentAt(BOB), note.replace('"[[Keats|home]]"', '"[[Mill]]"'));
 	const b = await setup(note);
 	await b.linker.writeLink(b.file, single, clearChange(new Set(["not-listed-id"])));
 	assert.match(b.vault.contentAt(BOB)!, /^location:\nmood:/m, b.vault.contentAt(BOB));
+	// Clear on a field that is already empty says no change.
+	__notices.length = 0;
+	await b.linker.writeLink(b.file, single, clearChange(new Set(["x"])));
+	assert.ok(__notices.some((n) => /^Location: no change$/.test(n)), __notices.join(" | "));
 });
 
 test("★ the rename listener is registered through the plugin (so it is removed on unload), and ignores a rename the plugin makes itself", async () => {
@@ -408,3 +414,40 @@ test("★ a toggle that changes nothing in the note as it is now writes nothing:
 	await a.linker.writeLink(a.file, choice, { added: [{ id: ANA, name: "Ana", file: "Ana" }], removed: [] });
 	assert.equal(a.vault.contentAt(BOB), flow);
 });
+
+test("★ a single link holding several (the old comma form), picked on one of them, becomes that one, never empty", async () => {
+	const single = { key: "location", label: "Location", multi: false, target: "character", count: 2 };
+	const note = `---\nname: Bob\nid: ${ID}\nlocation: "[[Ana]], [[Vee]]"\nmood: tense # kept\n---\n\nBob.\n`;
+	const { vault, file, linker } = await setup(note);
+	const rows = [{ id: ANA, name: "Ana", file: "Ana" }, { id: VEE, name: "Vee", file: "Vee" }];
+	// Both rows show ticked; the person picks Ana: the change is "Vee removed", the pick is Ana.
+	await linker.writeLink(file, single, { ...pickerChange(new Set([ANA, VEE]), rows, new Set([ANA])), picked: rows[0]! });
+	assert.match(vault.contentAt(BOB)!, /^location: "\[\[Ana\]\]"$/m, vault.contentAt(BOB));
+});
+
+test("★ a single link picked on the row it showed, when the note holds something else now, is written (the pick is compared with the note, not with the picker's start)", async () => {
+	const single = { key: "location", label: "Location", multi: false, target: "character", count: 1 };
+	const { vault, file, linker } = await setup(`---\nname: Bob\nid: ${ID}\nlocation: "[[Vee]]"\n---\n\nBob.\n`);
+	const rows = [{ id: ANA, name: "Ana", file: "Ana" }];
+	await linker.writeLink(file, single, { ...pickerChange(new Set([ANA]), rows, new Set([ANA])), picked: rows[0]! });
+	assert.match(vault.contentAt(BOB)!, /^location: "\[\[Ana\]\]"$/m, vault.contentAt(BOB));
+});
+
+test("★ a toggle on a note whose properties do not parse says it could not edit, never 'no change'", async () => {
+	const bad = "---\nname: Bob\nfriends: [unclosed\n---\n\nBob.\n";
+	const { vault, file, linker } = await setup(bad);
+	__notices.length = 0;
+	await linker.writeLink(file, choice, { added: [], removed: [{ id: VEE, name: "Vee", file: "Vee" }] });
+	assert.equal(vault.contentAt(BOB), bad);
+	assert.ok(__notices.some((n) => /Friends not changed on Bob: its properties could not be edited safely/.test(n)) && !__notices.some((n) => /no change/.test(n)), __notices.join(" | "));
+});
+
+test("★ a ticked link is written with the text Obsidian itself gives the row's note, so two notes of one name stay apart", async () => {
+	const { app, vault, file, linker } = await setup(bobWith('friends:\n  - "[[Ana]]"\n'));
+	const HEROES = "OnlyWorlds/Worlds/W/Elements/Character/Heroes/Vee.md";
+	await vault.seed(HEROES, `---\nname: Vee\nid: ${VEE}\n---\n`);
+	(app.metadataCache as unknown as { fileToLinktext: (f: { path: string }) => string }).fileToLinktext = (f) => (f.path === HEROES ? "Heroes/Vee" : f.path.split("/").pop()!.replace(/\.md$/, ""));
+	await linker.writeLink(file, choice, { added: [{ id: VEE, name: "Vee", file: "Vee", path: HEROES }], removed: [] });
+	assert.match(vault.contentAt(BOB)!, /^ {2}- "\[\[Heroes\/Vee\]\]"$/m, vault.contentAt(BOB));
+});
+

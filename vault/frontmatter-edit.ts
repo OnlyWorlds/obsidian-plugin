@@ -112,10 +112,14 @@ export function pickerValue(
 }
 
 /** A row the picker lists: the element's name, its id, and the file name of its note (what a link to it is written with). */
-export type PickerRow = { name: string; id: string; file?: string };
+export type PickerRow = { name: string; id: string; file?: string; path?: string };
 
-/** What the person did in a picker, against how it opened: the rows they ticked that the field did not hold, and the rows they unticked. */
-export type PickerChange = { added: PickerRow[]; removed: PickerRow[] };
+/**
+ * What the person did in a picker, against how it opened: the rows they ticked that the field did not hold, and the rows they unticked.
+ * A single link's pick says what it is instead: `picked` (the field is to be this row) or `cleared` (the field is to be empty); the
+ * writer compares that with the note as it is when it writes, never with how the picker opened.
+ */
+export type PickerChange = { added: PickerRow[]; removed: PickerRow[]; picked?: PickerRow; cleared?: boolean };
 
 /**
  * What the person did in a picker, read from the picker's own state and nothing else: `start` is the ids the field held when it opened
@@ -141,5 +145,5 @@ export function pickerChange(start: Set<string>, rows: PickerRow[], selected: Se
 
 /** A single link's Clear: every id the field held when the picker opened goes, listed or not (the person pressed Clear on what they saw). */
 export function clearChange(start: Set<string>): PickerChange {
-	return { added: [], removed: [...start].map((id) => ({ id, name: id })) };
+	return { added: [], removed: [...start].map((id) => ({ id, name: id })), cleared: true };
 }

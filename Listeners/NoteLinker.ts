@@ -168,11 +168,18 @@ export class NoteLinker {
 	 *  name (what resolves; its `name` property can differ). A single link is replaced by the chosen one. Nothing toggled is nothing written:
 	 *  a single link the person picked again keeps its alias, and Done with nothing changed leaves the note alone. 3.0.0: link fields render as names. */
 	private async writeLink(file: TFile, choice: LinkFieldChoice, change: PickerChange): Promise<void> {
-		if (change.added.length === 0 && change.removed.length === 0) {
+		const nothing = choice.multi ? change.added.length === 0 && change.removed.length === 0 : !change.picked && !change.cleared;
+		if (nothing) {
 			new Notice(`${choice.label}: no change`);
 			return;
 		}
-		const linkOf = (r: PickerRow) => toWikilink(r.file ?? sanitizeFileName(r.name));
+		// The link text Obsidian itself would write for the row's note from this note (the file name, with the folder when two notes share it),
+		// so it resolves to that note; a row with no note to ask about is written with its file name.
+		const linkOf = (r: PickerRow) => {
+			const f = r.path ? this.app.vault.getAbstractFileByPath(r.path) : null;
+			const text = f instanceof TFile && typeof this.app.metadataCache.fileToLinktext === 'function' ? this.app.metadataCache.fileToLinktext(f, file.path, true) : '';
+			return toWikilink(text || (r.file ?? sanitizeFileName(r.name)));
+		};
 		const added = change.added.map((r) => ({ id: r.id, link: linkOf(r) }));
 		const removed = new Set(change.removed.map((r) => r.id));
 		// THE WRITE RULE: an open editor saved first, then the one key set in its own lines in one process of the note as it is NOW (the
@@ -190,8 +197,22 @@ export class NoteLinker {
 		try {
 		await this.app.vault.process(file, (cur) => {
 			const fm = parse(cur);
-			let value: string | string[] | null = added.length ? added[0].link : null;
-			if (choice.multi) {
+			if (fm === null) {
+				refused = true;
+				return cur;
+			}
+			let value: string | string[] | null = null;
+			if (!choice.multi) {
+				// A single link is the picked row, or empty: compared with what the note holds NOW. The element it already holds is left as it is
+				// (its alias stays); a field holding several (the old comma form) becomes the one picked.
+				const held = this.entriesOf(file, fm[choice.key]);
+				if (change.cleared) {
+					if (held.length === 0) { unchanged = true; return cur; }
+				} else if (change.picked) {
+					if (held.length === 1 && held[0]!.id?.toLowerCase() === change.picked.id.toLowerCase()) { unchanged = true; return cur; }
+					value = linkOf(change.picked);
+				}
+			} else {
 				const entries = this.entriesOf(file, fm?.[choice.key]);
 				const next = pickerValue(entries, removed, added);
 				// What the person toggled changes nothing in the note as it is now (a link already deleted by hand, one already held): left as it is.
@@ -201,7 +222,7 @@ export class NoteLinker {
 				}
 				value = next;
 			}
-			const next = fm === null ? null : setFrontMatterKeyChecked(withoutBom(cur), choice.key, value, parse);
+			const next = setFrontMatterKeyChecked(withoutBom(cur), choice.key, value, parse);
 			if (next === null) {
 				refused = true;
 				return cur;
@@ -222,7 +243,9 @@ export class NoteLinker {
 		}
 		await this.refreshPropertiesView(file);
 		const names = (rows: PickerRow[]) => rows.map((r) => r.name).join(', ');
-		new Notice(`${choice.label}: ${[change.added.length ? `added ${names(change.added)}` : '', change.removed.length ? `removed ${names(change.removed)}` : ''].filter(Boolean).join('; ')}`);
+		new Notice(`${choice.label}: ${choice.multi
+			? [change.added.length ? `added ${names(change.added)}` : '', change.removed.length ? `removed ${names(change.removed)}` : ''].filter(Boolean).join('; ')
+			: change.picked ? change.picked.name : 'cleared'}`);
 	}
 
 	/**
@@ -261,7 +284,7 @@ export class NoteLinker {
 			const id = fm?.id;
 			if (typeof id !== 'string' || id === selfId) continue;
 			const name = typeof fm?.name === 'string' ? fm.name : f.basename;
-			out.push({ name, id, file: f.basename });
+			out.push({ name, id, file: f.basename, path: f.path });
 		}
 		out.sort((a, b) => a.name.localeCompare(b.name));
 		return out;

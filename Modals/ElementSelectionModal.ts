@@ -150,7 +150,7 @@ export class ElementSelectionModal extends Modal {
                 row.addButton((b) =>
                     b.setButtonText(checked ? 'Linked ✓' : 'Set').onClick(() => {
                         this.selectedIds = new Set([element.id]);
-                        this.emitAndClose();
+                        this.emitAndClose({ ...pickerChange(this.startIds, this.elements, this.selectedIds), picked: element });
                     })
                 );
             }
