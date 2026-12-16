@@ -3,39 +3,42 @@ import { applyMobileModal, suppressAutofocus } from './mobile';
 import { CreateElementCommand } from '../Commands/CreateElementCommand';
 import { WorldService } from '../Scripts/WorldService';
 import { CreateElementFromLinkModal } from './CreateElementFromLinkModal';
+import { PickerChange, PickerRow, clearChange, pickerChange } from '../vault/frontmatter-edit';
 
 /**
  * The element picker for Link Elements (3.0.0 rework): a TOGGLE list, not an
  * add-only list. Every element of the target type is shown; already-linked ones
- * start checked. Clicking toggles link/unlink. On Done, the caller receives the
- * FULL desired set (so it can add AND remove). A search box filters long lists.
+ * start checked. Clicking toggles link/unlink. On Done, the caller receives what
+ * was toggled against how the picker opened (the rows added, the rows removed),
+ * never a set to infer it from. A search box filters long lists.
  *
  * Single-link fields behave as a radio: picking one clears the rest and closes.
  * Multi-link fields accumulate; Done confirms the set.
  */
 export class ElementSelectionModal extends Modal {
-    private elements: { name: string; id: string }[];
+    private elements: PickerRow[];
     private elementType: string;
     private fieldName: string;
     private multi: boolean;
     private selectedIds: Set<string>;
-    private onSelect: (selectedElements: { name: string; id: string }[]) => void;
+    private startIds: Set<string>;
+    private onSelect: (change: PickerChange) => void;
     private worldService: WorldService;
     private manifest: PluginManifest;
-    private fetchElements: () => Promise<{ name: string; id: string }[]>;
+    private fetchElements: () => Promise<PickerRow[]>;
     private filter = '';
 
     constructor(
         app: App,
-        elements: { name: string; id: string }[],
+        elements: PickerRow[],
         elementType: string,
         fieldName: string,
         multi: boolean,
         preselectedIds: Set<string>,
-        onSelect: (selectedElements: { name: string; id: string }[]) => void,
+        onSelect: (change: PickerChange) => void,
         worldService: WorldService,
         manifest: PluginManifest,
-        fetchElements: () => Promise<{ name: string; id: string }[]>
+        fetchElements: () => Promise<PickerRow[]>
     ) {
         super(app);
         this.elements = elements;
@@ -43,6 +46,7 @@ export class ElementSelectionModal extends Modal {
         this.fieldName = fieldName;
         this.multi = multi;
         this.selectedIds = new Set(preselectedIds);
+        this.startIds = new Set(preselectedIds);
         this.onSelect = onSelect;
         this.worldService = worldService;
         this.manifest = manifest;
@@ -54,9 +58,8 @@ export class ElementSelectionModal extends Modal {
         applyMobileModal(this);
     }
 
-    private emitAndClose() {
-        const chosen = this.elements.filter((e) => this.selectedIds.has(e.id));
-        this.onSelect(chosen);
+    private emitAndClose(change: PickerChange = pickerChange(this.startIds, this.elements, this.selectedIds)) {
+        this.onSelect(change);
         this.close();
     }
 
@@ -147,7 +150,7 @@ export class ElementSelectionModal extends Modal {
                 row.addButton((b) =>
                     b.setButtonText(checked ? 'Linked ✓' : 'Set').onClick(() => {
                         this.selectedIds = new Set([element.id]);
-                        this.emitAndClose();
+                        this.emitAndClose({ ...pickerChange(this.startIds, this.elements, this.selectedIds), picked: element });
                     })
                 );
             }
@@ -159,7 +162,7 @@ export class ElementSelectionModal extends Modal {
             clear.addButton((b) =>
                 b.setButtonText('Clear link').setWarning().onClick(() => {
                     this.selectedIds = new Set();
-                    this.emitAndClose();
+                    this.emitAndClose(clearChange(this.startIds));
                 })
             );
         }

@@ -20,6 +20,7 @@ import { KNOWN_OF_NOT_SAVED, LAST_KNOWN_NOT_SAVED, isLastKnownId } from '../sync
 import { confirm } from '../Modals/ConfirmModal';
 import { chooseCopy } from '../Modals/ChooseCopyModal';
 import { keepCopy } from '../vault/kept-copy';
+import { asOwnRename } from '../vault/own-renames';
 
 // Define the structure for element data (adapt as needed based on actual fields)
 interface ElementData {
@@ -1034,7 +1035,7 @@ export class SaveElementCommand {
             : await new WorldService(this.app).generateUniqueFileName(folder, name, id);
         const target = normalizePath(`${folder}/${leaf}`);
         try {
-            await this.app.fileManager.renameFile(file, target);
+            await asOwnRename(target, () => this.app.fileManager.renameFile(file, target));
             return leaf.replace(/\.md$/i, '');
         } catch (error) {
             console.error('[OnlyWorlds] Saved, but the note could not be renamed:', error);

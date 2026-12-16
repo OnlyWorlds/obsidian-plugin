@@ -74,7 +74,7 @@ export default class OnlyWorldsPlugin extends Plugin {
         this.worldService = new WorldService(this.app);
         this.registerHandlebarsHelpers();
 
-       this.nameChanger = new NameChanger(this.app);
+       this.nameChanger = new NameChanger(this.app, (ref) => this.registerEvent(ref));
        this.nameChanger.setupNameChangeListener();
         this.noteLinker = new NoteLinker(this.app,  this.worldService, this.manifest);  
 

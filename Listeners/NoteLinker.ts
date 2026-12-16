@@ -6,7 +6,7 @@ import { getCategorySchema, linkEntries, normalizeCategory, splitLinkString, toW
 import { sanitizeFileName } from 'Scripts/WorldService';
 import { categoryFolderType, isInCategoryFolder } from '../vault/category-folder';
 import { flushOpenEditors, parseRawFrontmatter } from '../vault/element-file';
-import { pickerValue, removedInPicker, setFrontMatterKeyChecked, withoutBom } from '../vault/frontmatter-edit';
+import { PickerChange, PickerRow, pickerValue, setFrontMatterKeyChecked, withoutBom } from '../vault/frontmatter-edit';
 
 /**
  * NoteLinker (Phase B — frontmatter).
@@ -124,8 +124,8 @@ export class NoteLinker {
 			choice.label,
 			choice.multi,
 			preselectedIds,
-			// The picker returns the FULL desired set; writeLink applies what the person did to it (removed, added) to the note as it is then.
-			(selected) => void this.writeLink(file, choice, selected, preselectedIds, new Set(elements.map((e) => e.id))),
+			// The picker returns what the person toggled against how it opened; writeLink applies exactly that to the note as it is then.
+			(change) => void this.writeLink(file, choice, change),
 			this.worldService,
 			this.manifest,
 			fetchElements
@@ -164,20 +164,30 @@ export class NoteLinker {
 	}
 
 	/** Apply what the person did in the picker to the field, as the note is when the write happens: the entries it holds stay in their own
-	 *  text and place, those unticked go, those ticked are added as clickable `[[Name]]` wikilinks (target = sanitized name, which matches
-	 *  the element note's on-disk basename so it resolves). A single link is replaced by the chosen one. 3.0.0: link fields render as names. */
-	private async writeLink(
-		file: TFile,
-		choice: LinkFieldChoice,
-		selected: { name: string; id: string }[],
-		preselectedIds: Set<string> = new Set(),
-		offeredIds: Set<string> = preselectedIds
-	): Promise<void> {
-		const chosen = selected.map((e) => ({ id: e.id, link: toWikilink(sanitizeFileName(e.name)) }));
-		const selectedIds = new Set(selected.map((e) => e.id));
-		// Only a link the picker showed ticked and the person unticked goes: what it never lists (a bare id, a note of another type) stays.
-		const removed = removedInPicker(preselectedIds, offeredIds, selectedIds);
-		const added = chosen.filter((c) => !preselectedIds.has(c.id));
+	 *  text and place, those unticked go, those ticked are added as clickable `[[Name]]` wikilinks written with the element note's own file
+	 *  name (what resolves; its `name` property can differ). A single link is replaced by the chosen one. Nothing toggled is nothing written:
+	 *  a single link the person picked again keeps its alias, and Done with nothing changed leaves the note alone. 3.0.0: link fields render as names. */
+	private async writeLink(file: TFile, choice: LinkFieldChoice, change: PickerChange): Promise<void> {
+		const nothing = choice.multi ? change.added.length === 0 && change.removed.length === 0 : !change.picked && !change.cleared;
+		if (nothing) {
+			new Notice(`${choice.label}: no change`);
+			return;
+		}
+		// The file name of the row's note when that already resolves to it from this note (a bare name survives a world's rename and the
+		// move of a counted folder, and is what a pull writes); only when another note answers to the name, the text Obsidian itself gives
+		// (a full path), so the link still reaches the note ticked. A row with no note to ask about is written with its file name.
+		const linkOf = (r: PickerRow) => {
+			const f = r.path ? this.app.vault.getAbstractFileByPath(r.path) : null;
+			let text = '';
+			if (f instanceof TFile) {
+				const dest = this.app.metadataCache.getFirstLinkpathDest(f.basename, file.path);
+				if (dest && dest.path === f.path) text = f.basename;
+				else if (typeof this.app.metadataCache.fileToLinktext === 'function') text = this.app.metadataCache.fileToLinktext(f, file.path, true);
+			}
+			return toWikilink(text || (r.file ?? sanitizeFileName(r.name)));
+		};
+		const added = change.added.map((r) => ({ id: r.id, link: linkOf(r) }));
+		const removed = new Set(change.removed.map((r) => r.id));
 		// THE WRITE RULE: an open editor saved first, then the one key set in its own lines in one process of the note as it is NOW (the
 		// metadata cache the picker opened on lags typing), and the result written only when it reads as the same properties with that key set.
 		try {
@@ -187,17 +197,40 @@ export class NoteLinker {
 			return;
 		}
 		let refused = false;
+		let unchanged = false;
 		// Vault.process hands the raw bytes, a byte-order mark included, which the cache and Vault.read have taken off.
 		const parse = (c: string) => parseRawFrontmatter(withoutBom(c));
 		try {
 		await this.app.vault.process(file, (cur) => {
+			refused = false; // this callback may run again on the note as it is then
+			unchanged = false;
 			const fm = parse(cur);
-			let value: string | string[] | null = chosen.length ? chosen[0].link : null;
-			if (choice.multi) {
-				const entries = this.entriesOf(file, fm?.[choice.key]);
-				value = pickerValue(entries, removed, added);
+			if (fm === null) {
+				refused = true;
+				return cur;
 			}
-			const next = fm === null ? null : setFrontMatterKeyChecked(withoutBom(cur), choice.key, value, parse);
+			let value: string | string[] | null = null;
+			if (!choice.multi) {
+				// A single link is the picked row, or empty: compared with what the note holds NOW. The element it already holds is left as it is
+				// (its alias stays); a field holding several (the old comma form) becomes the one picked.
+				const held = this.entriesOf(file, fm[choice.key]);
+				if (change.cleared) {
+					if (held.length === 0) { unchanged = true; return cur; }
+				} else if (change.picked) {
+					if (held.length === 1 && held[0]!.id?.toLowerCase() === change.picked.id.toLowerCase()) { unchanged = true; return cur; }
+					value = linkOf(change.picked);
+				}
+			} else {
+				const entries = this.entriesOf(file, fm?.[choice.key]);
+				const next = pickerValue(entries, removed, added);
+				// What the person toggled changes nothing in the note as it is now (a link already deleted by hand, one already held): left as it is.
+				if (next.length === entries.length && next.every((v, i) => v === entries[i]!.text)) {
+					unchanged = true;
+					return cur;
+				}
+				value = next;
+			}
+			const next = setFrontMatterKeyChecked(withoutBom(cur), choice.key, value, parse);
 			if (next === null) {
 				refused = true;
 				return cur;
@@ -208,13 +241,19 @@ export class NoteLinker {
 			new Notice(`${choice.label} not changed on ${file.basename}: ${e instanceof Error ? e.message : String(e)}`, 12000);
 			return;
 		}
+		if (unchanged) {
+			new Notice(`${choice.label}: no change`);
+			return;
+		}
 		if (refused) {
 			new Notice(`${choice.label} not changed on ${file.basename}: its properties could not be edited safely (they are not valid YAML, hold that property twice or in two places, or are laid out, or carry a comment inside it, in a way this cannot rewrite one key of). Edit the property by hand.`, 15000);
 			return;
 		}
 		await this.refreshPropertiesView(file);
-		const label = selected.length ? selected.map((e) => e.name).join(', ') : '(none)';
-		new Notice(`${choice.label}: ${label}`);
+		const names = (rows: PickerRow[]) => rows.map((r) => r.name).join(', ');
+		new Notice(`${choice.label}: ${choice.multi
+			? [change.added.length ? `added ${names(change.added)}` : '', change.removed.length ? `removed ${names(change.removed)}` : ''].filter(Boolean).join('; ')
+			: change.picked ? change.picked.name : 'cleared'}`);
 	}
 
 	/**
@@ -241,19 +280,19 @@ export class NoteLinker {
 		worldName: string,
 		target: string,
 		selfId?: string
-	): Promise<{ name: string; id: string }[]> {
+	): Promise<PickerRow[]> {
 		const folder = capitalize(target);
 		const elements = `OnlyWorlds/Worlds/${worldName}/Elements`;
 		const files = this.app.vault
 			.getMarkdownFiles()
 			.filter((f) => isInCategoryFolder(f.path, elements, folder));
-		const out: { name: string; id: string }[] = [];
+		const out: PickerRow[] = [];
 		for (const f of files) {
 			const fm = this.app.metadataCache.getFileCache(f)?.frontmatter;
 			const id = fm?.id;
 			if (typeof id !== 'string' || id === selfId) continue;
 			const name = typeof fm?.name === 'string' ? fm.name : f.basename;
-			out.push({ name, id });
+			out.push({ name, id, file: f.basename, path: f.path });
 		}
 		out.sort((a, b) => a.name.localeCompare(b.name));
 		return out;
