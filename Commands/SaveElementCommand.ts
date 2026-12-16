@@ -688,7 +688,7 @@ export class SaveElementCommand {
         // read took off a `###` or fence line (a note from before the escape
         // holds `\### x` as typed) keeps the server's value (the keeper's
         // amendment to items 1 and 3).
-        // A lens's note the person removed since the pull goes out as its key with null (keel #717: a note leaves only so); worked out
+        // A lens's note the person removed since the pull goes out as its key with null (a note leaves only so); worked out
         // against the keys the note held when it was pulled or saved, never against the world's now. No record: no null.
         // Only with the number the save sends as If-Match (a note with none has no pulled copy to compare with), and only for a key the world still holds.
         const worldNoteKeys = noteKeysOf(current?.x_lens) ?? [];
@@ -706,7 +706,7 @@ export class SaveElementCommand {
         const unorderedKeys = new Set(unordered);
         // The links a landed save records at the number it leaves the note at: what the note holds, less every link that did not
         // travel; never the server's answer. No number recorded: no entry.
-        // A field held back above was not sent, so it keeps the baseline the note was pulled or saved with, a link left out of ANOTHER field in it too (#3040):
+        // A field held back above was not sent, so it keeps the baseline the note was pulled or saved with, a link left out of ANOTHER field in it too:
         // only the fields that were sent or left to the second pass are cut by the left-out ids.
         // An id the entry (at this very number) held and the reader's copy lacks is still the world's: not deleted (a delete moves the
         // number), so hidden or out of view, and keel puts it back. The entry keeps it in a field the write SENT, appended

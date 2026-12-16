@@ -1,5 +1,5 @@
 /**
- * The picker and the rename listener write one key through the plugin's one writer, and the picker applies what the person did (#3066).
+ * The picker and the rename listener write one key through the plugin's one writer, and the picker applies what the person did.
  *
  * `processFrontMatter` is forbidden on an element note (THE WRITE RULE): it can leave blank lines above the `---`, and a block not at
  * byte 0 stops being front matter. The Link elements picker and the rename listener used it. They now set the one key's lines in
@@ -312,7 +312,7 @@ test("★ the rename listener sets a name only if it still tracked the old file 
 	assert.equal(vault.contentAt(`${dir}Eli.md`), `---\nname: 1066\nid: ${ID}\n---\n`);
 });
 
-// --- #3069: the modal's own toggles, the file name, nothing toggled, the rename listener's own renames --------------------------------
+// --- the modal's own toggles, the file name, nothing toggled, the rename listener's own renames --------------------------------
 
 test("★ a ticked link is written with the element note's FILE name, not its name property (the file is what resolves)", async () => {
 	const { vault, file, linker } = await setup(bobWith('friends:\n  - "[[Ana]]"\n'));

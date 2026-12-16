@@ -1,5 +1,5 @@
 /**
- * The plugin names itself to keel (OW Obsidian #2811; Keel #2810 counts worlds written by a client
+ * The plugin names itself to keel (the server counts worlds written by a client
  * that is not ours, and an unnamed client reads as a stranger's tool). Every request V2Client sends
  * carries `X-OW-Client: obsidian`: the name is the client's claim about itself, lower case letters,
  * digits and hyphens, 1 to 32 characters, no version (keel's rule). Header only: no permission and

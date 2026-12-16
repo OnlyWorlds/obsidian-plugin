@@ -1,7 +1,7 @@
 /**
  * The notes of a lens a reader was served: PURE logic, NO Obsidian imports (unit-tested under `npm test`).
  *
- * keel #717 (D361, 2026-12-07): a Construct's `x_lens.notes` keeps every note a write leaves out; a note leaves only when a write
+ * The ruling of 2026-12-07 (D361): a Construct's `x_lens.notes` keeps every note a write leaves out; a note leaves only when a write
  * names its key with null. The rule for a tool: send null only for a note you were served and your person removed, worked out
  * against what you read, never against the world's current state (a note that came into view or was added since the pull was
  * never the person's to remove). So the plugin keeps, per lens, the keys of the notes its note held when it was last pulled or

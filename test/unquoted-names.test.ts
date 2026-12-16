@@ -1,5 +1,5 @@
 /**
- * An unquoted [[Name]] whose name YAML reads as another type, and one in a tool's own property (#3063, items 1 and 4).
+ * An unquoted [[Name]] whose name YAML reads as another type, and one in a tool's own property.
  *
  * `[[1066]]`, `[[true]]`, `[[2024-01-01]]` and `[[Null]]` are notes named so; YAML reads each as a list of a list holding a number, a
  * boolean, a date or null. They were left out unnamed, and the null one read as "no link" and cleared the world's link. A link in a

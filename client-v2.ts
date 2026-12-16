@@ -153,7 +153,7 @@ export function bulkSlotWhy(r: { status?: unknown; error?: { code?: unknown; mes
 /**
  * The name the plugin gives keel in `X-OW-Client` on every request (keel's rule: lower case letters, digits and hyphens, 1 to 32, no version).
  * It is the client's claim about itself, not proof, and changes no permission and no door; keel counts worlds written by a client that is not
- * ours (Keel #2810), so an unnamed plugin would read as a stranger's tool.
+ * ours, so an unnamed plugin would read as a stranger's tool.
  */
 export const CLIENT_NAME = "obsidian";
 

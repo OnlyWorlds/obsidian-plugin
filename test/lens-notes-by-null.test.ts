@@ -1,5 +1,5 @@
 /**
- * keel #717 (D361, 2026-12-07): a Construct's `x_lens.notes` keeps every note a write leaves out; a note leaves only when a write
+ * The ruling of 2026-12-07 (D361): a Construct's `x_lens.notes` keeps every note a write leaves out; a note leaves only when a write
  * names its key with null. The plugin's side: the hold on a trimmed lens's whole `x_lens` is gone (the keys of a
  * lens the mark names `notes` for are sent as the note holds them), and a Save sends a null for each note it was served at the pull
  * (`.ow-lens-notes.json`) that its note no longer holds. A lens with no record sends no null; Upload sends none.

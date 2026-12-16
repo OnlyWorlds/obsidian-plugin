@@ -236,7 +236,7 @@ test("★ trap 5: a link left out as deleted is not recorded, and the shorter li
 	assert.deepEqual((await readJson(r.app, HELD_PATH))[ANA], at(6, { friends: [VEE] }), "Dee never travelled: not recorded; the entry had no order and the world holds a link the note was not shown: none recorded");
 });
 
-test("★ Save (#3040): a field held back keeps its whole record when another field's link is left out", async () => {
+test("★ Save: a field held back keeps its whole record when another field's link is left out", async () => {
 	// friends holds Vee and Dee as pulled (held back); rivals names Dee, hidden from this reader since (hiding moves no change number): Dee is left out of rivals only.
 	const rivals = (...names: string[]) => `rivals:\n${names.map((n) => `  - "[[${n}]]"\n`).join("")}`;
 	const r = await harnessSave({
@@ -413,7 +413,7 @@ test("★ Upload trap 5: a link stripped as deleted is not recorded and the shor
 	assert.ok(!(LOC in r.heldRecord), JSON.stringify(r.heldRecord));
 });
 
-test("★ Upload (#3039): a link field the note holds as it was pulled is held back though a target in it is hidden now; the strip is of what is sent", async () => {
+test("★ Upload: a link field the note holds as it was pulled is held back though a target in it is hidden now; the strip is of what is sent", async () => {
 	const hiddenVee = { op: "delete", type: "character", id: VEE, change_seq: 6, reason: "hidden" };
 	for (const [label, record] of [["with an order", atO(5, { friends: [VEE, WEN] })], ["an older entry, sorted only", at(5, { friends: [VEE, WEN].sort() })]] as const) {
 		const r = await harnessUpload({
