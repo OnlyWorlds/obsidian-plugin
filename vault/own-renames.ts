@@ -7,12 +7,13 @@
 const own = new Set<string>();
 
 /** Run `fn` (the rename call) with `newPath` marked as the plugin's own rename; the mark is gone when it ends, however it ends. */
-export async function asOwnRename<T>(newPath: string, fn: () => Promise<T>): Promise<T> {
-	own.add(newPath);
+export async function asOwnRename<T>(newPath: string | string[], fn: () => Promise<T>): Promise<T> {
+	const paths = Array.isArray(newPath) ? newPath : [newPath]; // the path as given and as Obsidian normalizes it
+	for (const p of paths) own.add(p);
 	try {
 		return await fn();
 	} finally {
-		own.delete(newPath);
+		for (const p of paths) own.delete(p);
 	}
 }
 

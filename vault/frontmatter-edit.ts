@@ -143,7 +143,7 @@ export function pickerChange(start: Set<string>, rows: PickerRow[], selected: Se
 	return { added, removed };
 }
 
-/** A single link's Clear: every id the field held when the picker opened goes, listed or not (the person pressed Clear on what they saw). */
+/** A single link's Clear: the field is to be empty, whatever it holds when the write happens (the person pressed Clear on what they saw); `removed` names what the picker opened with, for the notice. */
 export function clearChange(start: Set<string>): PickerChange {
 	return { added: [], removed: [...start].map((id) => ({ id, name: id })), cleared: true };
 }

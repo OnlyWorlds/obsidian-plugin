@@ -442,12 +442,18 @@ test("★ a toggle on a note whose properties do not parse says it could not edi
 	assert.ok(__notices.some((n) => /Friends not changed on Bob: its properties could not be edited safely/.test(n)) && !__notices.some((n) => /no change/.test(n)), __notices.join(" | "));
 });
 
-test("★ a ticked link is written with the text Obsidian itself gives the row's note, so two notes of one name stay apart", async () => {
+test("★ a ticked link is the bare file name when it resolves to the row's note, and the text Obsidian gives only when another note answers to the name", async () => {
 	const { app, vault, file, linker } = await setup(bobWith('friends:\n  - "[[Ana]]"\n'));
 	const HEROES = "OnlyWorlds/Worlds/W/Elements/Character/Heroes/Vee.md";
-	await vault.seed(HEROES, `---\nname: Vee\nid: ${VEE}\n---\n`);
-	(app.metadataCache as unknown as { fileToLinktext: (f: { path: string }) => string }).fileToLinktext = (f) => (f.path === HEROES ? "Heroes/Vee" : f.path.split("/").pop()!.replace(/\.md$/, ""));
-	await linker.writeLink(file, choice, { added: [{ id: VEE, name: "Vee", file: "Vee", path: HEROES }], removed: [] });
-	assert.match(vault.contentAt(BOB)!, /^ {2}- "\[\[Heroes\/Vee\]\]"$/m, vault.contentAt(BOB));
+	const OTHER = "OnlyWorlds/Worlds/W/Elements/Character/Vee.md"; // setup seeded this one
+	await vault.seed(HEROES, `---\nname: Vee\nid: 019e0000-0000-7000-8000-0000000007d1\n---\n`);
+	const mc = app.metadataCache as unknown as { fileToLinktext: (f: { path: string }) => string; getFirstLinkpathDest: (n: string, s: string) => { path: string } | null };
+	mc.fileToLinktext = (f) => f.path.replace(/\.md$/, ""); // what Obsidian gives for a name that is not unique: the full path, no extension
+	const real = mc.getFirstLinkpathDest.bind(mc);
+	mc.getFirstLinkpathDest = (n, s) => (n === "Vee" ? { path: OTHER } : real(n, s)); // "Vee" answers to the note in the type folder
+	await linker.writeLink(file, choice, { added: [{ id: "019e0000-0000-7000-8000-0000000007d1", name: "Vee", file: "Vee", path: HEROES }], removed: [] });
+	assert.match(vault.contentAt(BOB)!, new RegExp(`^ {2}- "\\[\\[${HEROES.replace(/\.md$/, "").replace(/\//g, "\\/")}\\]\\]"$`, "m"), vault.contentAt(BOB));
+	// The row whose bare name does resolve to its own note is written bare.
+	await linker.writeLink(file, choice, { added: [{ id: VEE, name: "Vee", file: "Vee", path: OTHER }], removed: [] });
+	assert.match(vault.contentAt(BOB)!, /^ {2}- "\[\[Vee\]\]"$/m, vault.contentAt(BOB));
 });
-

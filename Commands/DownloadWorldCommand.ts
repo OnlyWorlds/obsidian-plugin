@@ -888,7 +888,7 @@ export class DownloadWorldCommand {
                     try {
                         const existingFile = this.app.vault.getAbstractFileByPath(plan.renameFrom);
                         if (existingFile) {
-                            await asOwnRename(normalizePath(notePath), () => this.app.fileManager.renameFile(existingFile, notePath));
+                            await asOwnRename([notePath, normalizePath(notePath)], () => this.app.fileManager.renameFile(existingFile, notePath));
                         } else {
                             notePath = plan.renameFrom;
                         }

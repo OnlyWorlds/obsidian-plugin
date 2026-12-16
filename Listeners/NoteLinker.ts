@@ -173,11 +173,17 @@ export class NoteLinker {
 			new Notice(`${choice.label}: no change`);
 			return;
 		}
-		// The link text Obsidian itself would write for the row's note from this note (the file name, with the folder when two notes share it),
-		// so it resolves to that note; a row with no note to ask about is written with its file name.
+		// The file name of the row's note when that already resolves to it from this note (a bare name survives a world's rename and the
+		// move of a counted folder, and is what a pull writes); only when another note answers to the name, the text Obsidian itself gives
+		// (a full path), so the link still reaches the note ticked. A row with no note to ask about is written with its file name.
 		const linkOf = (r: PickerRow) => {
 			const f = r.path ? this.app.vault.getAbstractFileByPath(r.path) : null;
-			const text = f instanceof TFile && typeof this.app.metadataCache.fileToLinktext === 'function' ? this.app.metadataCache.fileToLinktext(f, file.path, true) : '';
+			let text = '';
+			if (f instanceof TFile) {
+				const dest = this.app.metadataCache.getFirstLinkpathDest(f.basename, file.path);
+				if (dest && dest.path === f.path) text = f.basename;
+				else if (typeof this.app.metadataCache.fileToLinktext === 'function') text = this.app.metadataCache.fileToLinktext(f, file.path, true);
+			}
 			return toWikilink(text || (r.file ?? sanitizeFileName(r.name)));
 		};
 		const added = change.added.map((r) => ({ id: r.id, link: linkOf(r) }));
@@ -196,6 +202,8 @@ export class NoteLinker {
 		const parse = (c: string) => parseRawFrontmatter(withoutBom(c));
 		try {
 		await this.app.vault.process(file, (cur) => {
+			refused = false; // this callback may run again on the note as it is then
+			unchanged = false;
 			const fm = parse(cur);
 			if (fm === null) {
 				refused = true;
