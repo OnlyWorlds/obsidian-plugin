@@ -307,6 +307,11 @@ export default class OnlyWorldsPlugin extends Plugin {
       name: 'Import OnlyWorlds folder',
       callback: () => importFolderCommand.execute(),
   });
+    this.addCommand({
+      id: 'import-onlyworlds-world-file',
+      name: 'Import OnlyWorlds world file (.owworld)',
+      callback: () => importFolderCommand.executeWorldFile(),
+  });
 
 
     // Type folders carry no count (the profile's
