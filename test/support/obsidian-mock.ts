@@ -96,10 +96,17 @@ export class TFolder extends TAbstractFile {
 
 export const __notices: string[] = [];
 export class Notice {
+	private text: string;
 	constructor(msg: unknown) {
-		__notices.push(String(msg));
+		this.text = String(msg);
+		__notices.push(this.text);
+	}
+	hide(): void {
+		__hidden.push(this.text);
 	}
 }
+/** The text of each notice the code hid, in the order it hid them. */
+export const __hidden: string[] = [];
 export const __modals: Modal[] = [];
 export class Modal {
 	contentEl = { empty(): void {}, createEl: () => ({ createEl: () => ({}), style: {} }) };

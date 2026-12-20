@@ -16,8 +16,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { App } from "obsidian";
 import { OwWorldFileError, readWorldFile, writeWorldFile } from "@onlyworlds/sdk";
-import { makeApp, __modals, __notices, type MockVault } from "./support/obsidian-mock";
-import { ImportFolderCommand } from "../Commands/ImportFolderCommand";
+import { makeApp, __hidden, __modals, __notices, type MockVault } from "./support/obsidian-mock";
+import { ImportFolderCommand, LEFT_OUT_NAMED, READING_NOTICE_BYTES } from "../Commands/ImportFolderCommand";
 import { readWorldFileParts, worldFileRefusal } from "../vault/world-file-import";
 import { readFolderSidecar } from "../vault/folder-sidecar";
 import { readWorldIdMarker } from "../vault/world-id-marker";
@@ -249,4 +249,55 @@ test("a picked file that cannot be read (a sync service's placeholder, a phone's
 	assert.match(__notices.join("\n"), /^Nothing was imported: saltmere\.owworld could not be read \(not downloaded\)\.$/m);
 	assert.equal((await everything(vault)).size, 0);
 	assert.equal(__modals.length, 0);
+});
+
+test("a large picked file shows a notice while it unpacks and hides it after; a small one shows none", async () => {
+	const big = storedZip([
+		["big/world.json", enc(JSON.stringify({ id: SALTMERE_ID, name: "Big" }))],
+		["big/elements/character/mara.json", enc(JSON.stringify({ id: MARA, type: "character", name: "Mara" }))],
+		["big/media/huge.bin", new Uint8Array(READING_NOTICE_BYTES + 1)],
+	]);
+	const cmd = (app: App) => new ImportFolderCommand(app) as unknown as { readAndImport(n: string, r: () => Promise<Uint8Array>): Promise<void> };
+	for (const [bytes, name, shown] of [[big, "big.owworld", true], [fixture("front/saltmere.owworld", SALTMERE_SHA), "saltmere.owworld", false]] as const) {
+		const { app } = makeApp();
+		__notices.length = 0;
+		__hidden.length = 0;
+		__modals.length = 0;
+		await cmd(app).readAndImport(name, async () => bytes);
+		assert.equal(report().failed.length, 0);
+		assert.equal(__notices.includes(`Reading ${name}…`), shown, `${name}: ${__notices.join(" | ")}`);
+		assert.deepEqual(__hidden, shown ? [`Reading ${name}…`] : [], `${name}: the reading notice was left up`);
+	}
+});
+
+test("the left-out line names the first entries and counts the rest", async () => {
+	const strays: [string, Uint8Array][] = Array.from({ length: LEFT_OUT_NAMED + 4 }, (_, i) => [`many/elements/character/m${String(i).padStart(2, "0")}.json.meta`, enc("x")]);
+	const bytes = storedZip([
+		["many/world.json", enc(JSON.stringify({ id: SALTMERE_ID, name: "Many" }))],
+		["many/elements/character/mara.json", enc(JSON.stringify({ id: MARA, type: "character", name: "Mara" }))],
+		...strays,
+	]);
+	const { app } = makeApp();
+	__modals.length = 0;
+	await importFile(app, bytes);
+	const line = report().leftOut ?? "";
+	const names = strays.slice(0, LEFT_OUT_NAMED).map(([p]) => p.slice("many/".length));
+	assert.equal(line, `Not brought in (the import reads world.json, elements/, spatial/ and records/): ${names.join(", ")}, and 4 more`);
+	// One past the cap is named, not counted: "and 1 more" would be longer than the name.
+	const one = storedZip([["one/world.json", enc(JSON.stringify({ id: SALTMERE_ID, name: "One" }))], ["one/elements/character/mara.json", enc(JSON.stringify({ id: MARA, type: "character", name: "Mara" }))], ...strays.slice(0, LEFT_OUT_NAMED + 1).map(([p, d]) => [p.replace("many/", "one/"), d] as [string, Uint8Array])]);
+	const second = makeApp();
+	__modals.length = 0;
+	await importFile(second.app, one);
+	assert.ok(!/ more$/.test(report().leftOut ?? ""), report().leftOut ?? "");
+});
+
+test("a vault file picked in the dialog that is gone by then says so and writes nothing", async () => {
+	const { app, vault } = makeApp();
+	__notices.length = 0;
+	__modals.length = 0;
+	await new ImportFolderCommand(app).executeWorldFile();
+	const picker = __modals.pop() as unknown as { onPickVault(p: string): Promise<void> };
+	await picker.onPickVault("Downloads/gone.owworld");
+	assert.match(__notices.join("\n"), /^Nothing was imported: Downloads\/gone\.owworld is no longer in the vault\.$/m);
+	assert.equal((await everything(vault)).size, 0);
 });

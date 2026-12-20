@@ -25,6 +25,11 @@ import {
 /** A note in the target world's folder that holds an id, the id, and whether it was read from the disk (else the metadata cache). */
 type HeldNote = { file: TFile; id: string; onDisk: boolean };
 
+/** A picked world file this large (compressed) gets a notice while it unpacks. */
+export const READING_NOTICE_BYTES = 8 * 1024 * 1024;
+/** How many entries the report's left-out line names before "and N more". */
+export const LEFT_OUT_NAMED = 8;
+
 /**
  * Where an import reads a world from: a folder in the vault, or a world file's entries (`.owworld`). Both are read
  * by one import, so a world arrives the same way from either.
@@ -169,9 +174,18 @@ export class ImportFolderCommand {
 			new Notice(`Nothing was imported: ${name} could not be read (${e instanceof Error ? e.message : String(e)}).`, 12000);
 			return;
 		}
-		// A large file takes a moment to unpack, on a phone most: say what is happening.
-		if (bytes.length > 8 * 1024 * 1024) new Notice(`Reading ${name}…`, 4000);
-		await this.importWorldFile(bytes, name);
+		// A large file takes a moment to unpack, on a phone most: say what is happening. The unpack is synchronous, so
+		// the notice gets a frame to paint before it starts, and stays until the import has finished.
+		if (bytes.length <= READING_NOTICE_BYTES) return this.importWorldFile(bytes, name);
+		const reading = new Notice(`Reading ${name}…`, 0);
+		await new Promise<void>((done) =>
+			typeof requestAnimationFrame === "function" ? requestAnimationFrame(() => window.setTimeout(done, 0)) : window.setTimeout(done, 0)
+		);
+		try {
+			await this.importWorldFile(bytes, name);
+		} finally {
+			reading.hide();
+		}
 	}
 
 	/**
@@ -450,7 +464,8 @@ export class ImportFolderCommand {
 		}
 
 		const records = await this.importRecords(src, targetWorld);
-		const leftOut = src.leftOut.length > 0 ? `Not brought in (the import reads world.json, elements/, spatial/ and records/): ${src.leftOut.join(", ")}` : null;
+		const named = src.leftOut.length > LEFT_OUT_NAMED + 1 ? [...src.leftOut.slice(0, LEFT_OUT_NAMED), `and ${src.leftOut.length - LEFT_OUT_NAMED} more`] : src.leftOut;
+		const leftOut = src.leftOut.length > 0 ? `Not brought in (the import reads world.json, elements/, spatial/ and records/): ${named.join(", ")}` : null;
 
 		new ImportReportModal(this.app, targetWorld, { ...result, records, leftOut }).open();
 	}
