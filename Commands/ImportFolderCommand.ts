@@ -1,4 +1,4 @@
-import { App, Modal, Notice, Setting, TFile, normalizePath } from "obsidian";
+import { App, Modal, Notice, Platform, Setting, TFile, normalizePath } from "obsidian";
 import { ownFrontmatterId, pickNoteForId, writeElement } from "../vault/element-file";
 import { mayBeElementNote } from "../vault/category-folder";
 import { recordHeldLinks } from "../vault/held-links";
@@ -10,7 +10,9 @@ import { readFolderSidecar, writeFolderSidecar } from "../vault/folder-sidecar";
 import { renderWorldMd, worldJsonToKeep } from "../vault/world-json";
 import { safeWorldFolderName } from "../vault/world-name";
 import { readRecordsTree, worldRecordsRoot, writeRecordFiles } from "../vault/records-store";
-import { RECORDS_DIR } from "../vault/records";
+import { RECORDS_DIR, type RecordFile } from "../vault/records";
+import { readWorldFileParts, worldFileRefusal } from "../vault/world-file-import";
+import { applyMobileModal } from "../Modals/mobile";
 import {
 	parseFolderElementBody,
 	typeFromFolderPath,
@@ -22,6 +24,41 @@ import {
 
 /** A note in the target world's folder that holds an id, the id, and whether it was read from the disk (else the metadata cache). */
 type HeldNote = { file: TFile; id: string; onDisk: boolean };
+
+/** A picked world file this large (compressed) gets a notice while it unpacks. */
+export const READING_NOTICE_BYTES = 8 * 1024 * 1024;
+/** How many stray files under elements/ and spatial/ the report's left-out line names before it counts the rest. */
+export const LEFT_OUT_NAMED = 8;
+
+/**
+ * The left-out line's names: every folder and root file by name (there are few, and a `media/` is what a person
+ * looks for), then the stray files under elements/ and spatial/, the first few by path and the rest counted.
+ */
+export function leftOutNames(leftOut: string[]): string[] {
+	const inRead = (p: string) => p.startsWith("elements/") || p.startsWith("spatial/");
+	const strays = leftOut.filter(inRead);
+	const named = strays.length > LEFT_OUT_NAMED + 1 ? [...strays.slice(0, LEFT_OUT_NAMED), `${strays.length - LEFT_OUT_NAMED} more under elements/ or spatial/`] : strays;
+	return [...leftOut.filter((p) => !inRead(p)), ...named];
+}
+
+/**
+ * Where an import reads a world from: a folder in the vault, or a world file's entries (`.owworld`). Both are read
+ * by one import, so a world arrives the same way from either.
+ */
+interface ImportSource {
+	/** How the report names one of its files (`rel` is relative to the world's folder). */
+	where(rel: string): string;
+	/** world.json's text; null when there is none. */
+	worldJson(): Promise<string | null>;
+	/** The element files under elements/ and the legacy spatial/. */
+	elements(): { rel: string; read: () => Promise<string> }[];
+	/** Whether it has a records/. */
+	hasRecords(): Promise<boolean>;
+	/** records/ byte for byte, and the names of entries left out as links to other places on the disk. Throws a cause. */
+	records(): Promise<{ files: RecordFile[]; links: string[] }>;
+	/** What the source held that the import does not read (a world file's media/, a tool's dot-folder), for the report. */
+	leftOut: string[];
+}
 
 /**
  * Import OnlyWorlds folder (S9 Phase C / Rail 2).
@@ -121,17 +158,101 @@ export class ImportFolderCommand {
 		return out;
 	}
 
-	private async importFolder(dir: string): Promise<void> {
-		// 1. world.json — identity + name (R1a).
-		const worldJsonPath = normalizePath(`${dir}/world.json`);
-		const worldFile = this.app.vault.getAbstractFileByPath(worldJsonPath);
-		if (!(worldFile instanceof TFile)) {
-			new Notice("world.json not found in the selected folder.");
+	/** The world file command: pick a `.owworld` (in the vault, or anywhere through the system's picker) and import it. */
+	async executeWorldFile(): Promise<void> {
+		const inVault = this.app.vault.getFiles().filter((f) => f.extension === "owworld").map((f) => f.path).sort();
+		new WorldFilePickModal(
+			this.app,
+			inVault,
+			async (path) => {
+				const file = this.app.vault.getAbstractFileByPath(path);
+				if (!(file instanceof TFile)) {
+					new Notice(`Nothing was imported: ${path} is no longer in the vault.`, 10000);
+					return;
+				}
+				await this.readAndImport(file.name, async () => new Uint8Array(await this.app.vault.readBinary(file)));
+			},
+			async (file) => this.readAndImport(file.name, async () => new Uint8Array(await file.arrayBuffer()))
+		).open();
+	}
+
+	/** Read a picked file's bytes, then import them; a read that fails (a file a sync service has not downloaded, a phone's provider) says so. */
+	async readAndImport(name: string, read: () => Promise<Uint8Array>): Promise<void> {
+		let bytes: Uint8Array;
+		try {
+			bytes = await read();
+		} catch (e) {
+			new Notice(`Nothing was imported: ${name} could not be read (${e instanceof Error ? e.message : String(e)}).`, 12000);
 			return;
 		}
+		// A large file takes a moment to unpack, on a phone most: say what is happening. The unpack is synchronous, so
+		// the notice gets a moment to paint before it starts (a timer, not a frame: a frame waits while the window is
+		// hidden), and stays until the import has finished.
+		if (bytes.length <= READING_NOTICE_BYTES) return this.importWorldFile(bytes, name);
+		const reading = new Notice(`Reading ${name}…`, 0);
+		await new Promise<void>((done) => window.setTimeout(done, 50));
+		try {
+			await this.importWorldFile(bytes, name);
+		} finally {
+			reading.hide();
+		}
+	}
+
+	/**
+	 * A world file's bytes, read by the SDK's reader (vault/world-file-import.ts) and imported exactly as a folder
+	 * is: the same checks, the same notes, records/ the same way. A refused file writes nothing.
+	 */
+	async importWorldFile(bytes: Uint8Array, label: string): Promise<void> {
+		let parts;
+		try {
+			parts = readWorldFileParts(bytes);
+		} catch (e) {
+			new Notice(`Nothing was imported: ${worldFileRefusal(e)}.`, 12000);
+			return;
+		}
+		const { worldJson, elements, records, leftOut } = parts;
+		await this.importFrom({
+			where: (rel) => `${label}: ${rel}`,
+			worldJson: async () => worldJson,
+			elements: () => elements.map((el) => ({ rel: el.rel, read: async () => el.text })),
+			hasRecords: async () => records.length > 0,
+			records: async () => ({ files: records, links: [] }),
+			leftOut,
+		});
+	}
+
+	private async importFolder(dir: string): Promise<void> {
+		const source = normalizePath(`${dir}/${RECORDS_DIR}`);
+		await this.importFrom({
+			where: (rel) => `${dir}/${rel}`,
+			worldJson: async () => {
+				const worldFile = this.app.vault.getAbstractFileByPath(normalizePath(`${dir}/world.json`));
+				return worldFile instanceof TFile ? this.app.vault.read(worldFile) : null;
+			},
+			elements: () =>
+				this.app.vault
+					.getFiles()
+					.filter((f) => isFolderElementFile(f, dir))
+					.map((f) => ({ rel: f.path.slice(dir.length + 1), read: () => this.app.vault.read(f) })),
+			hasRecords: () => this.app.vault.adapter.exists(source),
+			records: async () => {
+				const links: string[] = [];
+				const files = await readRecordsTree(this.app, source, links);
+				return { files, links: links.map((l) => (l === source ? "records/ itself" : l.slice(source.length + 1))) };
+			},
+			leftOut: [],
+		});
+	}
+
+	private async importFrom(src: ImportSource): Promise<void> {
+		// 1. world.json — identity + name (R1a).
 		let worldMeta: Record<string, unknown>;
 		try {
-			const text = await this.app.vault.read(worldFile);
+			const text = await src.worldJson();
+			if (text === null) {
+				new Notice("world.json not found in the selected folder.");
+				return;
+			}
 			if (textTooDeep(text)) {
 				new Notice("world.json nests more than 200 levels deep, so nothing was imported.", 8000);
 				return;
@@ -166,9 +287,9 @@ export class ImportFolderCommand {
 
 		// 3. Collect element JSON files under elements/ and the legacy spatial/
 		//    (spec §4: a reader SHOULD accept both; identity is the id inside).
-		const elementFiles = this.app.vault.getFiles().filter((f) => isFolderElementFile(f, dir));
+		const elementFiles = src.elements();
 		if (elementFiles.length === 0) {
-			new Notice("The folder contains no element JSON files (elements/ or spatial/).");
+			new Notice("No element JSON files found (elements/ or spatial/), so nothing was imported.");
 			return;
 		}
 
@@ -188,23 +309,23 @@ export class ImportFolderCommand {
 			return ae !== be ? ae : a < b;
 		};
 		for (const file of elementFiles) {
+			const rel = file.rel; // relative to the world's folder
 			try {
-				const text = await this.app.vault.read(file);
+				const text = await file.read();
 				if (textTooDeep(text)) {
-					failed.push({ path: file.path, reason: "nested more than 200 levels deep, so not read" });
+					failed.push({ path: src.where(rel), reason: "nested more than 200 levels deep, so not read" });
 					continue;
 				}
 				const json = JSON.parse(text) as Record<string, unknown>;
 				// Fallback type from the file's place: elements/<type>/file, or a
 				// flat elements/<type>_<slug>.json. A declared
 				// `type` in the body wins (spec §4).
-				const rel = file.path.slice(dir.length + 1); // strip "<dir>/"
 				const { type, payload, carried } = parseFolderElementBody(json, typeFromFolderPath(rel) ?? "");
 				// An unknown type would be filed under a folder named after it
 				// (mark 4: `Character_twin-01.json/`), its links left as uuids.
 				if (!getCategorySchema(type)) {
 					failed.push({
-						path: file.path,
+						path: src.where(rel),
 						reason: type
 							? `unknown element type "${type}"`
 							: "no element type: put the file under elements/<type>/ or give it a type",
@@ -214,7 +335,7 @@ export class ImportFolderCommand {
 				const id = payload.id;
 				const name = payload.name;
 				if (!isUuid(id) || typeof name !== "string") {
-					failed.push({ path: file.path, reason: "missing valid id or name" });
+					failed.push({ path: src.where(rel), reason: "missing valid id or name" });
 					continue;
 				}
 				const slot = slotById.get(id);
@@ -232,11 +353,11 @@ export class ImportFolderCommand {
 				}
 				idIndex.set(id, { id, name, type });
 			} catch (e) {
-				failed.push({ path: file.path, reason: e instanceof Error ? e.message : String(e) });
+				failed.push({ path: src.where(rel), reason: e instanceof Error ? e.message : String(e) });
 			}
 		}
 		if (parsed.length === 0) {
-			new Notice("Import aborted — no readable elements in the folder.");
+			new Notice("Import aborted — no readable elements.");
 			return;
 		}
 
@@ -352,9 +473,10 @@ export class ImportFolderCommand {
 			await writeFolderSidecar(this.app, targetWorld, sidecar);
 		}
 
-		const records = await this.importRecords(dir, targetWorld);
+		const records = await this.importRecords(src, targetWorld);
+		const leftOut = src.leftOut.length > 0 ? `Not brought in (the import reads world.json, elements/, spatial/ and records/): ${leftOutNames(src.leftOut).join(", ")}` : null;
 
-		new ImportReportModal(this.app, targetWorld, { ...result, records }).open();
+		new ImportReportModal(this.app, targetWorld, { ...result, records, leftOut }).open();
 	}
 
 	/**
@@ -365,19 +487,17 @@ export class ImportFolderCommand {
 	 * before) and holds no `records/` yet: a re-import never overwrites the
 	 * records the vault holds, and never mixes two copies. The report's line.
 	 */
-	private async importRecords(dir: string, world: string): Promise<string | null> {
-		const source = normalizePath(`${dir}/${RECORDS_DIR}`);
-		if (!(await this.app.vault.adapter.exists(source))) return null;
+	private async importRecords(src: ImportSource, world: string): Promise<string | null> {
+		if (!(await src.hasRecords())) return null;
 		const target = worldRecordsRoot(world);
 		if (!(await this.app.vault.adapter.exists(normalizePath(`OnlyWorlds/Worlds/${world}`)))) return null;
 		if (await this.app.vault.adapter.exists(target)) {
-			return "records/ is already in this world: the vault's copy is kept as it is, the folder's was not copied.";
+			return "records/ is already in this world: the vault's copy is kept as it is, the one being imported was not copied.";
 		}
 		try {
-			const links: string[] = [];
-			const files = await readRecordsTree(this.app, source, links);
+			const { files, links } = await src.records();
 			await writeRecordFiles(this.app, normalizePath(`OnlyWorlds/Worlds/${world}`), files);
-			const left = links.length > 0 ? `; ${links.length} link${links.length === 1 ? "" : "s"} to other places on the disk left out (${links.map((l) => (l === source ? "records/ itself" : l.slice(source.length + 1))).join(", ")})` : "";
+			const left = links.length > 0 ? `; ${links.length} link${links.length === 1 ? "" : "s"} to other places on the disk left out (${links.join(", ")})` : "";
 			return `${files.length} record file${files.length === 1 ? "" : "s"} kept in records/, byte for byte${left}`;
 		} catch (e) {
 			return `records/ could not be copied: ${e instanceof Error ? e.message : String(e)}`;
@@ -533,6 +653,63 @@ class FolderPickModal extends Modal {
 					})
 			);
 		}
+		applyMobileModal(this);
+	}
+
+	onClose() {
+		this.contentEl.empty();
+	}
+}
+
+/**
+ * The world file picker: the `.owworld` files already in the vault (Obsidian's file list does not show them), then the
+ * system's own file picker for one anywhere else (a download, a phone's files).
+ */
+class WorldFilePickModal extends Modal {
+	constructor(
+		app: App,
+		private inVault: string[],
+		private onPickVault: (path: string) => Promise<void>,
+		private onPickFile: (file: File) => Promise<void>
+	) {
+		super(app);
+	}
+
+	onOpen() {
+		const { contentEl } = this;
+		contentEl.empty();
+		contentEl.createEl("h2", { text: "Import OnlyWorlds world file" });
+		contentEl.createEl("p", {
+			text:
+				"A world file (.owworld) is a whole world in one file, as the OnlyWorlds site and Atlas download it. " +
+				"Its elements become notes; existing notes are never overwritten, matching ids are skipped.",
+			cls: "ow-dialog-small",
+		});
+		for (const path of this.inVault) {
+			new Setting(contentEl).setName(path).addButton((b) =>
+				b.setButtonText("Import").onClick(() => {
+					this.close();
+					void this.onPickVault(path);
+				})
+			);
+		}
+		const input = contentEl.createEl("input", { type: "file" });
+		input.style.display = "none";
+		// A phone's picker greys out every file for an extension it has no type for: the filter is the desktop's only.
+		if (!Platform.isMobile) input.accept = ".owworld,.zip";
+		input.addEventListener("change", () => {
+			const file = input.files?.[0];
+			if (!file) return;
+			this.close();
+			void this.onPickFile(file);
+		});
+		new Setting(contentEl).addButton((b) =>
+			b
+				.setButtonText("Choose a file")
+				.setCta()
+				.onClick(() => input.click())
+		);
+		applyMobileModal(this);
 	}
 
 	onClose() {
@@ -552,6 +729,8 @@ class ImportReportModal extends Modal {
 			duplicates: { id: string; read: string; ignored: string }[];
 			/** What happened to the folder's records/, in one sentence; null when it has none. */
 			records?: string | null;
+			/** What the source held that the import does not read, in one sentence; null when nothing. */
+			leftOut?: string | null;
 		}
 	) {
 		super(app);
@@ -570,6 +749,7 @@ class ImportReportModal extends Modal {
 			summary.createEl("li", { text: `${this.result.duplicates.length} element(s) found twice: one copy read, the other ignored` });
 		}
 		if (this.result.records) summary.createEl("li", { text: this.result.records });
+		if (this.result.leftOut) summary.createEl("li", { text: this.result.leftOut });
 
 		if (this.result.duplicates.length > 0) {
 			contentEl.createEl("h3", { text: "Found twice" });
@@ -586,6 +766,7 @@ class ImportReportModal extends Modal {
 		new Setting(contentEl).addButton((b) =>
 			b.setButtonText("Close").setCta().onClick(() => this.close())
 		);
+		applyMobileModal(this);
 	}
 
 	onClose() {

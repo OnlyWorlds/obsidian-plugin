@@ -114,6 +114,7 @@ test("command ids are unchanged (hotkeys bind to them)", () => {
 		"update-world-format",
 		"export-onlyworlds-folder",
 		"import-onlyworlds-folder",
+		"import-onlyworlds-world-file",
 		"link-elements",
 		"manage-fields",
 		"add-custom-field",
