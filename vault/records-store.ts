@@ -1,5 +1,5 @@
 import { App, normalizePath } from "obsidian";
-import { RECORDS_DIR, type RecordFile } from "./records";
+import { isOsJunkPath, RECORDS_DIR, type RecordFile } from "./records";
 
 /**
  * Where a world's `records/` lives in the vault: inside the
@@ -65,7 +65,8 @@ export async function listTree(app: App, root: string, links?: string[]): Promis
 
 /**
  * The records under `root` (a folder's or a world's `records/`), each as
- * `records/<...>` relative to root's parent, its bytes as stored. A link in the tree is left out, never followed;
+ * `records/<...>` relative to root's parent, its bytes as stored. `__MACOSX`, `.DS_Store` and `Thumbs.db` at any depth
+ * are left out unread (`isOsJunkPath`). A link in the tree is left out, never followed;
  * `links` receives each one's vault path.
  */
 export async function readRecordsTree(app: App, root: string, links?: string[]): Promise<RecordFile[]> {
@@ -73,14 +74,21 @@ export async function readRecordsTree(app: App, root: string, links?: string[]):
 	const files: RecordFile[] = [];
 	const left: string[] = links ?? [];
 	const paths = await listTree(app, base, left);
+	// A link named like an operating system's file is that file: ignored, not named as a link left out. Only links under
+	// this root are judged: an entry the caller put in the list before is its own.
+	const kept = left.filter((l) => !(l.startsWith(`${base}/`) && isOsJunkPath(`${RECORDS_DIR}/${l.slice(base.length + 1)}`)));
+	left.splice(0, left.length, ...kept);
 	// A manifest that is a link cannot be read as the world's own: left out it would read as "no manifest", and every private
 	// producer would travel. The records are not read at all until the link is replaced by the file itself.
 	if (left.includes(`${base}/RECORDS.json`)) {
 		throw new Error("records/RECORDS.json is a link to another place on the disk: replace it with the file itself, and nothing private is sent by guess");
 	}
 	for (const path of paths) {
-		const data = new Uint8Array(await app.vault.adapter.readBinary(path));
-		files.push({ rel: `${RECORDS_DIR}/${path.slice(base.length + 1)}`, data });
+		const rel = `${RECORDS_DIR}/${path.slice(base.length + 1)}`;
+		// An operating system's own files are never part of a world (spec §4.7 OW-4): not read, so neither the folder
+		// import nor the export carries one, whatever an older import left in the vault.
+		if (isOsJunkPath(rel)) continue;
+		files.push({ rel, data: new Uint8Array(await app.vault.adapter.readBinary(path)) });
 	}
 	return files;
 }
