@@ -10,7 +10,7 @@ import { readFolderSidecar, writeFolderSidecar } from "../vault/folder-sidecar";
 import { renderWorldMd, worldJsonToKeep } from "../vault/world-json";
 import { safeWorldFolderName } from "../vault/world-name";
 import { readRecordsTree, worldRecordsRoot, writeRecordFiles } from "../vault/records-store";
-import { RECORDS_DIR, type RecordFile } from "../vault/records";
+import { isOsJunkPath, RECORDS_DIR, type RecordFile } from "../vault/records";
 import { readWorldFileParts, worldFileRefusal } from "../vault/world-file-import";
 import { applyMobileModal } from "../Modals/mobile";
 import {
@@ -91,9 +91,16 @@ interface ImportSource {
  * An element file of an OnlyWorlds folder: `.json` under `<dir>/elements/` or the legacy `<dir>/spatial/` (spec §4: a reader
  * SHOULD accept both). Obsidian lowercases the extension, so `M.JSON` reports `json`: the name decides (the share rulings).
  * The one predicate the picker and importFolder both ask, so a folder the picker offers is one the import can read.
+ * A path under the folder with a segment named `__MACOSX`, `.DS_Store` or `Thumbs.db` is an operating system's, never an
+ * element (spec §4.7 OW-4), as the world-file door's reader has it.
  */
 export function isFolderElementFile(f: { extension: string; name: string; path: string }, dir: string): boolean {
-	return f.extension === "json" && f.name.endsWith(".json") && (f.path.startsWith(`${dir}/elements/`) || f.path.startsWith(`${dir}/spatial/`));
+	return (
+		f.extension === "json" &&
+		f.name.endsWith(".json") &&
+		(f.path.startsWith(`${dir}/elements/`) || f.path.startsWith(`${dir}/spatial/`)) &&
+		!isOsJunkPath(f.path.slice(dir.length + 1))
+	);
 }
 
 export class ImportFolderCommand {
@@ -496,6 +503,8 @@ export class ImportFolderCommand {
 		}
 		try {
 			const { files, links } = await src.records();
+			// A records/ that held nothing but an operating system's files (or nothing at all) has no records to keep or name.
+			if (files.length === 0 && links.length === 0) return null;
 			await writeRecordFiles(this.app, normalizePath(`OnlyWorlds/Worlds/${world}`), files);
 			const left = links.length > 0 ? `; ${links.length} link${links.length === 1 ? "" : "s"} to other places on the disk left out (${links.join(", ")})` : "";
 			return `${files.length} record file${files.length === 1 ? "" : "s"} kept in records/, byte for byte${left}`;

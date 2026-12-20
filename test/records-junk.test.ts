@@ -12,14 +12,15 @@ import type { App } from "obsidian";
 import { makeApp, __modals, type MockVault } from "./support/obsidian-mock";
 import { ImportFolderCommand } from "../Commands/ImportFolderCommand";
 import { ExportFolderCommand } from "../Commands/ExportFolderCommand";
-import { isOsJunkPath } from "../vault/records";
+import { isOsJunkPath, recordsOption } from "../vault/records";
+import { readRecordsTree } from "../vault/records-store";
 
 const WORLD = { id: "0199b000-0000-7000-8000-0000000000aa", name: "Ledgerhold", format_version: "0.3.32" };
 const CHAR = { id: "0199b000-0000-7000-8000-0000000000c1", type: "character", name: "Ireena" };
 const LEDGER = new Uint8Array([0, 1, 2, 250, 251, 252]);
 const enc = (s: string) => new TextEncoder().encode(s);
 
-/** A world folder whose records/ and media/ carry the three names beside real files, and look-alikes that are not them. */
+/** A world folder whose records/ carries the three names beside a real file, and look-alikes that are not them. */
 async function seedFolder(vault: MockVault, dir: string): Promise<void> {
 	await vault.seed(`${dir}/world.json`, JSON.stringify(WORLD, null, 2) + "\n");
 	await vault.seed(`${dir}/elements/character/ireena--000000c1.json`, JSON.stringify(CHAR, null, 2) + "\n");
@@ -82,4 +83,55 @@ test("★ Export as OnlyWorlds folder never emits the three names, even from a v
 	assert.deepEqual(rel, KEPT);
 	const ledger = out.find((p) => p.endsWith("/records/lab/ledger.bin"));
 	assert.deepEqual(await vault.bytesAt(ledger as string), LEDGER);
+});
+
+test("the three names are skipped unread: a junk file the disk will not read (Windows holds Thumbs.db open) stops nothing", async () => {
+	const { app, vault } = makeApp();
+	await seedFolder(vault, "in/ledgerhold");
+	const read = vault.adapter.readBinary;
+	vault.adapter.readBinary = async (p: string) => {
+		if (isOsJunkPath(p)) throw new Error(`EBUSY ${p}`);
+		return read(p);
+	};
+	__modals.length = 0;
+	await (new ImportFolderCommand(app as unknown as App) as unknown as { importFolder(d: string): Promise<void> }).importFolder("in/ledgerhold");
+	assert.equal(importReport().records, "3 record files kept in records/, byte for byte");
+	assert.deepEqual(await vault.bytesAt("OnlyWorlds/Worlds/Ledgerhold/records/lab/ledger.bin"), LEDGER);
+});
+
+test("an element file under a folder named like the three names is not an element (the world-file door's reader agrees)", async () => {
+	const { app, vault } = makeApp();
+	await seedFolder(vault, "in/ledgerhold");
+	const ghost = { id: "0199b000-0000-7000-8000-0000000000c2", type: "character", name: "Ghost" };
+	const shade = { id: "0199b000-0000-7000-8000-0000000000c3", type: "character", name: "Shade" };
+	await vault.seed("in/ledgerhold/elements/Thumbs.db/character/ghost--000000c2.json", JSON.stringify(ghost) + "\n");
+	await vault.seed("in/ledgerhold/elements/__MACOSX/character/shade--000000c3.json", JSON.stringify(shade) + "\n");
+	await (new ImportFolderCommand(app as unknown as App) as unknown as { importFolder(d: string): Promise<void> }).importFolder("in/ledgerhold");
+	const notes = under(vault, "OnlyWorlds/Worlds/Ledgerhold/Elements/");
+	assert.deepEqual(notes, ["Character/Ireena.md"]);
+});
+
+test("a records/ holding nothing but the three names keeps no records/ and says nothing about records", async () => {
+	const { app, vault } = makeApp();
+	await vault.seed("in/macworld/world.json", JSON.stringify(WORLD, null, 2) + "\n");
+	await vault.seed("in/macworld/elements/character/ireena--000000c1.json", JSON.stringify(CHAR, null, 2) + "\n");
+	await vault.seedBinary("in/macworld/records/.DS_Store", enc("finder"));
+	await vault.seedBinary("in/macworld/records/__MACOSX/lab/._a", enc("fork"));
+	__modals.length = 0;
+	await (new ImportFolderCommand(app as unknown as App) as unknown as { importFolder(d: string): Promise<void> }).importFolder("in/macworld");
+	assert.equal(importReport().records ?? null, null);
+	assert.deepEqual(under(vault, "OnlyWorlds/Worlds/Ledgerhold/records/"), []);
+	assert.equal(await vault.adapter.exists("OnlyWorlds/Worlds/Ledgerhold/records"), false);
+});
+
+test("an unreadable RECORDS.json beside only __MACOSX asks no switch: __MACOSX is not a producer", async () => {
+	const { app, vault } = makeApp();
+	await vault.seedBinary("w/records/RECORDS.json", enc("{ not json"));
+	await vault.seedBinary("w/records/__MACOSX/lab/._x", enc("fork"));
+	const files = await readRecordsTree(app as unknown as App, "w/records", []);
+	assert.deepEqual(files.map((f) => f.rel), ["records/RECORDS.json"]);
+	assert.equal(recordsOption(files), null);
+	// Its twin with a real producer beside it still asks.
+	await vault.seedBinary("w/records/lab/x.bin", enc("x"));
+	assert.deepEqual(recordsOption(await readRecordsTree(app as unknown as App, "w/records", [])), { kind: "unreadable" });
 });

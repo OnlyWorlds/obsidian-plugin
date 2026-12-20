@@ -74,6 +74,9 @@ export async function readRecordsTree(app: App, root: string, links?: string[]):
 	const files: RecordFile[] = [];
 	const left: string[] = links ?? [];
 	const paths = await listTree(app, base, left);
+	// A link named like an operating system's file is that file: ignored, not named as a link left out.
+	const kept = left.filter((l) => !isOsJunkPath(`${RECORDS_DIR}/${l.slice(base.length + 1)}`));
+	left.splice(0, left.length, ...kept);
 	// A manifest that is a link cannot be read as the world's own: left out it would read as "no manifest", and every private
 	// producer would travel. The records are not read at all until the link is replaced by the file itself.
 	if (left.includes(`${base}/RECORDS.json`)) {

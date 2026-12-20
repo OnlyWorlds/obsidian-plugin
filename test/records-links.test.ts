@@ -120,3 +120,23 @@ test("a tree with no link reads whole, and the links list stays empty", async ()
 		fs.rmSync(root, { recursive: true, force: true });
 	}
 });
+
+test("a link named __MACOSX or .DS_Store is an operating system's: ignored, never named as a link left out", async (t) => {
+	const { root, base, rec } = world();
+	try {
+		try {
+			fs.symlinkSync(path.join(root, "outdir"), path.join(rec, "__MACOSX"), "junction");
+			fs.symlinkSync(path.join(root, "secret.txt"), path.join(rec, "lab", ".DS_Store"), "file");
+		} catch (e) {
+			t.skip(`links cannot be made here: ${(e as Error).message}`);
+			return;
+		}
+		const links: string[] = [];
+		const files = await readRecordsTree(diskApp(base), "records", links);
+		assert.deepEqual(files.map((f) => f.rel), ["records/lab/plain.txt"]);
+		assert.deepEqual(links, []);
+		assert.ok(!files.some((f) => Buffer.from(f.data).toString().includes(MARK)));
+	} finally {
+		fs.rmSync(root, { recursive: true, force: true });
+	}
+});
