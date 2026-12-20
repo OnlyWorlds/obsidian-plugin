@@ -127,14 +127,17 @@ test("a link named __MACOSX or .DS_Store is an operating system's: ignored, neve
 		try {
 			fs.symlinkSync(path.join(root, "outdir"), path.join(rec, "__MACOSX"), "junction");
 			fs.symlinkSync(path.join(root, "secret.txt"), path.join(rec, "lab", ".DS_Store"), "file");
+			// A link INSIDE a folder of the three names: the whole path is the operating system's, not only its last segment.
+			fs.mkdirSync(path.join(rec, "Thumbs.db"));
+			fs.symlinkSync(path.join(root, "secret.txt"), path.join(rec, "Thumbs.db", "link.txt"), "file");
 		} catch (e) {
 			t.skip(`links cannot be made here: ${(e as Error).message}`);
 			return;
 		}
-		const links: string[] = [];
+		const links: string[] = ["elsewhere/__MACOSX/kept-by-the-caller"];
 		const files = await readRecordsTree(diskApp(base), "records", links);
 		assert.deepEqual(files.map((f) => f.rel), ["records/lab/plain.txt"]);
-		assert.deepEqual(links, []);
+		assert.deepEqual(links, ["elsewhere/__MACOSX/kept-by-the-caller"]);
 		assert.ok(!files.some((f) => Buffer.from(f.data).toString().includes(MARK)));
 	} finally {
 		fs.rmSync(root, { recursive: true, force: true });

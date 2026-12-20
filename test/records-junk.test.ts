@@ -135,3 +135,29 @@ test("an unreadable RECORDS.json beside only __MACOSX asks no switch: __MACOSX i
 	await vault.seedBinary("w/records/lab/x.bin", enc("x"));
 	assert.deepEqual(recordsOption(await readRecordsTree(app as unknown as App, "w/records", [])), { kind: "unreadable" });
 });
+
+test("a world folder that sits under a vault folder named __MACOSX or Thumbs.db imports: only the path inside the world is judged", async () => {
+	for (const dir of ["__MACOSX/ledgerhold", "Thumbs.db/ledgerhold"]) {
+		const { app, vault } = makeApp();
+		await seedFolder(vault, dir);
+		__modals.length = 0;
+		await (new ImportFolderCommand(app as unknown as App) as unknown as { importFolder(d: string): Promise<void> }).importFolder(dir);
+		assert.deepEqual(under(vault, "OnlyWorlds/Worlds/Ledgerhold/Elements/"), ["Character/Ireena.md"], dir);
+		assert.equal(importReport().records, "3 record files kept in records/, byte for byte", dir);
+	}
+});
+
+test("a records/ holding only a link still names the link: an empty file list alone does not silence the report", async () => {
+	const { app } = makeApp();
+	__modals.length = 0;
+	const cmd = new ImportFolderCommand(app as unknown as App) as unknown as { importFrom(s: unknown): Promise<void> };
+	await cmd.importFrom({
+		where: (rel: string) => `in/${rel}`,
+		worldJson: async () => JSON.stringify(WORLD),
+		elements: () => [{ rel: "elements/character/ireena--000000c1.json", read: async () => JSON.stringify(CHAR) }],
+		hasRecords: async () => true,
+		records: async () => ({ files: [], links: ["lab/link.txt"] }),
+		leftOut: [],
+	});
+	assert.equal(importReport().records, "0 record files kept in records/, byte for byte; 1 link to other places on the disk left out (lab/link.txt)");
+});
