@@ -15,10 +15,12 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { App } from "obsidian";
-import { readWorldFile, writeWorldFile } from "@onlyworlds/sdk";
+import { OwWorldFileError, readWorldFile, writeWorldFile } from "@onlyworlds/sdk";
 import { makeApp, __modals, __notices, type MockVault } from "./support/obsidian-mock";
 import { ImportFolderCommand } from "../Commands/ImportFolderCommand";
 import { readWorldFileParts, worldFileRefusal } from "../vault/world-file-import";
+import { readFolderSidecar } from "../vault/folder-sidecar";
+import { readWorldIdMarker } from "../vault/world-id-marker";
 
 const FIXTURES = join(__dirname, "..", "..", "test", "fixtures");
 const SALTMERE_SHA = "b7d6c0809e012813e35fb82e855bd8b159c4f30e0f2e2ecd25b1bc19e1f7a35d";
@@ -105,10 +107,10 @@ test("★ the file the live create page wrote (Saltmere) arrives as three notes 
 	assert.match(vault.contentAt(`${base}/Elements/Character/Mara.md`) ?? "", new RegExp(`^id: ${MARA}$`, "m"));
 	assert.ok(vault.contentAt(`${base}/World.md`), "no World.md");
 	// The world's identity and its strand mark travel to the folder export through the marker and the sidecar.
+	assert.equal(await readWorldIdMarker(app as unknown as App, "Saltmere"), SALTMERE_ID, "the world's id marker");
+	const sidecar = await readFolderSidecar(app as unknown as App, "Saltmere");
+	assert.deepEqual((sidecar.world as Record<string, unknown> | undefined)?.x_strand, { narrative: NARRATIVE, event: EVENT, location: null }, "world.json's x_strand, kept whole for the export");
 	const all = await everything(vault, base);
-	const text = [...all.values()].map((b) => Buffer.from(b, "base64").toString("utf8")).join("\n");
-	assert.ok(text.includes(SALTMERE_ID), "the world's id is nowhere in its folder");
-	assert.ok(text.includes("x_strand"), "world.json's x_strand was dropped");
 	// Nothing of the file's own wrapping is written as a note or a file: the top folder, the marker.
 	assert.ok(![...all.keys()].some((p) => p.includes("saltmere/") || p.endsWith("mimetype")), [...all.keys()].join("\n"));
 	assert.equal(r.leftOut ?? null, null, "the page's file holds nothing the import leaves out");
@@ -142,13 +144,19 @@ test("★ a world file and the same world unpacked into a folder import to the s
 
 test("a world file's api block never reaches the vault: the reader cuts it", async () => {
 	const KEY = "ow_live_SECRET_" + "x".repeat(24);
-	const files = [
-		{ path: "world.json", data: enc(JSON.stringify({ id: SALTMERE_ID, name: "Keyed", api: { key: KEY, pin: "1234" } })) },
-		{ path: "elements/character/mara.json", data: enc(JSON.stringify({ id: MARA, type: "character", name: "Mara" })) },
-	];
+	// A hand-made zip: the SDK's writer cuts the api block itself, so a file it made would carry no key to cut.
+	const bytes = storedZip([
+		["keyed/world.json", enc(JSON.stringify({ id: SALTMERE_ID, name: "Keyed", api: { key: KEY, pin: "1234" } }))],
+		["keyed/elements/character/mara.json", enc(JSON.stringify({ id: MARA, type: "character", name: "Mara" }))],
+		["keyed/.env", enc(`OW_KEY=${KEY}\n`)],
+	]);
+	assert.ok(Buffer.from(bytes).includes(KEY), "the file under test carries the key");
+	const parts = readWorldFileParts(bytes);
+	assert.ok(!parts.worldJson.includes(KEY) && !parts.worldJson.includes("1234"), "the reader handed world.json over with its api block");
+	assert.deepEqual(parts.leftOut, [".env"]);
 	const { app, vault } = makeApp();
 	__modals.length = 0;
-	await importFile(app, writeWorldFile(files, "keyed"));
+	await importFile(app, bytes);
 	assert.equal(report().created.length, 1);
 	const text = [...(await everything(vault)).values()].map((b) => Buffer.from(b, "base64").toString("utf8")).join("\n");
 	assert.ok(!text.includes(KEY), "the world file's key was written into the vault");
@@ -169,6 +177,7 @@ test("a refused file writes nothing and says why: not a zip, empty, no world, tw
 		__modals.length = 0;
 		await importFile(app, bytes);
 		assert.equal((await everything(vault)).size, 0, `${name}: something was written`);
+		assert.deepEqual([...vault.folders.keys()].filter((f) => f.startsWith("OnlyWorlds")), [], `${name}: a folder was made`);
 		assert.equal(__modals.length, 0, `${name}: a report opened`);
 		assert.match(__notices.join("\n"), want, `${name}: ${__notices.join(" | ")}`);
 	}
@@ -182,18 +191,25 @@ test("what a file holds beyond world.json, elements/, spatial/ and records/ is n
 		{ path: "media/map.png", data: new Uint8Array([0x89, 0x50, 0x4e, 0x47]) },
 		{ path: ".atlas/state.json", data: enc("{}") },
 		{ path: "notes.txt", data: enc("hi") },
+		{ path: "elements/README.txt", data: enc("what this folder is") },
+		{ path: "elements/.trash/mara-old.json", data: enc(JSON.stringify({ id: MARA, type: "character", name: "Mara the old" })) },
+		{ path: "elements/character/._mara.json", data: new Uint8Array([0, 5, 22, 7]) },
 	];
 	// A hand-made zip: the SDK's writer carries only a folder's parts, so a stray file at the world's root is a zip tool's.
 	const bytes = storedZip(files.map((f) => [`wider/${f.path}`, f.data] as [string, Uint8Array]));
 	const parts = readWorldFileParts(bytes);
 	assert.deepEqual(parts.elements.map((e) => e.rel).sort(), ["elements/character/mara.json", "spatial/location/coast.json"]);
-	assert.deepEqual(parts.leftOut, [".atlas/", "media/", "notes.txt"]);
+	assert.deepEqual(parts.leftOut, [".atlas/", "elements/.trash/mara-old.json", "elements/README.txt", "elements/character/._mara.json", "media/", "notes.txt"]);
 	const { app, vault } = makeApp();
 	__modals.length = 0;
 	await importFile(app, bytes);
 	const r = report();
 	assert.equal(r.created.length, 2, "the legacy spatial/ element was not read");
-	assert.equal(r.leftOut, "Not brought in (the import reads world.json, elements/, spatial/ and records/): .atlas/, media/, notes.txt");
+	assert.equal(r.leftOut, "Not brought in (the import reads world.json, elements/, spatial/ and records/): .atlas/, elements/.trash/mara-old.json, elements/README.txt, elements/character/._mara.json, media/, notes.txt");
+	assert.deepEqual(r.failed, [], "a Mac's ._ file was read as an element");
+	// The dot-folder's stale copy (it sorts first) is never read: Mara's note is the live one, as from a folder in the vault.
+	assert.ok(vault.contentAt("OnlyWorlds/Worlds/Wider/Elements/Character/Mara.md"), "Mara's note is not where it belongs");
+	assert.ok(!vault.contentAt("OnlyWorlds/Worlds/Wider/Elements/Character/Mara the old.md"), "the .trash copy was imported");
 	assert.ok(![...(await everything(vault)).keys()].some((p) => /map\.png|state\.json|notes\.txt/.test(p)));
 });
 
@@ -211,6 +227,26 @@ test("a failed element is named by the file and its path inside it", async () =>
 	assert.deepEqual(r.failed.map((f) => f.path), ["broken.owworld: elements/character/bad.json"]);
 });
 
-test("the refusal sentence for a cause the reader names, and for anything else thrown", () => {
+test("the refusal sentence for each cause the reader names, and for anything else thrown", () => {
+	assert.match(worldFileRefusal(new OwWorldFileError("not_a_world", "x", "not_json")), /world\.json is not valid JSON/);
+	assert.match(worldFileRefusal(new OwWorldFileError("not_a_world", "x", "too_deep")), /nests more than 200 levels/);
+	assert.match(worldFileRefusal(new OwWorldFileError("not_a_world", "x")), /holds no world/);
+	assert.match(worldFileRefusal(new OwWorldFileError("too_many", "x")), /more entries than a world file may/);
+	assert.match(worldFileRefusal(new OwWorldFileError("too_big", "x")), /larger than a world file may be/);
+	assert.match(worldFileRefusal(new OwWorldFileError("name_case", "World.json")), /in another case \(World\.json\)/);
+	assert.match(worldFileRefusal(new OwWorldFileError("unsafe_path", "a/../b")), /may not hold \(a\/\.\.\/b\)/);
 	assert.match(worldFileRefusal(new Error("boom")), /could not be read \(boom\)/);
+});
+
+test("a picked file that cannot be read (a sync service's placeholder, a phone's provider) says so and writes nothing", async () => {
+	const { app, vault } = makeApp();
+	__notices.length = 0;
+	__modals.length = 0;
+	const cmd = new ImportFolderCommand(app) as unknown as { readAndImport(n: string, r: () => Promise<Uint8Array>): Promise<void> };
+	await cmd.readAndImport("saltmere.owworld", async () => {
+		throw new Error("not downloaded");
+	});
+	assert.match(__notices.join("\n"), /^Nothing was imported: saltmere\.owworld could not be read \(not downloaded\)\.$/m);
+	assert.equal((await everything(vault)).size, 0);
+	assert.equal(__modals.length, 0);
 });

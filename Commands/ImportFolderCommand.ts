@@ -150,11 +150,28 @@ export class ImportFolderCommand {
 			inVault,
 			async (path) => {
 				const file = this.app.vault.getAbstractFileByPath(path);
-				if (!(file instanceof TFile)) return;
-				await this.importWorldFile(new Uint8Array(await this.app.vault.readBinary(file)), file.name);
+				if (!(file instanceof TFile)) {
+					new Notice(`Nothing was imported: ${path} is no longer in the vault.`, 10000);
+					return;
+				}
+				await this.readAndImport(file.name, async () => new Uint8Array(await this.app.vault.readBinary(file)));
 			},
-			async (file) => this.importWorldFile(new Uint8Array(await file.arrayBuffer()), file.name)
+			async (file) => this.readAndImport(file.name, async () => new Uint8Array(await file.arrayBuffer()))
 		).open();
+	}
+
+	/** Read a picked file's bytes, then import them; a read that fails (a file a sync service has not downloaded, a phone's provider) says so. */
+	async readAndImport(name: string, read: () => Promise<Uint8Array>): Promise<void> {
+		let bytes: Uint8Array;
+		try {
+			bytes = await read();
+		} catch (e) {
+			new Notice(`Nothing was imported: ${name} could not be read (${e instanceof Error ? e.message : String(e)}).`, 12000);
+			return;
+		}
+		// A large file takes a moment to unpack, on a phone most: say what is happening.
+		if (bytes.length > 8 * 1024 * 1024) new Notice(`Reading ${name}…`, 4000);
+		await this.importWorldFile(bytes, name);
 	}
 
 	/**
@@ -248,7 +265,7 @@ export class ImportFolderCommand {
 		//    (spec §4: a reader SHOULD accept both; identity is the id inside).
 		const elementFiles = src.elements();
 		if (elementFiles.length === 0) {
-			new Notice("The folder contains no element JSON files (elements/ or spatial/).");
+			new Notice("No element JSON files found (elements/ or spatial/), so nothing was imported.");
 			return;
 		}
 
@@ -316,7 +333,7 @@ export class ImportFolderCommand {
 			}
 		}
 		if (parsed.length === 0) {
-			new Notice("Import aborted — no readable elements in the folder.");
+			new Notice("Import aborted — no readable elements.");
 			return;
 		}
 
