@@ -16,7 +16,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { App } from "obsidian";
 import { OwWorldFileError, readWorldFile, writeWorldFile } from "@onlyworlds/sdk";
-import { makeApp, __hidden, __modals, __notices, type MockVault } from "./support/obsidian-mock";
+import { makeApp, __hidden, __modals, __noticeDurations, __notices, type MockVault } from "./support/obsidian-mock";
 import { ImportFolderCommand, LEFT_OUT_NAMED, READING_NOTICE_BYTES } from "../Commands/ImportFolderCommand";
 import { readWorldFileParts, worldFileRefusal } from "../vault/world-file-import";
 import { readFolderSidecar } from "../vault/folder-sidecar";
@@ -205,7 +205,7 @@ test("what a file holds beyond world.json, elements/, spatial/ and records/ is n
 	await importFile(app, bytes);
 	const r = report();
 	assert.equal(r.created.length, 2, "the legacy spatial/ element was not read");
-	assert.equal(r.leftOut, "Not brought in (the import reads world.json, elements/, spatial/ and records/): .atlas/, elements/.trash/mara-old.json, elements/README.txt, elements/character/._mara.json, media/, notes.txt");
+	assert.equal(r.leftOut, "Not brought in (the import reads world.json, elements/, spatial/ and records/): .atlas/, media/, notes.txt, elements/.trash/mara-old.json, elements/README.txt, elements/character/._mara.json");
 	assert.deepEqual(r.failed, [], "a Mac's ._ file was read as an element");
 	// The dot-folder's stale copy (it sorts first) is never read: Mara's note is the live one, as from a folder in the vault.
 	assert.ok(vault.contentAt("OnlyWorlds/Worlds/Wider/Elements/Character/Mara.md"), "Mara's note is not where it belongs");
@@ -251,7 +251,7 @@ test("a picked file that cannot be read (a sync service's placeholder, a phone's
 	assert.equal(__modals.length, 0);
 });
 
-test("a large picked file shows a notice while it unpacks and hides it after; a small one shows none", async () => {
+test("a large picked file shows a notice that stays, waits a moment before the unpack so it can paint, and hides it after; a small one shows none (the paint itself is the app's)", async () => {
 	const big = storedZip([
 		["big/world.json", enc(JSON.stringify({ id: SALTMERE_ID, name: "Big" }))],
 		["big/elements/character/mara.json", enc(JSON.stringify({ id: MARA, type: "character", name: "Mara" }))],
@@ -261,11 +261,26 @@ test("a large picked file shows a notice while it unpacks and hides it after; a 
 	for (const [bytes, name, shown] of [[big, "big.owworld", true], [fixture("front/saltmere.owworld", SALTMERE_SHA), "saltmere.owworld", false]] as const) {
 		const { app } = makeApp();
 		__notices.length = 0;
+		__noticeDurations.length = 0;
 		__hidden.length = 0;
 		__modals.length = 0;
-		await cmd(app).readAndImport(name, async () => bytes);
+		// Every timer the import sets, with how many reports were open then: the wait must come before the report.
+		const timers: { ms: number; reports: number }[] = [];
+		const real = window.setTimeout;
+		(window as unknown as { setTimeout: unknown }).setTimeout = (fn: () => void, ms?: number) => {
+			timers.push({ ms: ms ?? 0, reports: __modals.length });
+			return real(fn, ms);
+		};
+		try {
+			await cmd(app).readAndImport(name, async () => bytes);
+		} finally {
+			(window as unknown as { setTimeout: unknown }).setTimeout = real;
+		}
 		assert.equal(report().failed.length, 0);
-		assert.equal(__notices.includes(`Reading ${name}…`), shown, `${name}: ${__notices.join(" | ")}`);
+		const at = __notices.indexOf(`Reading ${name}…`);
+		assert.equal(at >= 0, shown, `${name}: ${__notices.join(" | ")}`);
+		if (shown) assert.equal(__noticeDurations[at], 0, "the reading notice times out on its own before the import ends");
+		assert.equal(timers.some((t) => t.ms >= 50 && t.reports === 0), shown, `${name}: the wait before the unpack (${JSON.stringify(timers)})`);
 		assert.deepEqual(__hidden, shown ? [`Reading ${name}…`] : [], `${name}: the reading notice was left up`);
 	}
 });
@@ -275,6 +290,7 @@ test("the left-out line names the first entries and counts the rest", async () =
 	const bytes = storedZip([
 		["many/world.json", enc(JSON.stringify({ id: SALTMERE_ID, name: "Many" }))],
 		["many/elements/character/mara.json", enc(JSON.stringify({ id: MARA, type: "character", name: "Mara" }))],
+		["many/media/map.png", new Uint8Array([1])],
 		...strays,
 	]);
 	const { app } = makeApp();
@@ -282,7 +298,8 @@ test("the left-out line names the first entries and counts the rest", async () =
 	await importFile(app, bytes);
 	const line = report().leftOut ?? "";
 	const names = strays.slice(0, LEFT_OUT_NAMED).map(([p]) => p.slice("many/".length));
-	assert.equal(line, `Not brought in (the import reads world.json, elements/, spatial/ and records/): ${names.join(", ")}, and 4 more`);
+	// The folder is named however many strays there are: it is what a person looks for.
+	assert.equal(line, `Not brought in (the import reads world.json, elements/, spatial/ and records/): media/, ${names.join(", ")}, 4 more under elements/ or spatial/`);
 	// One past the cap is named, not counted: "and 1 more" would be longer than the name.
 	const one = storedZip([["one/world.json", enc(JSON.stringify({ id: SALTMERE_ID, name: "One" }))], ["one/elements/character/mara.json", enc(JSON.stringify({ id: MARA, type: "character", name: "Mara" }))], ...strays.slice(0, LEFT_OUT_NAMED + 1).map(([p, d]) => [p.replace("many/", "one/"), d] as [string, Uint8Array])]);
 	const second = makeApp();

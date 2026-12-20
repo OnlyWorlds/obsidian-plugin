@@ -27,8 +27,19 @@ type HeldNote = { file: TFile; id: string; onDisk: boolean };
 
 /** A picked world file this large (compressed) gets a notice while it unpacks. */
 export const READING_NOTICE_BYTES = 8 * 1024 * 1024;
-/** How many entries the report's left-out line names before "and N more". */
+/** How many stray files under elements/ and spatial/ the report's left-out line names before it counts the rest. */
 export const LEFT_OUT_NAMED = 8;
+
+/**
+ * The left-out line's names: every folder and root file by name (there are few, and a `media/` is what a person
+ * looks for), then the stray files under elements/ and spatial/, the first few by path and the rest counted.
+ */
+export function leftOutNames(leftOut: string[]): string[] {
+	const inRead = (p: string) => p.startsWith("elements/") || p.startsWith("spatial/");
+	const strays = leftOut.filter(inRead);
+	const named = strays.length > LEFT_OUT_NAMED + 1 ? [...strays.slice(0, LEFT_OUT_NAMED), `${strays.length - LEFT_OUT_NAMED} more under elements/ or spatial/`] : strays;
+	return [...leftOut.filter((p) => !inRead(p)), ...named];
+}
 
 /**
  * Where an import reads a world from: a folder in the vault, or a world file's entries (`.owworld`). Both are read
@@ -175,12 +186,11 @@ export class ImportFolderCommand {
 			return;
 		}
 		// A large file takes a moment to unpack, on a phone most: say what is happening. The unpack is synchronous, so
-		// the notice gets a frame to paint before it starts, and stays until the import has finished.
+		// the notice gets a moment to paint before it starts (a timer, not a frame: a frame waits while the window is
+		// hidden), and stays until the import has finished.
 		if (bytes.length <= READING_NOTICE_BYTES) return this.importWorldFile(bytes, name);
 		const reading = new Notice(`Reading ${name}…`, 0);
-		await new Promise<void>((done) =>
-			typeof requestAnimationFrame === "function" ? requestAnimationFrame(() => window.setTimeout(done, 0)) : window.setTimeout(done, 0)
-		);
+		await new Promise<void>((done) => window.setTimeout(done, 50));
 		try {
 			await this.importWorldFile(bytes, name);
 		} finally {
@@ -464,8 +474,7 @@ export class ImportFolderCommand {
 		}
 
 		const records = await this.importRecords(src, targetWorld);
-		const named = src.leftOut.length > LEFT_OUT_NAMED + 1 ? [...src.leftOut.slice(0, LEFT_OUT_NAMED), `and ${src.leftOut.length - LEFT_OUT_NAMED} more`] : src.leftOut;
-		const leftOut = src.leftOut.length > 0 ? `Not brought in (the import reads world.json, elements/, spatial/ and records/): ${named.join(", ")}` : null;
+		const leftOut = src.leftOut.length > 0 ? `Not brought in (the import reads world.json, elements/, spatial/ and records/): ${leftOutNames(src.leftOut).join(", ")}` : null;
 
 		new ImportReportModal(this.app, targetWorld, { ...result, records, leftOut }).open();
 	}
