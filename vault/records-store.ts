@@ -1,5 +1,5 @@
 import { App, normalizePath } from "obsidian";
-import { RECORDS_DIR, type RecordFile } from "./records";
+import { isOsJunkPath, RECORDS_DIR, type RecordFile } from "./records";
 
 /**
  * Where a world's `records/` lives in the vault: inside the
@@ -65,7 +65,8 @@ export async function listTree(app: App, root: string, links?: string[]): Promis
 
 /**
  * The records under `root` (a folder's or a world's `records/`), each as
- * `records/<...>` relative to root's parent, its bytes as stored. A link in the tree is left out, never followed;
+ * `records/<...>` relative to root's parent, its bytes as stored. `__MACOSX`, `.DS_Store` and `Thumbs.db` at any depth
+ * are left out unread (`isOsJunkPath`). A link in the tree is left out, never followed;
  * `links` receives each one's vault path.
  */
 export async function readRecordsTree(app: App, root: string, links?: string[]): Promise<RecordFile[]> {
@@ -79,8 +80,11 @@ export async function readRecordsTree(app: App, root: string, links?: string[]):
 		throw new Error("records/RECORDS.json is a link to another place on the disk: replace it with the file itself, and nothing private is sent by guess");
 	}
 	for (const path of paths) {
-		const data = new Uint8Array(await app.vault.adapter.readBinary(path));
-		files.push({ rel: `${RECORDS_DIR}/${path.slice(base.length + 1)}`, data });
+		const rel = `${RECORDS_DIR}/${path.slice(base.length + 1)}`;
+		// An operating system's own files are never part of a world (spec §4.7 OW-4): not read, so neither the folder
+		// import nor the export carries one, whatever an older import left in the vault.
+		if (isOsJunkPath(rel)) continue;
+		files.push({ rel, data: new Uint8Array(await app.vault.adapter.readBinary(path)) });
 	}
 	return files;
 }

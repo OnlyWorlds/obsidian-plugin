@@ -1,0 +1,85 @@
+/**
+ * The three names an operating system writes into any folder a person opens or zips (`__MACOSX`, `.DS_Store`,
+ * `Thumbs.db`) are never part of a world (folder format spec §4.7, OW-4): a reader ignores a path with a segment that
+ * is exactly one of them, at any depth, `records/` included; a writer never emits one. The world-file door already
+ * holds this (the SDK's reader drops them); these rows hold the folder import and Export as OnlyWorlds folder to it,
+ * through the REAL commands on the in-memory vault, beside a record file that must still travel byte for byte.
+ */
+import "./support/obsidian-shim"; // MUST stay first: routes `obsidian` to the mock
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import type { App } from "obsidian";
+import { makeApp, __modals, type MockVault } from "./support/obsidian-mock";
+import { ImportFolderCommand } from "../Commands/ImportFolderCommand";
+import { ExportFolderCommand } from "../Commands/ExportFolderCommand";
+import { isOsJunkPath } from "../vault/records";
+
+const WORLD = { id: "0199b000-0000-7000-8000-0000000000aa", name: "Ledgerhold", format_version: "0.3.32" };
+const CHAR = { id: "0199b000-0000-7000-8000-0000000000c1", type: "character", name: "Ireena" };
+const LEDGER = new Uint8Array([0, 1, 2, 250, 251, 252]);
+const enc = (s: string) => new TextEncoder().encode(s);
+
+/** A world folder whose records/ and media/ carry the three names beside real files, and look-alikes that are not them. */
+async function seedFolder(vault: MockVault, dir: string): Promise<void> {
+	await vault.seed(`${dir}/world.json`, JSON.stringify(WORLD, null, 2) + "\n");
+	await vault.seed(`${dir}/elements/character/ireena--000000c1.json`, JSON.stringify(CHAR, null, 2) + "\n");
+	await vault.seedBinary(`${dir}/records/lab/ledger.bin`, LEDGER);
+	await vault.seedBinary(`${dir}/records/lab/Thumbs.db`, enc("thumbs"));
+	await vault.seedBinary(`${dir}/records/lab/.DS_Store`, enc("finder"));
+	await vault.seedBinary(`${dir}/records/__MACOSX/lab/._ledger.bin`, enc("resource fork"));
+	await vault.seedBinary(`${dir}/records/Thumbs.db/inside.txt`, enc("a folder named Thumbs.db goes with what is under it"));
+	// Compared as written, no folding: these are a producer's files and travel.
+	await vault.seedBinary(`${dir}/records/lab/thumbs.db`, enc("lower case"));
+	await vault.seedBinary(`${dir}/records/lab/.DS_Store.bak`, enc("a longer name"));
+}
+
+function importReport(): { records?: string | null } {
+	const m = __modals.filter((x) => x.constructor.name === "ImportReportModal").pop() as unknown as { result: { records?: string | null } } | undefined;
+	assert.ok(m, "no import report opened");
+	return m.result;
+}
+
+/** Every path on the vault's disk under a prefix (notes, dot-files, binaries), relative to it. */
+function under(vault: MockVault, prefix: string): string[] {
+	return [...vault.files.keys(), ...vault.dotfiles.keys()].filter((p) => p.startsWith(prefix)).map((p) => p.slice(prefix.length)).sort();
+}
+
+const KEPT = ["records/lab/.DS_Store.bak", "records/lab/ledger.bin", "records/lab/thumbs.db"];
+
+test("isOsJunkPath: a segment exactly one of the three names, at any depth; no folding, no prefix or suffix match", () => {
+	for (const p of ["records/lab/Thumbs.db", "records/lab/.DS_Store", "records/__MACOSX/lab/._a", "records/Thumbs.db/x", "media/.DS_Store", "__MACOSX"]) {
+		assert.equal(isOsJunkPath(p), true, p);
+	}
+	for (const p of ["records/lab/thumbs.db", "records/lab/.ds_store", "records/lab/.DS_Store.bak", "records/lab/x.DS_Store", "records/__macosx/a", "records/lab/ledger.bin", "records/RECORDS.json"]) {
+		assert.equal(isOsJunkPath(p), false, p);
+	}
+});
+
+test("★ the folder import leaves the three names out of records/ at any depth; the record and the look-alikes arrive byte for byte", async () => {
+	const { app, vault } = makeApp();
+	await seedFolder(vault, "in/ledgerhold");
+	__modals.length = 0;
+	await (new ImportFolderCommand(app as unknown as App) as unknown as { importFolder(d: string): Promise<void> }).importFolder("in/ledgerhold");
+	const base = "OnlyWorlds/Worlds/Ledgerhold/";
+	assert.deepEqual(under(vault, `${base}records/`).map((p) => `records/${p}`), KEPT);
+	assert.deepEqual(await vault.bytesAt(`${base}records/lab/ledger.bin`), LEDGER);
+	assert.equal(importReport().records, "3 record files kept in records/, byte for byte");
+});
+
+test("★ Export as OnlyWorlds folder never emits the three names, even from a vault an older import filled with them", async () => {
+	const { app, vault } = makeApp();
+	await seedFolder(vault, "in/ledgerhold");
+	await (new ImportFolderCommand(app as unknown as App) as unknown as { importFolder(d: string): Promise<void> }).importFolder("in/ledgerhold");
+	// What 3.35.0's folder import left in the vault: the names beside the record.
+	const held = "OnlyWorlds/Worlds/Ledgerhold/records";
+	await vault.seedBinary(`${held}/lab/Thumbs.db`, enc("thumbs"));
+	await vault.seedBinary(`${held}/lab/.DS_Store`, enc("finder"));
+	await vault.seedBinary(`${held}/__MACOSX/lab/._ledger.bin`, enc("resource fork"));
+	const cmd = new ExportFolderCommand(app as unknown as App) as unknown as { exportWorld(w: string, d: { kind: "vault" }): Promise<void> };
+	await cmd.exportWorld("Ledgerhold", { kind: "vault" });
+	const out = [...vault.files.keys(), ...vault.dotfiles.keys()].filter((p) => p.startsWith("OW-folder-export/") && p.includes("/records/"));
+	const rel = out.map((p) => p.slice(p.indexOf("/records/") + 1)).sort();
+	assert.deepEqual(rel, KEPT);
+	const ledger = out.find((p) => p.endsWith("/records/lab/ledger.bin"));
+	assert.deepEqual(await vault.bytesAt(ledger as string), LEDGER);
+});

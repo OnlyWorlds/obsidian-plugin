@@ -41,6 +41,19 @@ export function foldName(name: string): string {
 	return simpleCaseFold(name.normalize("NFC"));
 }
 
+/** The names an operating system writes into any folder a person opens or zips (spec §4.7 OW-4). */
+const OS_JUNK = new Set(["__MACOSX", ".DS_Store", "Thumbs.db"]);
+
+/**
+ * True when a path has a segment that is exactly `__MACOSX`, `.DS_Store` or `Thumbs.db`, compared as written with no
+ * folding (spec §4.7 OW-4): never part of a world, at any depth, `records/` included. A reader ignores it and a writer
+ * never emits it; a folder of that name goes with what is under it. The same test as the SDK's reader (`isJunk` in
+ * `src/world-file.ts`, not exported), so the folder door and the world-file door agree.
+ */
+export function isOsJunkPath(rel: string): boolean {
+	return rel.split("/").some((seg) => OS_JUNK.has(seg));
+}
+
 /** True for a path inside a world's `records/` (relative to the world's folder). */
 export function isRecordsPath(rel: string): boolean {
 	return rel.startsWith(`${RECORDS_DIR}/`);
