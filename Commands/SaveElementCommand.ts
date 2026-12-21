@@ -5,6 +5,7 @@ import { LOCAL_WORLD_SYNC_MESSAGE, READ_ONLY_WORLD_MESSAGE, resolveWorldKey } fr
 import { categoryOfFolder, isNoteNameFor, sanitizeFileName, WorldService } from '../Scripts/WorldService';
 import { isUnderElements, mayBeElementNote } from '../vault/category-folder';
 import { bulkSlotWhy, isStaleWrite, toV2Payload, V2ApiError } from '../client-v2';
+import { withCreateMark, hiddenCreateWhy } from '../vault/hidden-create-core';
 import { changeSeqOf, heldKey, PASTED_SEQ, readChangeSeqIndex, recordChangeSeqs } from '../vault/change-seq-index';
 import { readServedLensNotes, recordServedLensNotes } from '../vault/served-lens-notes';
 import { keysToRecord, lensAsKept, noteKeysOf, withNoteNulls } from '../vault/served-lens-notes-core';
@@ -138,6 +139,8 @@ const misnamedShown = new Set<string>();
 const trimmedShown = new Set<string>();
 /** Notes auto-sync has told this session that a note with the trim mark is never created (a manual Save always tells). */
 const trimmedCreateShown = new Set<string>();
+/** Notes whose create keel refused for the hidden mark, said once a session by auto-sync (the refusal stands until the person acts). */
+const hiddenCreateShown = new Set<string>();
 
 /** Note paths whose read refusal (readRefusal: an unclosed fence, a heading twice) auto-sync has shown this session (the fix round, item 1). */
 const readRefusalShown = new Set<string>();
@@ -202,6 +205,8 @@ interface PendingCreate {
     id: string;
     name: string;
     payload: Record<string, unknown>;
+    /** The note holds `hidden: true`: its create sends the mark (hidden-create-core.ts). */
+    hidden?: true;
 }
 
 /** "Created Location "Vallaki", Trait "Brave" first." — what a save created before the note itself. */
@@ -590,7 +595,7 @@ export class SaveElementCommand {
                         const again = await confirm(
                             this.app,
                             `${capitalize(type)} "${label}" was deleted on onlyworlds.com: create it again?`,
-                            ['Creating it again brings it back for everyone in the world.'],
+                            [v2?.hidden === true ? "Creating it again brings it back hidden, as its note says: only the world's owner and co-builders see it." : 'Creating it again brings it back for everyone in the world.'],
                             'Create again'
                         );
                         if (!again) return this.fail(CANCELLED_MESSAGE);
@@ -653,7 +658,7 @@ export class SaveElementCommand {
                     if (firsts.length > 0) {
                         const together = await this.createTogether(client, [
                             ...strippedFirsts(plan),
-                            { type, id: elementUuid, name: String(label), payload: sendPayload },
+                            { type, id: elementUuid, name: String(label), payload: sendPayload, ...(v2?.hidden === true ? { hidden: true as const } : {}) },
                         ]);
                         if (together.refused) return this.fail(`Could not create ${category}: ${together.refused}`, 12000);
                         // /bulk answers no change_seq: any number kept for these ids is not theirs now.
@@ -665,7 +670,7 @@ export class SaveElementCommand {
                         new Notice(`${createdFirstMessage(firsts)} ${category} created.${extra}`, extra ? 15000 : 8000);
                         return { ok: true, outcome: 'created' };
                     }
-                    const created = await client.create(type, { id: elementUuid, ...sendPayload });
+                    const created = await client.create(type, withCreateMark({ id: elementUuid, ...sendPayload }, v2?.hidden));
                     await this.forgetServedNotes(worldName, [elementUuid]);
                     await this.forgetHeldLinks(worldName, [elementUuid]);
                     await this.recordSeqs(worldName, [elementUuid], changeSeqOf(created), holdsGroup(payload));
@@ -676,7 +681,13 @@ export class SaveElementCommand {
                 } catch (createError) {
                     console.error('Error during v2 create fallback:', createError);
                     const msg = createError instanceof Error ? createError.message : 'Unknown error';
-                    return this.fail(`Could not create ${category}: ${msg}${missingLinkHint(createError, manual)}`, 10000);
+                    const hiddenWhy = createError instanceof V2ApiError ? hiddenCreateWhy(createError.code, createError.param, createError.status) : null;
+                    const said = `Could not create ${category}: ${hiddenWhy ?? msg}${missingLinkHint(createError, manual)}`;
+                    if (hiddenWhy && !manual) {
+                        if (hiddenCreateShown.has(activeFile.path)) return { ok: false, reason: said };
+                        hiddenCreateShown.add(activeFile.path);
+                    }
+                    return this.fail(said, 10000);
                 }
             }
             console.error('Error during v2 GET (read-before-PATCH):', error);
@@ -992,7 +1003,7 @@ export class SaveElementCommand {
                 const targetPayload = toV2Payload(parsed.fields);
                 await visit(parsed.category, targetPayload);
                 if (overflow) return;
-                out.push({ type: parsed.category, id, name: parsed.name, payload: targetPayload });
+                out.push({ type: parsed.category, id, name: parsed.name, payload: targetPayload, ...(parsed.hidden === true ? { hidden: true as const } : {}) });
                 const dropped = [...new Set([...parsed.unresolvedLinks, ...parsed.ambiguousLinks])];
                 if (dropped.length > 0) targetLinks.push(`${capitalize(parsed.category)} "${parsed.name}" (${dropped.join(', ')})`);
             }
@@ -1094,7 +1105,7 @@ export class SaveElementCommand {
             new CreateFirstModal(
                 this.app,
                 label,
-                plan.firsts.map((f) => ({ type: f.type, name: f.name })),
+                plan.firsts.map((f) => ({ type: f.type, name: f.name, ...(f.hidden === true ? { createdHidden: true as const } : {}) })),
                 plan.leftOut,
                 resolve,
                 plan.cannotTell === true,
@@ -1284,7 +1295,7 @@ export class SaveElementCommand {
         items: PendingCreate[]
     ): Promise<{ refused: string | null; replaced: string[] }> {
         const body = await client.bulkCreate(
-            items.map((i) => ({ type: i.type, element: { id: i.id, ...i.payload } })),
+            items.map((i) => ({ type: i.type, element: withCreateMark({ id: i.id, ...i.payload }, i.hidden) })),
             { atomic: true, createOnly: true }
         );
         const results = Array.isArray(body?.items) ? (body.items as unknown[]) : [];

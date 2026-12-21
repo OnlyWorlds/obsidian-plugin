@@ -24,6 +24,8 @@ export interface HarnessOpts {
 	twin?: "section" | "property" | "cancel" | Array<"section" | "property" | "cancel">;
 	/** Runs while that question is open. */
 	whileAsked?: (ctx: { app: App; files: Record<string, TFile> }) => Promise<void>;
+	/** Keel refuses a create that carries `hidden: true`: 403 hidden_not_allowed (a /bulk slot, or the single create's error). */
+	markRefused?: boolean;
 	/** The status keel answers for each /bulk item (default 201). */
 	bulkStatus?: (id: string) => number;
 	/** The plugin's stored deleted list for the world. */
@@ -78,6 +80,7 @@ export async function harnessSave(o: HarnessOpts) {
 		create: async (type: string, b: Record<string, unknown>) => {
 			calls.push(`create ${type}`);
 			sent.push(b);
+			if (o.markRefused && b.hidden === true) throw new V2ApiError(403, "hidden_not_allowed", "Your key cannot create hidden elements.", null);
 			server.set(String(b.id), b);
 			return o.answer?.[String(b.id)] ?? b;
 		},
@@ -91,12 +94,13 @@ export async function harnessSave(o: HarnessOpts) {
 			calls.push("bulk");
 			bulkOpts.push(opts);
 			for (const i of items) sent.push(i.element);
-			const statuses = items.map((i) => o.bulkStatus?.(String(i.element.id)) ?? 201);
+			const statuses = items.map((i) => (o.markRefused && i.element.hidden === true ? 403 : o.bulkStatus?.(String(i.element.id)) ?? 201));
 			return {
 				errors: statuses.some((s) => s !== 201 && s !== 200),
 				items: items.map((i, n) => ({
 					status: statuses[n],
 					id: i.element.id,
+					...(statuses[n] === 403 ? { error: { type: "permission_error", code: "hidden_not_allowed", message: "Your key cannot create hidden elements." } } : {}),
 					...(statuses[n] === 409 ? { error: { type: "invalid_request", code: "id_conflict", message: `An element with id ${i.element.id} already exists. Use PUT to upsert, or POST without an id.` } } : {}),
 				})),
 			};
@@ -114,6 +118,7 @@ export async function harnessSave(o: HarnessOpts) {
 	__notices.length = 0;
 	__modals.length = 0;
 	let done = false;
+	const asked: unknown[] = [];
 	const answers = Array.isArray(o.twin) ? [...o.twin] : [];
 	const run = new SaveElementCommand(app, plugin as never)
 		.execute(files[o.save], { manual: o.manual ?? true })
@@ -121,6 +126,7 @@ export async function harnessSave(o: HarnessOpts) {
 	while (!done) {
 		await new Promise((r) => setImmediate(r));
 		for (const m of __modals.splice(0)) {
+			asked.push(m);
 			const t = m as unknown as { offers?: string[]; pick?: (c: string) => void };
 			if (typeof t.pick === "function") {
 				await o.whileAsked?.({ app, files });
@@ -132,5 +138,5 @@ export async function harnessSave(o: HarnessOpts) {
 			if (typeof d.choose === "function") d.choose(true);
 		}
 	}
-	return { result: await run, calls, sent, bulkOpts, notices: [...__notices], vault, app, files, settings };
+	return { result: await run, asked, calls, sent, bulkOpts, notices: [...__notices], vault, app, files, settings };
 }
