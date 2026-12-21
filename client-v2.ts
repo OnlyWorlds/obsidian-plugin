@@ -1,5 +1,6 @@
 import { requestUrl, RequestUrlParam } from "obsidian";
 import { toV2WireKeys } from "./vault/element-transform";
+import { hiddenCreateWhy } from "./vault/hidden-create-core";
 
 /**
  * Minimal OnlyWorlds v2 API client over Obsidian's requestUrl().
@@ -132,7 +133,7 @@ export function isStaleWrite(error: unknown): boolean {
  * A hidden id never answers 409 (keel gives it the missing-id 404), so none of
  * these says "hidden". Anything else is keel's message, else the status.
  */
-export function bulkSlotWhy(r: { status?: unknown; error?: { code?: unknown; message?: unknown } } | null): string {
+export function bulkSlotWhy(r: { status?: unknown; error?: { code?: unknown; message?: unknown; param?: unknown } } | null): string {
     if (r?.error?.code === "id_conflict") {
         const said = typeof r.error.message === "string" ? r.error.message : "";
         const asType = /already exists as an? ([\w-]+) in this world/.exec(said);
@@ -146,6 +147,8 @@ export function bulkSlotWhy(r: { status?: unknown; error?: { code?: unknown; mes
         }
         return "its id is already held on onlyworlds.com; nothing there was replaced";
     }
+    const hiddenWhy = hiddenCreateWhy(r?.error?.code, r?.error?.param, r?.status);
+    if (hiddenWhy) return hiddenWhy;
     if (typeof r?.error?.message === "string") return r.error.message;
     return typeof r?.status === "number" ? `status ${r.status}` : "no result from the server";
 }

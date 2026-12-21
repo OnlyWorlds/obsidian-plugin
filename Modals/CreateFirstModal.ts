@@ -9,6 +9,8 @@ export interface CreateFirstItem {
     hidden?: boolean;
     /** Left out because a role reset took it out of this reader's view. */
     leftView?: boolean;
+    /** The note is marked hidden: it is created hidden (hidden-create-core.ts). */
+    createdHidden?: boolean;
 }
 
 /**
@@ -43,7 +45,7 @@ export class CreateFirstModal extends Modal {
         contentEl.createEl('h2', { text: 'Create linked elements first?' });
         contentEl.createEl('p', {
             text: `${this.noteLabel} links to ${this.items.length === 1 ? 'a note that is' : 'notes that are'} not on onlyworlds.com yet. ` +
-                'Saving creates these first, for everyone in the world:',
+                `Saving creates these first, for everyone in the world${this.items.some((i) => i.createdHidden) ? ' (a note marked hidden is created hidden: only the owner and co-builders see it)' : ''}:`,
         });
         const list = contentEl.createEl('ul');
         for (const item of this.items) list.createEl('li', { text: itemLabel(item) });
@@ -99,7 +101,7 @@ export function cannotTellLine(reason: CannotTellReason | undefined): string {
 
 /** `Location "Vallaki"`. */
 export function itemLabel(item: CreateFirstItem): string {
-    return `${item.type.charAt(0).toUpperCase()}${item.type.slice(1)} "${item.name}"`;
+    return `${item.type.charAt(0).toUpperCase()}${item.type.slice(1)} "${item.name}"${item.createdHidden ? ' (hidden)' : ''}`;
 }
 
 /** One line per target left out because it was deleted on the server, or hidden by the world's owner. */

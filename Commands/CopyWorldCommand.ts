@@ -250,7 +250,7 @@ export class CopyWorldCommand {
                         // A known-of note is copied as the stub it is:
                         // `known_of: true` and only what it keeps, no field
                         // filled in (the folder spec §4.4 rule 1).
-                        if (parsed?.knownOf) return withEmptyPair({ id: parsed.id, ...parsed.fields, ...parsed.heldTrimmed, ...(parsed.servedTrimmed != null ? { x_served_trimmed: parsed.servedTrimmed } : {}), known_of: true });
+                        if (parsed?.knownOf) return withEmptyPair({ id: parsed.id, ...parsed.fields, ...parsed.heldTrimmed, ...(parsed.servedTrimmed != null ? { x_served_trimmed: parsed.servedTrimmed } : {}), ...(parsed.hidden === true ? { hidden: true } : {}), known_of: true });
                         // A note with no id is the person's own (the Markdown profile): never
                         // copied as an element under an id made up for it.
                         if (!parsed) return {};
@@ -271,7 +271,7 @@ export class CopyWorldCommand {
                         if (dropped) droppedLinkLines.push(droppedLinksLine(`${category} "${parsed.name}"`, dropped, isOldSpanNote(fileContent)));
                         // The fields a trim mark names go with the copy, and the mark with them: the pasted note stays a partial
                         // copy, never created and never sending those fields, until a Download replaces it.
-                        parsedElement = { id: parsed.id, ...parsed.fields, ...parsed.heldTrimmed, ...(parsed.servedTrimmed != null ? { x_served_trimmed: parsed.servedTrimmed } : {}) };
+                        parsedElement = { id: parsed.id, ...parsed.fields, ...parsed.heldTrimmed, ...(parsed.servedTrimmed != null ? { x_served_trimmed: parsed.servedTrimmed } : {}), ...(parsed.hidden === true ? { hidden: true } : {}) };
                     } else {
                         return {};
                     }

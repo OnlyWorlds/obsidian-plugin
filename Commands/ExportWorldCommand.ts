@@ -6,6 +6,7 @@ import { Category } from '../enums';
 import { ValidateWorldCommand } from './ValidateWorldCommand';
 import { decodeHtmlEntities } from '../Scripts/htmlEntities';
 import { bulkSlotWhy, isStaleWrite, toV2Payload, V2ApiError, V2Client } from '../client-v2';
+import { withCreateMark } from '../vault/hidden-create-core';
 import { changeSeqOf, heldKey, readChangeSeqIndex, recordChangeSeqs } from '../vault/change-seq-index';
 import { readServedLensNotes, recordServedLensNotes } from '../vault/served-lens-notes';
 import { noteKeysOf } from '../vault/served-lens-notes-core';
@@ -73,6 +74,8 @@ export class UploadRun {
     trimmedNames = new Map<string, string[]>();
     /** The ids of the notes whose trim mark makes them a reader's partial copy (holdsTrimMark): never created. */
     trimmedMarked = new Set<string>();
+    /** Ids of notes holding `hidden: true`: their create sends the mark (hidden-create-core.ts); an update never does. */
+    hiddenMarked = new Set<string>();
     /** Each marked note's `Type "note name"`, for the summary and a refused create. */
     trimmedLabels = new Map<string, string>();
     /** The world's change_seq index as it stood before this run read any note: the If-Match of each PATCH, so a Save made while the upload waits is refused as stale, never overwritten. */
@@ -314,7 +317,7 @@ export class ExportWorldCommand {
                 trimmedIds.push(id);
                 toCreate.splice(i, 1);
             }
-            const leftOut = await this.askAboutDeleted(client, latestOp, serverIds, toCreate, guarded, new Set([...hiddenIds, ...leftViewIds]));
+            const leftOut = await this.askAboutDeleted(client, latestOp, serverIds, toCreate, guarded, new Set([...hiddenIds, ...leftViewIds]), run.hiddenMarked);
             for (const id of leftOut.ids) {
                 const at = toCreate.findIndex(i => String(i.element.id) === id);
                 if (at >= 0) toCreate.splice(at, 1);
@@ -378,7 +381,7 @@ export class ExportWorldCommand {
             const landed: string[] = [];
             const failures: string[] = [...run.refusedNotes, ...trimmedRefused];
             if (toCreate.length > 0) {
-                const body = await client.bulkCreate(toCreate, { createOnly: true });
+                const body = await client.bulkCreate(toCreate.map((item) => run.hiddenMarked.has(String(item.element.id)) ? { ...item, element: withCreateMark(item.element, true) } : item), { createOnly: true });
                 const results = Array.isArray(body?.items) ? (body.items as unknown[]) : [];
                 toCreate.forEach((item, i) => {
                     const r = (results[i] ?? null) as { status?: unknown; error?: { message?: unknown } } | null;
@@ -742,6 +745,7 @@ export class ExportWorldCommand {
                             run.typelessLinks.push(...(parsed.typelessLinks ?? []));
                             if (parsed.dependsOnKept) run.dependsOnKept.push(file.basename);
                             run.sentBytes.set(String(parsed.id), fileContent);
+                            if (parsed.hidden === true) run.hiddenMarked.add(String(parsed.id));
                             if (parsed.leftOutSeal !== undefined) run.seals.set(String(parsed.id), parsed.leftOutSeal);
                             const names = servedTrimmedFields(parsed.servedTrimmed, parsed.category);
                             if (names.length > 0) run.trimmedNames.set(String(parsed.id), names);
@@ -788,7 +792,8 @@ export class ExportWorldCommand {
         serverIds: Set<string>,
         toCreate: { type: string; element: Record<string, unknown> }[],
         guardedIds: Set<string>,
-        hiddenIds: Set<string> = new Set()
+        hiddenIds: Set<string> = new Set(),
+        markedIds: Set<string> = new Set()
     ): Promise<{ ids: string[]; names: string[]; recreate: Set<string>; worldId: string; deleted: Set<string>; nameOf: Map<string, string> }> {
         const none = { ids: [], names: [], recreate: new Set<string>(), worldId: '', deleted: new Set<string>(), nameOf: new Map<string, string>() };
         let worldId = '';
@@ -818,12 +823,12 @@ export class ExportWorldCommand {
         }
         const again = toCreate.filter(i => deleted.has(String(i.element.id)));
         if (again.length === 0) return { ...none, worldId, deleted };
-        const names = again.map(i => `${i.type.charAt(0).toUpperCase()}${i.type.slice(1)} "${String(i.element.name ?? i.element.id)}"`);
+        const names = again.map(i => `${i.type.charAt(0).toUpperCase()}${i.type.slice(1)} "${String(i.element.name ?? i.element.id)}"${markedIds.has(String(i.element.id)) ? ' (hidden)' : ''}`);
         const one = again.length === 1;
         const yes = await confirm(
             this.app,
             `${one ? '1 element was' : `${again.length} elements were`} deleted on onlyworlds.com: create ${one ? 'it' : 'them'} again?`,
-            [...names, `Their notes are still in the vault. Creating ${one ? 'it' : 'them'} again brings ${one ? 'it' : 'them'} back for everyone in the world; Leave out uploads everything else.`],
+            [...names, `Their notes are still in the vault. Creating ${one ? 'it' : 'them'} again brings ${one ? 'it' : 'them'} back for everyone in the world${again.some(i => markedIds.has(String(i.element.id))) ? ' (a note marked hidden comes back hidden: only the owner and co-builders see it)' : ''}; Leave out uploads everything else.`],
             'Create again',
             'Leave out'
         );

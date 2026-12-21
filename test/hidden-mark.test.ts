@@ -4,8 +4,9 @@
  * `hidden: true`, and the mark goes back to the folder as it came. It is the profile's key, never a person's own.
  *
  * - The pull writes it, just above the server's seven, and takes it away when the element arrives unhidden.
- * - No send path sends it from a note: not Save (update, create, the create-first /bulk), not auto-sync, not Upload
- *   (PATCH and /bulk), not Copy's data; nor does it ride inside `x_properties`.
+ * - No update sends it from a note: not Save's PATCH, not auto-sync, not Upload's PATCH, not Copy's data; nor does it ride
+ *   inside `x_properties`. A create does (3.36.0, keel #3284): Save's create, its create-first /bulk and Upload's /bulk send
+ *   `hidden: true` for a note that holds it, so the element is made hidden (test/hidden-create.test.ts holds those rows).
  * - The folder export writes it from the note; Import puts it in the note, not the carried copy, so a round trip
  *   keeps it and never adds it. An older import's carried copy (its note never held the mark) is still written, unless
  *   the note says `hidden: false` (which the next pull removes again: the pull writes only `true`).
@@ -390,15 +391,16 @@ test("★ Save of an edited hidden element's note PATCHes the edit and no mark, 
 	assert.deepEqual(r.sent, [{ description: "A noble, edited." }]);
 });
 
-test("★ Save of a note never uploaded, carrying hidden: true, creates it without the mark (keel would create it hidden)", async () => {
+test("★ Save of a note never uploaded, carrying hidden: true, creates it with the mark: the element is made hidden, and the mark is no x_properties entry", async () => {
 	const r = await harnessSave({ notes: { "Character/Zelraun.md": ZEL_PULLED("A noble.") }, save: "Character/Zelraun.md", feed: [], cursor: { cursor: "c1", head: 1 } });
 	assert.equal(r.result.ok, true, JSON.stringify(r.result));
 	assert.ok(r.calls.some((c) => c.startsWith("create")), r.calls.join(" | "));
 	assert.equal(r.sent.length, 1);
-	noHidden(r.sent[0], "create");
+	assert.equal(r.sent[0].hidden, true, JSON.stringify(r.sent[0]));
+	assert.ok(!("x_hidden" in r.sent[0]) && !("hidden" in ((r.sent[0].x_properties as object | undefined) ?? {})), JSON.stringify(r.sent[0]));
 });
 
-test("★ Save's create-first /bulk sends a linked target's note without its mark", async () => {
+test("★ Save's create-first /bulk sends a linked target's note with its mark", async () => {
 	const r = await harnessSave({
 		notes: {
 			"Character/Ireena.md": `---\nname: Ireena\nid: ${IRE}\nfriends:\n  - "[[Kolyan]]"\n---\n\n### Description\n\nA noble.\n`,
@@ -409,7 +411,8 @@ test("★ Save's create-first /bulk sends a linked target's note without its mar
 	});
 	assert.ok(r.calls.includes("bulk"), r.calls.join(" | "));
 	const kol = r.sent.find((b) => b.id === KOL);
-	noHidden(kol, "the /bulk target");
+	assert.equal(kol?.hidden, true, JSON.stringify(kol));
+	assert.ok(!("x_hidden" in (kol ?? {})), JSON.stringify(kol));
 });
 
 test("★ auto-sync's save of a note carrying the mark sends no mark", async () => {
@@ -435,7 +438,7 @@ test("★ auto-sync's save of a note carrying the mark sends no mark", async () 
 	assert.deepEqual(sent, [{ description: "A noble, edited." }]);
 });
 
-test("★ Upload sends neither a PATCH nor a /bulk create with the mark", async () => {
+test("★ Upload sends no mark in a PATCH and the mark in a /bulk create", async () => {
 	const r = await harnessUpload({
 		notes: {
 			"Character/Zelraun.md": ZEL_PULLED("A noble, edited."),
@@ -445,17 +448,19 @@ test("★ Upload sends neither a PATCH nor a /bulk create with the mark", async 
 		answer: true,
 	});
 	noHidden(r.patches[ZEL], "the PATCH");
-	noHidden(r.bulkSent.find((b) => b.id === KOL), "the /bulk create");
+	assert.equal(r.bulkSent.find((b) => b.id === KOL)?.hidden, true, JSON.stringify(r.bulkSent));
 });
 
-test("★ Copy World's data carries no mark, not inside x_properties either", async () => {
+test("★ Copy World's data carries the mark at the top level of the element (a world moved by the clipboard stays hidden when taken online), not inside x_properties", async () => {
 	const { app, vault } = makeApp();
 	await vault.seed("OnlyWorlds/Worlds/W/World.md", "- **API Key:** ow_k_test\n- **Name:** W\n");
 	await vault.seed("OnlyWorlds/Worlds/W/Elements/Character/Zelraun.md", ZEL_PULLED("A noble."));
 	const host = { settings: { hiddenOnServer: {} } };
 	const data = (await new CopyWorldCommand(app as App, {} as never, new WorldService(app as App), host).collectWorldData("OnlyWorlds/Worlds/W")) as Record<string, Record<string, unknown>[]>;
 	const copied = (data.Character ?? []).find((e) => e.id === ZEL);
-	noHidden(copied, "Copy World");
+	assert.equal(copied?.hidden, true, JSON.stringify(copied));
+	assert.ok(!("hidden" in ((copied?.x_properties as object | undefined) ?? {})), "the mark rode inside x_properties");
+	assert.ok(!("x_hidden" in (copied ?? {})), JSON.stringify(copied));
 });
 
 // --- the save's mark --------------------------------------------------------------
