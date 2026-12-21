@@ -51,7 +51,6 @@ import {
 	wikilinkTarget,
 	pairWhole,
 	isTypedLinkField,
-	legacyLinkPath,
 } from "./element-transform";
 import { linkTargets, noteNameOf, notesByName, withPlainLinks, type LinkPlan, type NotesNamed } from "./same-name-links";
 import { sameUpToLayout } from "./note-mark-core";
@@ -629,8 +628,7 @@ export async function readElement(
 			const typed = rest !== "" && rest.toLowerCase() !== "none";
 			if (typed) unresolved.push(f.raw);
 			// Every name counts, a single-link field's second one too.
-			const target = getCategorySchema(category)?.[f.key]?.target ?? f.target;
-			const missing = f.linkNames.filter((n) => !isElementId(n.toLowerCase()) && resolver(n, target) === null);
+			const missing = f.linkNames.filter((n) => !isElementId(n.toLowerCase()) && resolver(n) === null);
 			for (const n of missing) if (!unresolved.includes(n)) unresolved.push(n);
 			if (typed || missing.length > 0) delete fields[f.key];
 		}
@@ -1562,27 +1560,17 @@ async function findNoteById(
  * counts (elementNoteType, as buildWikilinkResolver): a plain note that holds
  * an `id` and a `name` of its own is no link target.
  */
-function buildVaultLinkResolver(app: App, worldName: string): (name: string, target?: string) => string | null {
+function buildVaultLinkResolver(app: App, worldName: string): (name: string) => string | null {
 	const index = new Map<string, string>();
-	const byPath = new Map<string, { id: string; type: string }>();
 	const files = app.vault.getMarkdownFiles().filter((f) => mayBeElementNote(f.path, worldName));
 	for (const f of files) {
 		const fm = app.metadataCache.getFileCache(f)?.frontmatter;
-		const type = elementNoteType(f.path, fm)?.category;
-		if (fm && typeof fm.id === "string" && typeof fm.name === "string" && type) {
+		if (fm && typeof fm.id === "string" && typeof fm.name === "string" && elementNoteType(f.path, fm)) {
 			index.set(fm.name, fm.id);
 			index.set(f.basename, fm.id);
-			byPath.set(f.path.replace(/\.md$/i, "").toLowerCase(), { id: fm.id, type: normalizeCategory(type) });
 		}
 	}
-	// The text as a name first, as ever; else a note's whole path in the vault (legacyLinkPath), held to the field's type.
-	return (written: string, target?: string) => {
-		const held = index.get(written);
-		if (held !== undefined) return held;
-		const path = legacyLinkPath(written);
-		const at = path === null ? undefined : byPath.get(path);
-		return at && (target === undefined || target === "any" || target === at.type) ? at.id : null;
-	};
+	return (name: string) => index.get(name) ?? null;
 }
 
 /**

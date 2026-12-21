@@ -60,13 +60,16 @@ export function plainLinkOpens(source: string, paths: readonly string[]): string
 /**
  * True when a link in the note at `source` may hold the whole path of `target`. A path comes from the vault or from a plan made
  * of names other people wrote, so it is checked here, last: it lies in the linking note's own world, every segment is a plain
- * name, and it holds nothing a link reads as something else (`#` starts a heading, `|` a label).
+ * name, and it holds nothing a link reads as something else: `#` starts a heading, `|` a label, a space at the end of the name is
+ * cut, and a name that ends as a file name does (`Bridge.md`, `map.png`) is read as that very file, so `Bridge.md.md` as `Bridge.md`.
  */
 export function pathCanBeLinked(target: string, source: string): boolean {
 	const to = worldNotePath(target);
 	const from = worldNotePath(source);
 	if (!to || !from || to.worldName !== from.worldName) return false;
 	if (target.split("/").some((s) => s === "" || s === "." || s === ".." || s !== s.trim())) return false;
+	const name = noteNameOf(target);
+	if (name !== name.trim() || /\.\S*$/.test(name)) return false;
 	// eslint-disable-next-line no-control-regex
 	return !/[#|\\\x00-\x1f]|\[\[|\]\]/.test(target);
 }
@@ -75,12 +78,14 @@ export function pathCanBeLinked(target: string, source: string): boolean {
  * The text a link in the note at `source` names the note at `target` by: its file name, or its whole path (no `.md`) when the
  * file name opens another of `named` (the element notes with that file name; `target` may be among them) or could open either.
  * `always`: the path wherever the name is shared, for a writer whose reader refuses a shared name (Migrate world). Null for a
- * note whose path may not be linked (pathCanBeLinked): the writer then writes, whole, what it wrote before there were path links.
+ * note no path can name (pathCanBeLinked, or a twin that differs in case alone): the writer then writes, whole, what it wrote before there were path links.
  */
 export function linkTargetFor(target: string, source: string, named: readonly string[], opts: { always?: boolean } = {}): string | null {
 	if (!pathCanBeLinked(target, source)) return null;
 	const name = noteNameOf(target);
-	const others = named.filter((p) => p.toLowerCase() !== target.toLowerCase());
+	const others = named.filter((p) => p !== target);
+	// Two files whose paths differ in case alone (Linux): a link's text is read without regard to case, so none tells them apart.
+	if (others.some((p) => p.toLowerCase() === target.toLowerCase())) return null;
 	if (others.length === 0) return name;
 	if (!opts.always && plainLinkOpens(source, [target, ...others]) === target) return name;
 	return target.replace(/\.md$/i, "");
@@ -94,16 +99,14 @@ export function linkTargets(plan: LinkPlan, source: string): (id: string) => str
 	};
 }
 
-/** `paths` as a NotesNamed; a path given twice (case ignored) counts once. */
+/** `paths` as a NotesNamed; a path given twice counts once. */
 export function notesByName(paths: Iterable<string>): NotesNamed {
-	const byName = new Map<string, Map<string, string>>();
+	const byName = new Map<string, Set<string>>();
 	for (const path of paths) {
 		const key = noteNameOf(path).toLowerCase();
-		const held = byName.get(key) ?? new Map<string, string>();
-		held.set(path.toLowerCase(), path);
-		byName.set(key, held);
+		byName.set(key, (byName.get(key) ?? new Set<string>()).add(path));
 	}
-	return (name) => [...(byName.get(name.toLowerCase())?.values() ?? [])];
+	return (name) => [...(byName.get(name.toLowerCase()) ?? [])];
 }
 
 /** A wikilink with a path it carries cut to the file name, and a label that only repeats that name cut: `[[a/b/X|X]]`, `[[X|X]]` and `[[X]]` are one. */

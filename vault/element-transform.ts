@@ -2133,9 +2133,12 @@ export function apiDataToFrontmatter(
 	const bodyField = bodyFieldForCategory(category);
 	const resolve = opts.resolveIdToName;
 	const fieldLink = opts.resolveIdToFieldLink;
-	const linkIn = (field: SchemaField, id: string): string => {
-		const at = fieldLink && isTypedLinkField(field) ? fieldLink(id) : null;
-		return at === null ? renderLinkId(id, resolve) : toFieldLink(at);
+	// A field is written by one of the two, whole: where one of its notes has no text here and has one there, a link mended beside
+	// it would let a save send a field it used to leave out, that one's text read as another note.
+	const linksIn = (field: SchemaField, ids: string[]): string[] => {
+		const at = ids.map((id) => (fieldLink && isTypedLinkField(field) ? fieldLink(id) : null));
+		const whole = ids.every((id, i) => at[i] !== null || !resolve?.(id));
+		return ids.map((id, i) => (whole && at[i] !== null ? toFieldLink(at[i]) : renderLinkId(id, resolve)));
 	};
 
 	// Collect content fields first, then assemble in R4 order at the end.
@@ -2188,10 +2191,10 @@ export function apiDataToFrontmatter(
 		let out: unknown;
 		if (field.type === "single_link") {
 			const norm = normalizeLinkValue(value, "single_link");
-			out = typeof norm === "string" ? linkIn(field, norm) : null;
+			out = typeof norm === "string" ? linksIn(field, [norm])[0] : null;
 		} else if (field.type === "multi_link") {
 			const arr = normalizeLinkValue(value, "multi_link") as string[];
-			out = arr.map((id) => linkIn(field, id));
+			out = linksIn(field, arr);
 		} else {
 			out = value;
 		}
@@ -2576,17 +2579,6 @@ export function parseSpanNote(content: string): ParsedSpanNote {
 	}
 
 	return { id, name, fields, isSpanFormat: sawSpan || isSpanFormat(content) };
-}
-
-/**
- * The whole vault path an old note's `[[link]]` gives, its label off (lower case, no `.md`), or null when it gives none: what
- * Obsidian leaves in an old note when it updates a link. Asked only after the text as written named no element (a name may hold a
- * `/`), by the reader and by Migrate alike. A part of a path is no path here, and a name with a label stays unread, as ever.
- */
-export function legacyLinkPath(written: string): string | null {
-	const pipe = written.indexOf("|");
-	const path = (pipe < 0 ? written : written.slice(0, pipe)).trim();
-	return /^OnlyWorlds\/Worlds\/[^/]+\/./i.test(path) ? path.replace(/\.md$/i, "").toLowerCase() : null;
 }
 
 /**

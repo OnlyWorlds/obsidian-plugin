@@ -2,7 +2,6 @@ import { App, Modal, Notice, Setting, TFile, TFolder, normalizePath } from 'obsi
 import {
 	hasOldSpanIdLine,
 	oldSpanNoteIdOnly,
-	legacyLinkPath,
 	parseSpanNote,
 	serializeFrontmatter,
 	spanFieldsToFrontmatter,
@@ -48,8 +47,7 @@ export interface LinkTarget {
 
 /**
  * The element a span `[[link]]` names, as Migrate reads it: by file name first (case ignored, as today's reader
- * matches it), then by name. Two different ids for one key is `ambiguous`, never a guess; no note is null. Text that
- * names nothing so is read as a note's whole path in the vault (legacyLinkPath), as the reader does.
+ * matches it), then by name. Two different ids for one key is `ambiguous`, never a guess; no note is null.
  */
 export function spanLinkResolver(targets: LinkTarget[]): (link: string) => LinkTarget | 'ambiguous' | null {
 	const byFile = new Map<string, LinkTarget[]>();
@@ -60,17 +58,11 @@ export function spanLinkResolver(targets: LinkTarget[]): (link: string) => LinkT
 		if (t.name) add(byName, t.name, t);
 	}
 	const one = (ts: LinkTarget[]) => (new Set(ts.map((t) => t.id)).size === 1 ? ts[0] : 'ambiguous' as const);
-	const byNames = (link: string) => {
+	return (link: string) => {
 		const files = byFile.get(link.toLowerCase());
 		if (files) return one(files);
 		const named = byName.get(link);
 		return named ? one(named) : null;
-	};
-	return (link: string) => {
-		const held = byNames(link);
-		if (held !== null) return held;
-		const path = legacyLinkPath(link);
-		return path === null ? null : targets.find((t) => t.path.replace(/\.md$/i, '').toLowerCase() === path) ?? null;
 	};
 }
 

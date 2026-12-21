@@ -26,7 +26,7 @@ test("★ from a note beside the twin the pick turns round: the note's own folde
 test("a name no other element's note has is left alone, whatever is asked", () => {
 	assert.equal(linkTargetFor(LOC, ANA, []), "Floor 2");
 	assert.equal(linkTargetFor(LOC, ANA, [LOC], { always: true }), "Floor 2");
-	assert.equal(linkTargetFor(LOC, ANA, [LOC.toUpperCase()]), "Floor 2", "one file under two spellings is one note");
+	assert.equal(linkTargetFor(LOC, ANA, [LOC.replace("Floor", "floor")]), null, "two files that differ in case alone: no link tells them apart");
 });
 
 test("★ two paths of one length: Obsidian's pick cannot be known, so both links carry the path", () => {
@@ -46,6 +46,7 @@ test("★ a second world with a shorter name: the plain link would open its note
 
 test("★ a path is linked only inside the note's own world, of plain folder names, with nothing a link reads as something else", () => {
 	assert.equal(pathCanBeLinked(NAR, ANA), true);
+	assert.equal(pathCanBeLinked(at("Tower", "Narrative/St. Mary"), ANA), true);
 	const no = [
 		at("Other", "Narrative/Floor 2"), // another world
 		"Notes/Floor 2.md", // no world
@@ -58,6 +59,9 @@ test("★ a path is linked only inside the note's own world, of plain folder nam
 		at("Tower", "Narrative/a|b"),
 		at("Tower", "Narrative/a]] and [[b"),
 		at("Tower", "Narrative/a\nb"),
+		at("Tower", "Narrative/Floor 2.md"),
+		at("Tower", "Narrative/map.png"),
+		at("Tower", "Narrative/Floor 2 "),
 	];
 	for (const path of no) {
 		assert.equal(pathCanBeLinked(path, ANA), false, path);

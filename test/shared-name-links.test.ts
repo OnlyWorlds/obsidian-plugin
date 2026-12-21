@@ -19,8 +19,9 @@ import { PasteWorldCommand } from "../Commands/PasteWorldCommand";
 import { NoteLinker } from "../Listeners/NoteLinker";
 import { readFileSync, readdirSync } from "node:fs";
 import { gatherRelationshipGraph } from "../vault/relationship-graph";
-import { buildWikilinkResolver, elementNoteType, parseElementPath, parseRawFrontmatter, readElement, sameButForLinkSpelling } from "../vault/element-file";
-import { AMBIGUOUS_LINK, getCategorySchema, isTypedLinkField, wikilinkTarget } from "../vault/element-transform";
+import { buildWikilinkResolver, elementNotesNamed, elementNoteType, parseElementPath, parseRawFrontmatter, readElement, sameButForLinkSpelling } from "../vault/element-file";
+import { AMBIGUOUS_LINK, getCategorySchema, isTypedLinkField, joinNote, serializeFrontmatter, toFieldLink, wikilinkTarget } from "../vault/element-transform";
+import { linkTargetFor, noteNameOf } from "../vault/same-name-links";
 import { markKey, noteMark } from "../vault/note-mark-core";
 
 const id = (n: string) => `019a0000-0000-7000-8000-00000000${n}`;
@@ -307,15 +308,12 @@ test("★ Paste world: links open the right note, a twin of one type by its own 
 	assert.equal(by.get(PIN)?.element_id, NAR);
 });
 
-test("★ Migrate: an old note's link to a shared name is written with the path, and reads a path link Obsidian left in one", async () => {
-	const FIELD = (label: string, value: string, cls = "text-field", tip = "Text") => `- <span class="${cls}" data-tooltip="${tip}">${label}</span>: ${value}`;
-	const old = (n: string, name: string, ...lines: string[]) => ["## Base", FIELD("Id", n), FIELD("Name", name), ...lines, ""].join("\n");
+test("★ Migrate: an old note's link to a note whose file name is shared is written with the path", async () => {
 	const { app, vault, files } = await vaultOf("W", {
-		"Location/Floor 2.md": old(LOC, "Floor 2"),
-		"Narrative/Floor 2.md": PLACES["Narrative/Floor 2.md"], // in today's layout: an old note reads links to no other
-		"Relation/Way up.md": old(REL, "Way up", FIELD("Narratives", `[[${elementsOf("W")}/Narrative/Floor 2|Floor 2]]`, "multi-link-field", "Multi Narrative")),
+		"Location/Floor 2.md": element(LOC, "Floor 2"),
+		"Narrative/Floor 2.md": element(NAR, "The climb up"), // renamed since: the old note names it by its name
+		"Relation/Way up.md": oldNote(REL, "Way up", SPAN("Narratives", "[[The climb up]]", "multi-link-field", "Multi Narrative")),
 	});
-	assert.deepEqual((await narrativesOf(app, files["Relation/Way up.md"])).ids, [NAR], "the old note, before Migrate");
 	__modals.length = 0;
 	__notices.length = 0;
 	await (new MigrateWorldCommand(app) as unknown as { migrateWorld(w: string): Promise<void> }).migrateWorld("W");
@@ -381,15 +379,14 @@ test("★ an old note's link that is an element's whole name, slash and all, is 
 	assert.deepEqual((await narrativesOf(app, file)).ids, [NAR], "after Migrate");
 });
 
-test("★ an old note's path link is read only for a note of the field's type, and a name with a label stays unread, as before", async () => {
+test("★ an old note's link is read by name alone, as it always was: a path or a label in it is left out and named", async () => {
 	const read = async (link: string) => {
 		const { app, files } = await vaultOf("W", { ...PLACES, "Relation/Way up.md": oldNote(REL, "Way up", SPAN("Narratives", `[[${link}]]`, "multi-link-field", "Multi Narrative")) });
 		const r = await narrativesOf(app, files["Relation/Way up.md"]);
 		return r.ids ?? r.unresolved;
 	};
 	const at = elementsOf("W");
-	assert.deepEqual(await read(`${at}/Narrative/Floor 2|Floor 2`), [NAR]);
-	for (const link of [`${at}/Location/Floor 2|Floor 2`, "Floor 2|the climb", "Narrative/Floor 2"]) assert.deepEqual(await read(link), [link]);
+	for (const link of [`${at}/Narrative/Floor 2|Floor 2`, `${at}/Location/Floor 2|Floor 2`, "Floor 2|the climb", "Narrative/Floor 2"]) assert.deepEqual(await read(link), [link]);
 });
 
 test("★ a path to a note that is gone never takes a namesake from another folder: the field is left out and named", async () => {
@@ -535,6 +532,62 @@ test("★ Paste world names a twin by its own file name, but not where its path 
 		const kin = vault.contentAt(`${elementsOf(w)}/Family/Kin.md`)!;
 		assert.ok(kin.includes(`  - "[[${name}]]"`), kin);
 	}
+});
+
+test("★ Paste world never writes a file name the reader takes for another: `Bridge.md.md` keeps the element's name, as before", async () => {
+	const { app, vault } = await vaultOf("W", { "Location/Bridge.md.md": element(LOC, "Old Bridge"), "Location/Bridge.md": element(id("0b02"), "Bridge") });
+	const data = { Location: [{ id: LOC, name: "Old Bridge" }], Family: [{ id: id("0a08"), name: "Kin", estates: [LOC] }] };
+	await new PasteWorldCommand(app, {} as never).generateElementNotes(elementsOf("W"), data, false);
+	const kin = vault.contentAt(`${elementsOf("W")}/Family/Kin.md`)!;
+	assert.ok(kin.includes('  - "[[Old Bridge]]"'), kin);
+});
+
+test("★ a field with one link no path can name is written whole as before: mending its other links would send that one's wrong id", async () => {
+	const B = id("0b02");
+	// On disk the first is a renamed file, so its old text names nothing and a save leaves the field out; `Bridge.md` reads as the note Bridge.
+	const { app, vault } = await vaultOf("W", { "Location/Old mill.md": element(LOC, "Mill"), "Location/Bridge.md": element(id("0b03"), "Bridge") });
+	const data = { Location: [{ id: LOC, name: "Mill" }, { id: B, name: "Bridge.md" }], Family: [{ id: id("0a08"), name: "Kin", estates: [LOC, B] }] };
+	await new PasteWorldCommand(app, {} as never).generateElementNotes(elementsOf("W"), data, false);
+	const kin = `${elementsOf("W")}/Family/Kin.md`;
+	assert.ok(vault.contentAt(kin)!.includes('  - "[[Mill]]"\n  - "[[Bridge.md]]"\n'), vault.contentAt(kin));
+	const read = await readElement(app, app.vault.getAbstractFileByPath(kin) as TFile);
+	assert.equal(read?.fields.estates, undefined);
+});
+
+test("★ over odd file names, a link this rule writes reads back as its own note, or the rule leaves the link to the old text", async () => {
+	const LEAVES = ["Floor 2", "floor 2", "Floor 2.md", "Floor 2.MD", "Floor 2 ", " Floor 2", "\u00a0Floor 2", "Floor 2\u3000", "map.png", "map", "v1.2", "St. Mary", "A, B", "A, B]", "[A", "A]", "A]]", "a|b", "a#b", "a^b", "a%20b", "İx", "Straße", "e\u0301", "é", "x\u2028y", "x\u0085y", "it's", 'say "x"', "- [ ] x", "..", ".", "..."];
+	let seed = 99;
+	const below = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+	const seen = { path: 0, bare: 0, left: 0 };
+	for (let v = 0; v < 500; v++) {
+		const { app, vault } = makeApp();
+		const at = new Map<string, string>();
+		const near = below(LEAVES.length);
+		for (let i = 0; i < 7; i++) {
+			const leaf = LEAVES[i < 4 ? (near + below(4)) % LEAVES.length : below(LEAVES.length)];
+			const path = `${elementsOf("W")}/${["Location", "Narrative", "Narrative/Part"][below(3)]}/${leaf}.md`.normalize("NFC"); // as the vault holds it
+			if (at.has(path)) continue;
+			at.set(path, id(`2${String(i).padStart(3, "0")}`));
+			await vault.seed(path, element(at.get(path)!, "x"));
+		}
+		if (below(2)) await vault.seed("Pictures/map.png", "a picture");
+		const source = `${elementsOf("W")}/Relation/Way up.md`;
+		const file = (await vault.seed(source, holder(""))) as unknown as TFile;
+		const a = app as unknown as App;
+		const named = await elementNotesNamed(a);
+		for (const [path, want] of at) {
+			const text = linkTargetFor(path, source, named(noteNameOf(path)));
+			if (text === null) { seen.left++; continue; }
+			const field = path.includes("/Location/") ? "locations" : "narratives";
+			await vault.modify(file as never, joinNote(serializeFrontmatter({ name: "Way up", id: REL, [field]: [toFieldLink(text)] }), "\n"));
+			const read = (await readElement(a, file))?.fields[field];
+			// A bare name two notes of the type hold is the old text, whatever it reads as; a path is this rule's own, and must be right.
+			if (text.includes("/")) assert.deepEqual(read, [want], `${JSON.stringify(text)} in ${JSON.stringify([...at.keys()])}`);
+			else if (Array.isArray(read)) assert.deepEqual(read, [want], `bare ${JSON.stringify(text)} in ${JSON.stringify([...at.keys()])}`);
+			seen[text.includes("/") ? "path" : "bare"]++;
+		}
+	}
+	assert.ok(seen.path > 200 && seen.bare > 200 && seen.left > 200, JSON.stringify(seen));
 });
 
 test("★ the plugin renames nothing behind Obsidian's back: every rename goes through fileManager.renameFile, which updates links", () => {

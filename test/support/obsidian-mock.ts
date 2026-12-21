@@ -20,7 +20,8 @@
  *     `freeze()`, from the bytes each note held then (a stale cache).
  *   - metadataCache.getFirstLinkpathDest: the rules of Obsidian 1.15.1's
  *     getLinkpathDest, read in its code and written out here: the notes of the
- *     link's last segment, the only one if the link is a bare name; `./` and
+ *     link's last segment (a name with a dot is first any file of exactly that
+ *     name, `Bridge.md` or `map.png`), the only one if the link is a bare name; `./` and
  *     `../` from the linking note's folder; a whole vault path; else each note
  *     whose path ends with the text, those under the linking note's folder
  *     first, then the shortest path (a tie: Obsidian's listing order, here by path).
@@ -458,12 +459,15 @@ export class MockMetadataCache {
 	getFirstLinkpathDest(linkpath: string, sourcePath: string): TFile | null {
 		const text = String(linkpath).trim();
 		if (!text) return null;
-		let link = `${text.toLowerCase().replace(/\.md$/, "")}.md`;
-		const leaf = link.slice(link.lastIndexOf("/") + 1);
-		const cands = this.vault
-			.getMarkdownFiles()
-			.filter((f) => `${f.basename.toLowerCase()}.md` === leaf)
-			.sort((a, b) => a.path.localeCompare(b.path));
+		const fileName = (p: string) => p.slice(p.lastIndexOf("/") + 1).toLowerCase();
+		const named = (leaf: string) => this.vault.getFiles().filter((f) => fileName(f.path) === leaf).sort((a, b) => a.path.localeCompare(b.path));
+		let link = text.toLowerCase();
+		let cands = fileName(link).includes(".") ? named(fileName(link)) : [];
+		if (cands.length === 0) {
+			link = `${link}.md`;
+			cands = named(fileName(link));
+		}
+		const leaf = fileName(link);
 		if (cands.length === 0) return null;
 		if (leaf === link && cands.length === 1) return cands[0];
 		const parent = (p: string) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
