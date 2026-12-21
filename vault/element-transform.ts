@@ -335,14 +335,18 @@ export function wikilinkTarget(value: unknown): string | null {
 	return name.length ? name : null;
 }
 
+/** Wrap a display name as a `[[Name]]` wikilink string (WRITE side, R1). */
+export function toWikilink(name: string): string {
+	return `[[${name}]]`;
+}
+
 /**
- * The wikilink to a note (WRITE side, R1): `[[Name]]` for a file name, `[[folders/Name|Name]]` for a path (linkTargetFor in
- * same-name-links.ts says when a link needs one), so a person always reads the name. `label`: another text to show.
+ * The link of a typed link field to a note, from what linkTargetFor (same-name-links.ts) names it by: `[[Name]]` for its file
+ * name, `[[folders/Name|Name]]` for its path, the label the note's file name.
  */
-export function toWikilink(target: string, label: string | null = null): string {
-	const name = target.slice(target.lastIndexOf("/") + 1);
-	if (label !== null && label !== name) return `[[${target}|${label}]]`;
-	return target === name ? `[[${name}]]` : `[[${target}|${name}]]`;
+export function toFieldLink(target: string): string {
+	const slash = target.lastIndexOf("/");
+	return slash < 0 ? toWikilink(target) : `[[${target}|${target.slice(slash + 1)}]]`;
 }
 
 /**
@@ -359,10 +363,8 @@ export function isEmptyFieldValue(value: unknown): boolean {
 
 /**
  * Resolver injected by the Obsidian layer so the pure transform can render link
- * fields readably. Maps an element id -> the text a link names its note by, its
- * file name or, where that name opens another note, its path (linkTargets in
- * same-name-links.ts); null when the id has no local note — a
- * dangling/cross-world link the raw id must survive as.
+ * fields readably. Maps an element id -> its display name (or null when the id
+ * has no local note — a dangling/cross-world link the raw id must survive as).
  */
 export type IdToName = (id: string) => string | null;
 
@@ -387,11 +389,16 @@ export const AMBIGUOUS_LINK: unique symbol = Symbol("ambiguous-link");
  * links are never lost). A value that is already a `[[wikilink]]` is passed
  * through untouched (idempotent re-write).
  */
-function renderLinkId(id: string, resolve?: IdToName): string {
+function renderLinkId(id: string, resolve?: IdToName, link: (target: string) => string = toWikilink): string {
 	if (!resolve) return id;
 	if (wikilinkTarget(id) != null) return id; // already readable
 	const name = resolve(id);
-	return name ? toWikilink(name) : id;
+	return name ? link(name) : id;
+}
+
+/** True for a link field of the schema that takes one type (`narratives`), never one that takes any (a Pin's `element_id`). */
+export function isTypedLinkField(field: SchemaField | undefined): boolean {
+	return (field?.type === "single_link" || field?.type === "multi_link") && field.target !== undefined && field.target !== "any";
 }
 
 /** Lowercase, trim a category string ("Character" -> "character"). */
@@ -1315,7 +1322,8 @@ export function dependsOnSection(value: unknown, resolve: IdToName, own = "", re
  * link is then the plain one, as it was.
  */
 function dependsOnLink(noteName: string, real: string | null): string {
-	return toWikilink(noteName, real && !/[[\]\r\n]/.test(real) ? real : null);
+	if (real && real !== noteName && !/[[\]\r\n]/.test(real)) return `[[${noteName}|${real}]]`;
+	return toWikilink(noteName);
 }
 
 /**
@@ -2043,6 +2051,12 @@ export function frontmatterToPayloadFields(
  */
 export interface WriteFrontmatterOptions {
 	resolveIdToName?: IdToName;
+	/**
+	 * Id -> what a link in a TYPED link field names the note by: its file name or, where that would open another element's
+	 * note, its path (linkTargets in same-name-links.ts). Only a field of the schema whose target is one type asks it; a tool's
+	 * key, a Pin's `element_id` and the `### Depends on` lines hold the bare name, by resolveIdToName. Absent: resolveIdToName.
+	 */
+	resolveIdToFieldLink?: IdToName;
 	/** Keys the written note will hold besides the element's own: the note's front matter keys, which the writer may keep (writesAsSection's siblings). */
 	siblingKeys?: string[];
 	/**
@@ -2118,6 +2132,8 @@ export function apiDataToFrontmatter(
 	const schema = getCategorySchema(category);
 	const bodyField = bodyFieldForCategory(category);
 	const resolve = opts.resolveIdToName;
+	const fieldLink = opts.resolveIdToFieldLink;
+	const linkIn = (field: SchemaField, id: string): string => (fieldLink && isTypedLinkField(field) ? renderLinkId(id, fieldLink, toFieldLink) : renderLinkId(id, resolve));
 
 	// Collect content fields first, then assemble in R4 order at the end.
 	const content: Record<string, unknown> = {};
@@ -2169,10 +2185,10 @@ export function apiDataToFrontmatter(
 		let out: unknown;
 		if (field.type === "single_link") {
 			const norm = normalizeLinkValue(value, "single_link");
-			out = typeof norm === "string" ? renderLinkId(norm, resolve) : null;
+			out = typeof norm === "string" ? linkIn(field, norm) : null;
 		} else if (field.type === "multi_link") {
 			const arr = normalizeLinkValue(value, "multi_link") as string[];
-			out = arr.map((id) => renderLinkId(id, resolve));
+			out = arr.map((id) => linkIn(field, id));
 		} else {
 			out = value;
 		}
@@ -2557,6 +2573,17 @@ export function parseSpanNote(content: string): ParsedSpanNote {
 	}
 
 	return { id, name, fields, isSpanFormat: sawSpan || isSpanFormat(content) };
+}
+
+/**
+ * The whole vault path an old note's `[[link]]` gives, its label off (lower case, no `.md`), or null when it gives none: what
+ * Obsidian leaves in an old note when it updates a link. Asked only after the text as written named no element (a name may hold a
+ * `/`), by the reader and by Migrate alike. A part of a path is no path here, and a name with a label stays unread, as ever.
+ */
+export function legacyLinkPath(written: string): string | null {
+	const pipe = written.indexOf("|");
+	const path = (pipe < 0 ? written : written.slice(0, pipe)).trim();
+	return /^OnlyWorlds\/Worlds\/[^/]+\/./i.test(path) ? path.replace(/\.md$/i, "").toLowerCase() : null;
 }
 
 /**

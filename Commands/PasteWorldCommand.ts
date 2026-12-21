@@ -2,7 +2,7 @@ import Handlebars from 'handlebars';
 import { WorldPasteModal } from 'Modals/WorldPasteModal';
 import { App, normalizePath, Notice, TFile, TFolder } from 'obsidian';
 import { worldTemplateString } from 'Scripts/WorldDataTemplate';
-import { WorldService } from 'Scripts/WorldService';
+import { WorldService, sanitizeFileName } from 'Scripts/WorldService';
 import { LOCAL_WORLD_KEY_TOKEN, classifyWorldKey } from '../vault/world-key';
 import { Category } from '../enums';
 import { CreateCoreFilesCommand } from './CreateCoreFilesCommand';
@@ -132,12 +132,16 @@ export class PasteWorldCommand {
             ? pathParts[worldsIndex + 1]
             : pathParts[pathParts.length - 1];
 
+        // Build the id -> name map from the pasted payload (every element's id +
+        // name), so links render as [[Name]] wikilinks. Sanitized to match
+        // the on-disk basename writeElement produces (same rule as download).
+        const idToName = this.buildIdToNameMap(data);
         const idToRealName = this.buildIdToRealNameMap(data);
 
         const copies = await KeptCopies.open(this.app, worldName, (p) => this.markSelfWrite?.(p));
         // Each element's note wherever it sits in the world, found as Download finds it.
         const worldIds = await worldNoteIds(this.app, worldName);
-        // Every element's note path before any note is written, as Download plans them, so a link names the note it points at
+        // Every element's note path before any note is written, as Download plans them, so a typed link field names the note it points at
         // (a twin's `Twin (1)`, a same-name note of another type by its path).
         const { links, notePaths } = await this.planNotes(worldFolderPath, worldName, data, worldIds);
         // The 0 of each note written, recorded every PASTE_BATCH notes and at the end: one write of the index per note would read and
@@ -209,7 +213,7 @@ export class PasteWorldCommand {
                             element,
                             {
                                 folderPath: existingElementPath ? existingElementPath.slice(0, existingElementPath.lastIndexOf('/')) : categoryDirectory,
-                                fileName, links, idToRealName, keepAbove, knownOf: write === 'stub',
+                                fileName, idToName, links, idToRealName, keepAbove, knownOf: write === 'stub',
                                 markSelfWrite: (p) => this.markSelfWrite?.(p),
                                 // The note found above, so the writer makes no second search.
                                 existingPath: existingElementPath,
@@ -255,6 +259,20 @@ export class PasteWorldCommand {
         } catch {
             return false;
         }
+    }
+
+    /** id -> sanitized display name over every element in the pasted payload. */
+    private buildIdToNameMap(data: any): (id: string) => string | null {
+        const map = new Map<string, string>();
+        for (const category in Category) {
+            if (!Array.isArray(data[category])) continue;
+            for (const element of data[category]) {
+                if (element && typeof element.id === 'string' && typeof element.name === 'string' && element.name) {
+                    map.set(element.id, sanitizeFileName(element.name));
+                }
+            }
+        }
+        return (id: string) => map.get(id) ?? null;
     }
 
     /**

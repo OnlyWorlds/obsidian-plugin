@@ -1,6 +1,6 @@
 import { App, Modal, Notice, Platform, Setting, TFile, normalizePath } from "obsidian";
 import { elementNotesNamed, ownFrontmatterId, pickNoteForId, writeElement } from "../vault/element-file";
-import { linkTargets, type LinkPlan } from "../vault/same-name-links";
+import { noteNameOf, type LinkPlan } from "../vault/same-name-links";
 import { mayBeElementNote } from "../vault/category-folder";
 import { recordHeldLinks } from "../vault/held-links";
 import { isKnownOfElement } from "../sync/known-of";
@@ -378,6 +378,7 @@ export class ImportFolderCommand {
 		// metadata cache is not consulted: it is cold for notes written moments
 		// ago in this run, so links came in as raw uuids (hop 9: 43%).
 		const notePaths = await this.planNotePaths(targetWorld, parsed, existingIds, held);
+		const idToName = (id: string) => (notePaths.has(id) ? noteNameOf(notePaths.get(id)!) : null);
 		const links: LinkPlan = { pathOf: (id) => notePaths.get(id) ?? null, notesNamed: await elementNotesNamed(this.app, notePaths.values()) };
 		// The elements' own names, for the `### Depends on` lines (shown where
 		// they differ from the note's name).
@@ -402,23 +403,23 @@ export class ImportFolderCommand {
 			try {
 				const payload = { ...el.payload };
 				const bodyField = bodyFieldForCategory(el.type);
-				const planned = notePaths.get(id);
 				if (typeof payload[bodyField] === "string") {
 					// A mention names the note its element will have, a twin by
 					// its `(1)` basename, never the bare name two notes share
-					// (round C, 3): `[[Twin (1)|Twin]]`, the label kept, and by
-					// its path where the bare name opens a note of another type
-					// (same-name-links.ts), as a link field does.
-					const linkTo = planned ? linkTargets(links, planned) : () => null;
+					// (round C, 3): `[[Twin (1)|Twin]]`, the label kept. Never
+					// the note's path, as a link field may (same-name-links.ts):
+					// prose is sent to the server as it stands, and this vault's
+					// folders are no part of the text.
 					payload[bodyField] = owMentionsToWikilinks(
 						payload[bodyField],
 						(i) => {
 							const ref = idIndex.get(i);
-							const note = linkTo(i);
+							const note = idToName(i);
 							return ref && note ? { ...ref, name: note } : ref ?? null;
 						}
 					);
 				}
+				const planned = notePaths.get(id);
 				// A `known_of` file is a stub: written as a known-of note, never
 				// a whole one (the folder spec §4.4 rule 2). The
 				// note carries the mark, so the sidecar does not.
@@ -429,6 +430,7 @@ export class ImportFolderCommand {
 				const file = await writeElement(this.app, targetWorld, el.type, id, payload, {
 					markSelfWrite: this.markSelfWrite,
 					fileName: planned?.split("/").pop(),
+					idToName,
 					links,
 					idToRealName: (target) => realNames.get(target) ?? null,
 					knownOf,

@@ -50,8 +50,10 @@ import {
 	twinTextsDiffer,
 	wikilinkTarget,
 	pairWhole,
+	isTypedLinkField,
+	legacyLinkPath,
 } from "./element-transform";
-import { linkTargets, noteNameOf, notesByName, pathEndsWithLink, typeInLink, withPlainLinks, type LinkPlan, type NotesNamed } from "./same-name-links";
+import { linkTargets, noteNameOf, notesByName, renamedPathOf, withPlainLinks, type LinkPlan, type NotesNamed } from "./same-name-links";
 import { sameUpToLayout } from "./note-mark-core";
 import {
 	KNOWN_OF_KEY,
@@ -627,7 +629,8 @@ export async function readElement(
 			const typed = rest !== "" && rest.toLowerCase() !== "none";
 			if (typed) unresolved.push(f.raw);
 			// Every name counts, a single-link field's second one too.
-			const missing = f.linkNames.filter((n) => !isElementId(n.toLowerCase()) && resolver(n) === null);
+			const target = getCategorySchema(category)?.[f.key]?.target ?? f.target;
+			const missing = f.linkNames.filter((n) => !isElementId(n.toLowerCase()) && resolver(n, target) === null);
 			for (const n of missing) if (!unresolved.includes(n)) unresolved.push(n);
 			if (typed || missing.length > 0) delete fields[f.key];
 		}
@@ -681,17 +684,25 @@ export interface WriteElementOpts {
 	folderPath?: string; // e.g. "OnlyWorlds/Worlds/W/Elements/Character (12)"
 	fileName?: string; // e.g. "Ireena (2).md"
 	/**
-	 * Which note each id has, and which notes share a file name (R1): link ids
-	 * render as wikilinks from THIS plan, by the one rule (linkTargetFor). A
-	 * caller mid-bulk-write (Download, Import, Paste world) supplies the notes its
-	 * run will leave (+ a raw-disk fallback), because the cache is cold for
-	 * freshly-written sibling notes — that stale cache is the S9 bug.
-	 * Absent -> the vault as the metadata cache has it (vaultLinkPlan).
+	 * Pre-built id -> display-name resolver (R1). When present, link ids render as
+	 * `[[Name]]` wikilinks against THIS map instead of the metadataCache-scanning
+	 * buildIdToNameResolver. A caller mid-bulk-write (DownloadWorldCommand) supplies
+	 * a map built from the in-memory payload (+ raw-disk fallback) because the cache
+	 * is cold for freshly-written sibling notes — that stale cache is the S9 bug.
+	 * Absent -> today's buildIdToNameResolver behavior (back-compat for Create/Import).
+	 */
+	idToName?: (id: string) => string | null;
+	/**
+	 * Which note each id has, and which notes share a file name: a typed link
+	 * field names its notes by this plan (linkTargetFor in same-name-links.ts),
+	 * with the path where the bare name would open another element's note.
+	 * Everything else (a tool's key, a Pin's target, the Depends on lines) keeps
+	 * `idToName`. Absent -> `idToName` in every field (Create, which writes no link).
 	 */
 	links?: LinkPlan;
 	/**
 	 * Id -> the element's own name, for the `### Depends on` lines: where it
-	 * differs from the note's file name (a name a file name cannot
+	 * differs from the note's name in `idToName` (a name a file name cannot
 	 * hold), the line shows it as `[[note|name]]`. Absent -> plain lines.
 	 */
 	idToRealName?: (id: string) => string | null;
@@ -849,8 +860,8 @@ export async function writeElementNote(
 	const cat = normalizeCategory(category);
 	const folderName = capitalize(cat);
 	const name = typeof data.name === "string" && data.name ? data.name : "Untitled";
-	// MUST be the SAME transform the callers' link plans name notes by
-	// (WriteElementOpts.links) — otherwise a name with a trailing dot/control char names
+	// MUST be the SAME transform DownloadWorldCommand.buildIdToNameMap applies to
+	// wikilink targets — otherwise a name with a trailing dot/control char names
 	// the file one way and the [[link]] another, and the link dangles (gate
 	// finding, 2026-07-16: safeName was a weaker regex than sanitizeFileName).
 	const safeName = sanitizeFileName(name);
@@ -929,14 +940,14 @@ export async function writeElementNote(
 		.filter(([k, v]) => writesAsSection(k, v, cat, [...Object.keys(data), ...noteKeys]))
 		.map(([k]) => k);
 
-	// R1: render link ids as wikilinks, each as this note must write it (a name
-	// two notes share: linkTargetFor). Prefer a caller-supplied plan
+	// R1: render link ids as [[Name]] wikilinks. Prefer a caller-supplied map
 	// (payload-derived, cache-independent — the S9 fix) over the cache-scanning
-	// one, which is unreliable mid-bulk-write (freshly-written siblings are
+	// resolver, which is unreliable mid-bulk-write (freshly-written siblings are
 	// not yet indexed in metadataCache).
-	const resolveId = linkTargets(opts.links ?? (await vaultLinkPlan(app, worldName)), file.path);
+	const resolveId = opts.idToName ?? buildIdToNameResolver(app, worldName);
 	const built = apiDataToFrontmatter(data, cat, elementId, {
 		resolveIdToName: resolveId,
+		resolveIdToFieldLink: opts.links && linkTargets(opts.links, file.path),
 		resolveIdToRealName: opts.idToRealName,
 		scaffoldEmptyFields: knownOf ? false : opts.scaffoldEmptyFields,
 		siblingKeys: noteKeys,
@@ -1074,7 +1085,7 @@ export async function renderElementNote(
 	elementId: string,
 	data: Record<string, unknown>,
 	path: string,
-	opts: Pick<WriteElementOpts, "scaffoldEmptyFields" | "links" | "idToRealName"> = {}
+	opts: Pick<WriteElementOpts, "scaffoldEmptyFields" | "idToName" | "links" | "idToRealName"> = {}
 ): Promise<{ text: string; read: string } | null> {
 	try {
 		const out = await writeElementNote(app, worldName, category, elementId, data, { ...opts, existingPath: path, dryRender: true });
@@ -1087,31 +1098,30 @@ export async function renderElementNote(
 }
 
 /**
- * True when a note is the world's copy but for layout (sameUpToLayout) and the spelling of its links: `[[Floor 2]]` as an older
- * plugin wrote it, or as Obsidian rewrote it, where this one writes the path (or the other way round, once the name is no longer
- * shared). `drawn` and `held` are the two texts of the note at `file`. The two must be equal once every link is cut to its plain
- * spelling, and the reader must read the same fields from both, each link resolved: so a link that names another element of that
- * name, which is a person's edit, never passes.
+ * True when a note is the world's copy but for layout (sameUpToLayout) and the spelling of the links in its typed link fields:
+ * `[[Floor 2]]` as an older plugin wrote it where this one writes the path, or the other way round. `drawn` and `held` are the
+ * two texts of the note at `file`. Every other line is compared as it stands, a tool's key and the Depends on lines included;
+ * and the reader must read the same ids from both notes' typed fields, each link resolved, so a link that names another element
+ * of that name, which is a person's edit, never passes.
  */
 export async function sameButForLinkSpelling(app: App, file: TFile, drawn: string, held: string): Promise<boolean> {
+	const category = elementNoteType(file.path, parseRawFrontmatter(held))?.category;
+	const schema = category ? getCategorySchema(normalizeCategory(category)) : null;
+	if (!schema) return false;
+	const typed = (key: string): boolean => hasOwn(schema, key) && isTypedLinkField(schema[key]);
 	const plain = (text: string): string => {
-		const { frontmatter, body } = splitNote(text.replace(/\r\n/g, "\n"));
-		const depends = withoutDependsOn(body);
-		return `${withPlainLinks(frontmatter)}\n${depends.body}\n${withPlainLinks(depends.section)}`;
+		const lf = text.replace(/\r\n/g, "\n");
+		const { frontmatter } = splitNote(lf);
+		return lf.startsWith(frontmatter) ? withPlainLinks(frontmatter, typed) + lf.slice(frontmatter.length) : lf;
 	};
 	if (!sameUpToLayout(plain(drawn), plain(held))) return false;
 	const read = async (text: string): Promise<string | null> => {
 		const parsed = await readElement(app, file, { content: text });
-		return parsed && parsed.unresolvedLinks.length === 0 && parsed.ambiguousLinks.length === 0 ? JSON.stringify(linkFieldsOf(parsed)) : null;
+		if (!parsed || parsed.unresolvedLinks.length > 0 || parsed.ambiguousLinks.length > 0) return null;
+		return JSON.stringify(Object.entries(parsed.fields).filter(([k]) => typed(k)));
 	};
 	const a = await read(drawn);
 	return a !== null && a === (await read(held));
-}
-
-/** A read note's front matter values, links as ids: what can differ between two notes whose texts are one but for link spelling. */
-function linkFieldsOf(parsed: ParsedElement): Record<string, unknown> {
-	const text = new Set(bodyTextFields(parsed.category));
-	return Object.fromEntries(Object.entries(parsed.fields).filter(([k]) => !text.has(k)));
 }
 
 /**
@@ -1552,43 +1562,46 @@ async function findNoteById(
  * counts (elementNoteType, as buildWikilinkResolver): a plain note that holds
  * an `id` and a `name` of its own is no link target.
  */
-function buildVaultLinkResolver(app: App, worldName: string): (name: string) => string | null {
+function buildVaultLinkResolver(app: App, worldName: string): (name: string, target?: string) => string | null {
 	const index = new Map<string, string>();
-	const byPath: { path: string; id: string }[] = [];
+	const byPath = new Map<string, { id: string; type: string }>();
 	const files = app.vault.getMarkdownFiles().filter((f) => mayBeElementNote(f.path, worldName));
 	for (const f of files) {
 		const fm = app.metadataCache.getFileCache(f)?.frontmatter;
-		if (fm && typeof fm.id === "string" && typeof fm.name === "string" && elementNoteType(f.path, fm)) {
+		const type = elementNoteType(f.path, fm)?.category;
+		if (fm && typeof fm.id === "string" && typeof fm.name === "string" && type) {
 			index.set(fm.name, fm.id);
 			index.set(f.basename, fm.id);
-			byPath.push({ path: f.path, id: fm.id });
+			byPath.set(f.path.replace(/\.md$/i, "").toLowerCase(), { id: fm.id, type: normalizeCategory(type) });
 		}
 	}
-	return (written: string) => {
+	// The text as a name first, as ever; else a note's whole path in the vault (legacyLinkPath), held to the field's type.
+	return (written: string, target?: string) => {
 		const held = index.get(written);
 		if (held !== undefined) return held;
-		// A label is no part of the name, and a path names the one note it ends at.
-		const name = (written.includes("|") ? written.slice(0, written.indexOf("|")) : written).trim();
-		if (!name.includes("/")) return index.get(name) ?? null;
-		const at = new Set(byPath.filter((n) => pathEndsWithLink(n.path, name)).map((n) => n.id));
-		return at.size === 1 ? [...at][0] : null;
+		const path = legacyLinkPath(written);
+		const at = path === null ? undefined : byPath.get(path);
+		return at && (target === undefined || target === "any" || target === at.type) ? at.id : null;
 	};
 }
 
 /**
- * The link plan of a world as the vault stands (the INVERSE of
- * buildVaultLinkResolver), for a write with no plan of its own: each id's note
- * from the metadata cache. An id with no local note returns null, so the raw id
- * is kept (dangling/cross-world links never lost).
+ * Build an id -> display-name resolver over a world's element notes (the INVERSE
+ * of buildVaultLinkResolver). Used on WRITE to render link ids as `[[Name]]`
+ * wikilinks (R1). An id with no local note returns null, so the raw id is kept
+ * (dangling/cross-world links never lost).
  */
-async function vaultLinkPlan(app: App, worldName: string): Promise<LinkPlan> {
+function buildIdToNameResolver(app: App, worldName: string): (id: string) => string | null {
 	const index = new Map<string, string>();
-	for (const f of app.vault.getMarkdownFiles()) {
-		if (!mayBeElementNote(f.path, worldName)) continue;
+	const files = app.vault.getMarkdownFiles().filter((f) => mayBeElementNote(f.path, worldName));
+	for (const f of files) {
 		const fm = app.metadataCache.getFileCache(f)?.frontmatter;
-		if (fm && typeof fm.id === "string" && elementNoteType(f.path, fm)) index.set(fm.id, f.path);
+		if (fm && typeof fm.id === "string") {
+			const name = typeof fm.name === "string" && fm.name ? fm.name : f.basename;
+			index.set(fm.id, name);
+		}
 	}
-	return { pathOf: (id) => index.get(id) ?? null, notesNamed: await elementNotesNamed(app) };
+	return (id: string) => index.get(id) ?? null;
 }
 
 /**
@@ -1678,22 +1691,20 @@ export async function linkTargetsFromBytes(
  * different folders, and a link to either may be plain `[[Syracuse]]` (every
  * link up to 3.36.2; since then the one Obsidian would open wrongly carries its
  * path, same-name-links.ts). Obsidian's own
- * resolution picks one of them for every plain link (live: the Location), so the
+ * resolution picks one of them for every link (live: the Location), so the
  * Collective field got the Location's id. A link field names its target type
  * in the schema, so the name is matched against notes of THAT type only,
  * whatever the type's folder is named or counted ("Location (12)").
  *
  *   - target a type: the note of that type whose basename is the name
- *     (case-insensitive, as Obsidian matches). No match falls back to
- *     Obsidian's resolution, accepted only if the note it finds is of the
- *     target type.
- *   - a link with a path (`[[…/Location/Syracuse|Syracuse]]`): Obsidian's
- *     resolution, held to the target type, when the note it finds is in this
- *     world or is the very path the link gives. Else (a world's folder renamed
- *     outside Obsidian left the path naming nothing, or the end of a path
- *     matched a second world's note) the one note of this world, of that
- *     type, whose path ends with the link's, or that has its file name and the
- *     type its folder names; more than one is never guessed between.
+ *     (case-insensitive, as Obsidian matches). A path-qualified link, or no
+ *     match, falls back to Obsidian's resolution, accepted only if the note it
+ *     finds is of the target type.
+ *     A path that names no note at all is read once more, in a typed field
+ *     only: when it is a whole path of this vault and one note of this world is
+ *     at that very path but for a renamed world folder or a type folder's count
+ *     (renamedPathOf). Nothing looser: a path to a note that is gone stays
+ *     unresolved, and its field is left out.
  *   - target `any` (a Pin's `element_id`, a tool's `x_` key): the name across every
  *     type; one match resolves, more than one is AMBIGUOUS_LINK (left out, named),
  *     none falls back to Obsidian's resolution, accepted only if the note it finds
@@ -1758,16 +1769,12 @@ export function buildWikilinkResolver(
 	};
 	return (name: string, target?: string) => {
 		const t = target ? normalizeCategory(target) : undefined;
-		if (!t) return obsidian(name, t);
-		if (name.includes("/")) {
-			const dest = app.metadataCache.getFirstLinkpathDest(name, sourcePath);
-			const text = name.replace(/^\/+/, "").replace(/\.md$/i, "").toLowerCase();
-			if (dest && (mayBeElementNote(dest.path, worldName ?? undefined) || dest.path.replace(/\.md$/i, "").toLowerCase() === text)) return obsidian(name, t);
-			const here = notesNamed(noteNameOf(name), t);
-			const ending = here.filter((f) => pathEndsWithLink(f.path, name));
-			const folderType = typeInLink(name);
-			const found = ending.length > 0 ? ending : here.filter((f) => folderType !== undefined && typeOf(f) === folderType);
-			return found.length === 1 ? idOf(found[0]) : obsidian(name, t);
+		if (!t || name.includes("/")) {
+			if (!t || t === "any" || !worldName || app.metadataCache.getFirstLinkpathDest(name, sourcePath)) return obsidian(name, t);
+			const paths = app.vault.getMarkdownFiles().map((f) => f.path);
+			const at = renamedPathOf(name, worldName, paths);
+			const file = at === null ? null : app.vault.getAbstractFileByPath(at);
+			return file instanceof TFile && typeOf(file) === t ? idOf(file) : null;
 		}
 		const matches = notesNamed(name.replace(/\.md$/i, ""), t);
 		if (t === "any") {

@@ -4,8 +4,8 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { linkTargetFor, linkTargets, notesByName, pathCanBeLinked, pathEndsWithLink, plainLinkOpens, withPlainLinks } from "../vault/same-name-links";
-import { toWikilink, wikilinkTarget } from "../vault/element-transform";
+import { linkTargetFor, linkTargets, notesByName, pathCanBeLinked, plainLinkOpens, renamedPathOf, withPlainLinks } from "../vault/same-name-links";
+import { toFieldLink, toWikilink, wikilinkTarget } from "../vault/element-transform";
 
 const at = (world: string, rel: string) => `OnlyWorlds/Worlds/${world}/Elements/${rel}.md`;
 const LOC = at("Tower", "Location/Floor 2");
@@ -67,11 +67,11 @@ test("★ a path is linked only inside the note's own world, of plain folder nam
 });
 
 test("the wikilink shows the name, and reads back to the same target", () => {
-	assert.equal(toWikilink("Floor 2"), "[[Floor 2]]");
-	const link = toWikilink(linkTargetFor(NAR, ANA, [LOC, NAR]));
+	assert.equal(toFieldLink("Floor 2"), "[[Floor 2]]");
+	assert.equal(toWikilink("A/B"), "[[A/B]]", "a bare name with a slash is no path");
+	const link = toFieldLink(linkTargetFor(NAR, ANA, [LOC, NAR]));
 	assert.equal(link, "[[OnlyWorlds/Worlds/Tower/Elements/Narrative/Floor 2|Floor 2]]");
 	assert.equal(wikilinkTarget(link), NAR.slice(0, -3));
-	assert.equal(toWikilink("a/b/x-y", "x/y"), "[[a/b/x-y|x/y]]");
 });
 
 test("linkTargets: an id with no note is null, so the link stays the id", () => {
@@ -81,15 +81,27 @@ test("linkTargets: an id with no note is null, so the link stays the id", () => 
 	assert.equal(notesByName([LOC, NAR, NAR])("FLOOR 2").length, 2);
 });
 
-test("a link's path matches by whole folder names", () => {
-	assert.equal(pathEndsWithLink(NAR, "narrative/floor 2"), true);
-	assert.equal(pathEndsWithLink(NAR, "/OnlyWorlds/Worlds/Tower/Elements/Narrative/Floor 2.md"), true);
-	assert.equal(pathEndsWithLink(NAR, "ative/Floor 2"), false);
-	assert.equal(pathEndsWithLink(NAR, ""), false);
+test("★ a renamed path: the world's folder or a type folder's count, everything else the same, one note only", () => {
+	const at = (link: string, paths: string[], world = "New") => renamedPathOf(link, world, paths);
+	const now = "OnlyWorlds/Worlds/New/Elements/Narrative/Floor 2.md";
+	assert.equal(at("OnlyWorlds/Worlds/Old/Elements/Narrative/Floor 2", [now]), now);
+	assert.equal(at("OnlyWorlds/Worlds/New/Elements/Narrative (12)/Floor 2", [now]), now);
+	assert.equal(at("OnlyWorlds/Worlds/Old/Elements/Narrative (12)/floor 2.md", [now]), now);
+	const no: [string, string[]][] = [
+		["OnlyWorlds/Worlds/Old/Elements/Narrative/Archive/Floor 2", [now]], // a folder fewer
+		["OnlyWorlds/Worlds/Old/Elements/Location/Floor 2", [now]],
+		["OnlyWorlds/Worlds/Old/Narrative/Floor 2", [now]],
+		["OnlyWorlds/Worlds/Old/Elements/Narrative/Part (2)/Floor 2", ["OnlyWorlds/Worlds/New/Elements/Narrative/Part/Floor 2.md"]], // a count of the person's own
+		["Elements/Narrative/Floor 2", [now]], // a part of a path
+		["OnlyWorlds/Worlds/Old/Elements/Narrative/Floor 2", [now, "OnlyWorlds/Worlds/Old/World.md"]], // that world is still here
+		["OnlyWorlds/Worlds/Old/Elements/Narrative/Floor 2", [now, "OnlyWorlds/Worlds/New/Elements/Narrative (3)/Floor 2.md"]], // two answer
+	];
+	for (const [link, paths] of no) assert.equal(at(link, paths), null, link);
 });
 
-test("the plain spelling: a path and a label that repeats the name go; a label of the person's stays; prose is not a link line", () => {
-	assert.equal(withPlainLinks('a: "[[x/y/N|N]]"\n  - "[[N|N]]"\n- [[x/N]]'), 'a: "[[N]]"\n  - "[[N]]"\n- [[N]]');
-	assert.equal(withPlainLinks('a: "[[x/N|the old one]]"'), 'a: "[[N|the old one]]"');
-	for (const line of ["see [[x/N|N]]", 'a: "[[x/N|N]], [[M]]!"', "a: [[x/N|N]]"]) assert.equal(withPlainLinks(line), line);
+test("the plain spelling: only a named property's link lines; a label of the person's stays", () => {
+	const typed = (k: string) => k === "a";
+	assert.equal(withPlainLinks('a: "[[x/y/N|N]]"\na:\n  - "[[N|N]]"\n  - "[[x/N]]"', typed), 'a: "[[N]]"\na:\n  - "[[N]]"\n  - "[[N]]"');
+	assert.equal(withPlainLinks('a: "[[x/N|the old one]]"', typed), 'a: "[[N|the old one]]"');
+	for (const block of ['b: "[[x/N|N]]"', 'b:\n  - "[[x/N|N]]"', 'a: 1\nb:\n  - "[[x/N|N]]"', 'a: "[[x/N|N]], [[M]]!"', "a: [[x/N|N]]"]) assert.equal(withPlainLinks(block, typed), block);
 });

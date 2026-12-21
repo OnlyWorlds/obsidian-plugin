@@ -1,14 +1,15 @@
 /**
  * How a link names its note when another element's note has the same file name: PURE logic, NO Obsidian imports
- * (unit-tested under `npm test`). Every writer of a link the plugin makes asks here (`linkTargetFor`), so they agree.
+ * (unit-tested under `npm test`). Every writer of a typed link field asks here (`linkTargetFor`), so they agree.
  *
  * A Location and a Narrative both named "Floor 2" are both `Floor 2.md`, in two folders. `[[Floor 2]]` uploads right (a link
  * field names its type), but Obsidian's graph and a click open one of the two for every such link. So where the plain name
- * opens ANOTHER element's note, the link is written with its folder and the name as label:
+ * opens ANOTHER element's note, the link is written with its folder and the file name as label:
  *
  *     [[OnlyWorlds/Worlds/Tower/Elements/Narrative/Floor 2|Floor 2]]
  *
- * and everywhere else it stays `[[Floor 2]]`, byte for byte what was written before.
+ * and everywhere else it stays `[[Floor 2]]`, byte for byte what was written before. Only a link field that takes one type is
+ * written so: a tool's key, a Pin's `element_id`, the `### Depends on` lines and prose keep the bare name.
  *
  * ★ Why the note's whole path in the vault, and not `Elements/Narrative/Floor 2`. Obsidian (read in 1.15.1,
  * `metadataCache.getLinkpathDest`) takes a link's last segment, lists every note of that file name, and then:
@@ -21,7 +22,7 @@
  * relative path (`../Narrative/Floor 2`) would open the right note too, but the standard's Markdown profile reads a path by its
  * end, so another reader of the vault would find no note.
  */
-import { typeOfPlace, worldNotePath } from "./category-folder";
+import { categoryFolderType, typeNamed, worldNotePath } from "./category-folder";
 
 /** The element notes (vault paths) that have this file name, in any world of the vault: file name without `.md`, case ignored. */
 export type NotesNamed = (name: string) => readonly string[];
@@ -104,18 +105,32 @@ export function notesByName(paths: Iterable<string>): NotesNamed {
 	return (name) => [...(byName.get(name.toLowerCase())?.values() ?? [])];
 }
 
-/** True when `path` ends with the link's path by whole folder names, case ignored (the Markdown profile, §3 rule 5). */
-export function pathEndsWithLink(path: string, link: string): boolean {
-	const text = link.replace(/^\/+/, "").replace(/\.md$/i, "").toLowerCase();
-	return text !== "" && `/${path.replace(/\.md$/i, "").toLowerCase()}`.endsWith(`/${text}`);
+/** A vault path from below its world's folder, lower case, a type folder's old count off: `elements/narrative/floor 2`; null outside a world. */
+function placeInWorld(path: string): { world: string; place: string } | null {
+	const parts = worldNotePath(path);
+	if (!parts) return null;
+	const at = parts.folders[0]?.toLowerCase() === "elements" ? 1 : 0;
+	const folders = parts.folders.map((f, i) => (i === at && typeNamed(f) ? categoryFolderType(f) : f));
+	return { world: parts.worldName.toLowerCase(), place: [...folders, noteNameOf(parts.file)].join("/").toLowerCase() };
 }
 
-/** The type a link's path names by its folders, lower case (`…/Elements/Narrative (3)/Floor 2` is narrative), or undefined: what is left of a path whose world was renamed. */
-export function typeInLink(link: string): string | undefined {
-	return typeOfPlace(`${link.replace(/^\/+/, "").replace(/\.md$/i, "")}.md`)?.type.toLowerCase();
+/**
+ * The one note a link's whole vault path meant before a folder on it was renamed outside Obsidian, or null. Two renames are read,
+ * nothing looser: the world's folder (the link's world has no note left in the vault) and the count an older plugin kept in a type
+ * folder's name (`Narrative (12)`). Everything else below the world's folder must be the same, folder by folder, and one note
+ * only may match: a path to a note that was deleted or moved never takes a namesake. `paths`: every note of the vault.
+ */
+export function renamedPathOf(link: string, world: string, paths: readonly string[]): string | null {
+	const meant = placeInWorld(`${link.replace(/\.md$/i, "")}.md`);
+	if (!meant) return null;
+	const places = paths.map((path) => ({ path, at: placeInWorld(path) }));
+	const here = world.toLowerCase();
+	if (meant.world !== here && places.some((p) => p.at?.world === meant.world)) return null;
+	const found = places.filter((p) => p.at?.world === here && p.at.place === meant.place);
+	return found.length === 1 ? found[0].path : null;
 }
 
-/** A wikilink's text with a path it carries cut to the file name, and a label that only repeats that name cut: `[[a/b/X|X]]`, `[[X|X]]` and `[[X]]` are one. */
+/** A wikilink with a path it carries cut to the file name, and a label that only repeats that name cut: `[[a/b/X|X]]`, `[[X|X]]` and `[[X]]` are one. */
 function plainSpelling(link: string): string {
 	const inner = link.slice(2, -2);
 	const pipe = inner.indexOf("|");
@@ -125,17 +140,20 @@ function plainSpelling(link: string): string {
 }
 
 /**
- * A front matter block (or a `### Depends on` section) with each link in its plain spelling: only a line that holds one link and
- * nothing else, as the plugin writes them (`location: "[[X]]"`, `  - "[[X]]"`, `- [[X]]`). Two notes equal after this differ in the
- * spelling of links at most; whether each link still names the same element is the caller's to ask of the reader.
+ * A front matter block with the links of the properties `takes` names in their plain spelling: only a line that holds one quoted
+ * link and nothing else, as the plugin writes them (`location: "[[X]]"`, `  - "[[X]]"`). Two notes equal after this differ in the
+ * spelling of those links at most; whether each still names the same element is the caller's to ask of the reader.
  */
-export function withPlainLinks(lines: string): string {
-	return lines
+export function withPlainLinks(block: string, takes: (key: string) => boolean): string {
+	let key = "";
+	return block
 		.split("\n")
-		.map((line) =>
-			line
-				.replace(/^(\s*- |[^\s#"][^"]*: )"(\[\[.+\]\])"$/, (_all, before: string, link: string) => `${before}"${plainSpelling(link)}"`)
-				.replace(/^- (\[\[.+\]\])$/, (_all, link: string) => `- ${plainSpelling(link)}`)
-		)
+		.map((line) => {
+			const top = /^([A-Za-z_][\w]*):/.exec(line);
+			if (top) key = top[1];
+			else if (!/^\s*- /.test(line)) key = "";
+			if (!takes(key)) return line;
+			return line.replace(/^(\s*- |\w+: )"(\[\[.+\]\])"$/, (_all, before: string, link: string) => `${before}"${plainSpelling(link)}"`);
+		})
 		.join("\n");
 }

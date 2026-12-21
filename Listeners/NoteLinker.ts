@@ -2,7 +2,7 @@ import { App, Editor, MarkdownView, Notice, PluginManifest, TFile, WorkspaceLeaf
 import { WorldService } from 'Scripts/WorldService';
 import { ElementSelectionModal } from '../Modals/ElementSelectionModal';
 import { FieldSelectionModal, LinkFieldChoice } from '../Modals/FieldSelectionModal';
-import { getCategorySchema, linkEntries, normalizeCategory, splitLinkString, toWikilink, wikilinkTarget } from '../vault/element-transform';
+import { getCategorySchema, linkEntries, normalizeCategory, splitLinkString, toFieldLink, toWikilink, wikilinkTarget } from '../vault/element-transform';
 import { sanitizeFileName } from 'Scripts/WorldService';
 import { categoryFolderType, isInCategoryFolder } from '../vault/category-folder';
 import { buildWikilinkResolver, elementNotesNamed, flushOpenEditors, parseRawFrontmatter } from '../vault/element-file';
@@ -176,7 +176,7 @@ export class NoteLinker {
 			new Notice(`${choice.label}: no change`);
 			return;
 		}
-		// Written as a pull writes it (linkTargetFor): the file name of the row's note, or its path with the name as label where the
+		// Written as a pull writes it (linkTargetFor): the file name of the row's note, or its path with the file name as label where the
 		// name opens another element's note. Here Obsidian can be asked too, so a name that a note of the person's own answers to is
 		// written with the path as well. A row with no note to ask about is written with its file name.
 		const notesNamed = await elementNotesNamed(this.app);
@@ -186,7 +186,7 @@ export class NoteLinker {
 			const dest = this.app.metadataCache.getFirstLinkpathDest(f.basename, file.path);
 			const named = notesNamed(noteNameOf(f.path));
 			const elsewhere = dest !== null && dest.path !== f.path;
-			return toWikilink(linkTargetFor(f.path, file.path, elsewhere ? [...named, dest.path] : named, { always: elsewhere }));
+			return toFieldLink(linkTargetFor(f.path, file.path, elsewhere ? [...named, dest.path] : named, { always: elsewhere }));
 		};
 		const added = change.added.map((r) => ({ id: r.id, link: linkOf(r) }));
 		const removed = new Set(change.removed.map((r) => r.id));

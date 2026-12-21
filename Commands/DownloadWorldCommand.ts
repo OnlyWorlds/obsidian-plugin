@@ -33,7 +33,7 @@ import { inKeptFolder, KeptCopies, KeptCopyFailed, stoppedMessage } from '../vau
 import type OnlyWorldsPlugin from '../main';
 import { CreateCoreFilesCommand } from './CreateCoreFilesCommand';
 import { elementNotesNamed, elementNoteType, parseRawFrontmatter, pickNoteForId, flushOpenEditors, replaceNote, worldNoteIds, writeElementNote, type WrittenNote } from '../vault/element-file';
-import type { LinkPlan } from '../vault/same-name-links';
+import { noteNameOf, type LinkPlan } from '../vault/same-name-links';
 import { isInCategoryFolder, mayBeElementNote } from '../vault/category-folder';
 import { idsInFrontmatter, parseRawFrontmatterScalars } from '../vault/element-transform';
 import { upsertWorldUnits, worldUnitsFromBody } from '../vault/world-units';
@@ -857,7 +857,7 @@ export class DownloadWorldCommand {
         // from the plan (every pulled element's real note path) + a raw-disk
         // fallback for ids outside an incremental pull's changed set.
         // metadataCache is NOT consulted — its staleness mid-bulk-write IS the bug.
-        const { links, toRealName: idToRealName } = await this.buildLinkPlan(worldName, plans);
+        const { links, toName: idToName, toRealName: idToRealName } = await this.buildLinkPlan(worldName, plans);
 
         // Pass 2 — rename and write. `landed`: the ids whose note this pull wrote.
         const landed: string[] = [];
@@ -947,6 +947,7 @@ export class DownloadWorldCommand {
                                 // counted folder the rename left), never another.
                                 folderPath: notePath.slice(0, notePath.lastIndexOf('/')),
                                 fileName: notePath.split('/').pop(),
+                                idToName,
                                 links,
                                 idToRealName,
                                 // A downloaded note carries the SAME full field set as a
@@ -1030,16 +1031,17 @@ export class DownloadWorldCommand {
      *
      * Same basename in two TYPES (a Location and a Collective both named
      * Syracuse): both notes are `Syracuse.md` in different folders. The link
-     * whose plain name Obsidian would open the other note for is written with
-     * its note's path and the name as label (vault/same-name-links.ts); the
-     * other stays plain `[[Syracuse]]`. `notesNamed` is the vault as this pull
+     * whose plain name Obsidian would open the other note for is written, in a
+     * typed link field (`links`), with its note's path and the file name as
+     * label (vault/same-name-links.ts); every other link, and every link in a
+     * tool's key, stays plain `[[Syracuse]]` (`toName`). `notesNamed` is the vault as this pull
      * leaves it: every note it makes, and each note it renames under its new
      * name only, so the next pull decides the same and writes nothing.
      */
     private async buildLinkPlan(
         worldName: string,
         plans: { element: any; notePath: string; renameFrom: string | null }[]
-    ): Promise<{ links: LinkPlan; toRealName: (id: string) => string | null }> {
+    ): Promise<{ links: LinkPlan; toName: (id: string) => string | null; toRealName: (id: string) => string | null }> {
         const map = new Map<string, string>();
         // The element's own name beside its note's name: a `### Depends on`
         // line shows it where the two differ (a name a file name cannot hold).
@@ -1077,7 +1079,9 @@ export class DownloadWorldCommand {
             plans.map((p) => normalizePath(p.notePath)),
             plans.flatMap((p) => (p.renameFrom ? [p.renameFrom] : []))
         );
-        return { links: { pathOf: (id: string) => map.get(id) ?? null, notesNamed }, toRealName: (id: string) => real.get(id) ?? null };
+        const pathOf = (id: string) => map.get(id) ?? null;
+        const toName = (id: string) => (map.has(id) ? noteNameOf(map.get(id)!) : null);
+        return { links: { pathOf, notesNamed }, toName, toRealName: (id: string) => real.get(id) ?? null };
     }
 
     async linkifyContent(noteContent: string, data: any): Promise<string> {

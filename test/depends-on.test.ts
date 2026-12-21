@@ -144,9 +144,8 @@ test("★ a second pull writes the section's list again from the served list; a 
 test("a known-of note written twice keeps one section, never the old one as the person's", async () => {
 	const { app } = makeApp();
 	const data = { name: "Krezk", x_spine_depends_on: [VALLAKI] };
-	const VALLAKI_NOTE = { pathOf: () => "OnlyWorlds/Worlds/W/Elements/Location/Vallaki.md", notesNamed: () => [] };
-	await writeElement(app, "W", "location", KREZK, data, { knownOf: true, links: VALLAKI_NOTE });
-	const file = await writeElement(app, "W", "location", KREZK, data, { knownOf: true, links: VALLAKI_NOTE });
+	await writeElement(app, "W", "location", KREZK, data, { knownOf: true, idToName: () => "Vallaki" });
+	const file = await writeElement(app, "W", "location", KREZK, data, { knownOf: true, idToName: () => "Vallaki" });
 	const text = await app.vault.read(file);
 	assert.equal(text.split("### Depends on").length, 2, text);
 	assert.ok(text.endsWith("### Depends on\n\n- [[Vallaki]]\n\n"), text);
