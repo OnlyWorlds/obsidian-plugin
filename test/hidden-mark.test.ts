@@ -5,7 +5,7 @@
  *
  * - The pull writes it, just above the server's seven, and takes it away when the element arrives unhidden.
  * - No update sends it from a note: not Save's PATCH, not auto-sync, not Upload's PATCH, not Copy's data; nor does it ride
- *   inside `x_properties`. A create does (3.36.0, keel #3284): Save's create, its create-first /bulk and Upload's /bulk send
+ *   inside `x_properties`. A create does (3.36.0): Save's create, its create-first /bulk and Upload's /bulk send
  *   `hidden: true` for a note that holds it, so the element is made hidden (test/hidden-create.test.ts holds those rows).
  * - The folder export writes it from the note; Import puts it in the note, not the carried copy, so a round trip
  *   keeps it and never adds it. An older import's carried copy (its note never held the mark) is still written, unless
