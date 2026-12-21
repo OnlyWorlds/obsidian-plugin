@@ -4,7 +4,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { linkTargetFor, linkTargets, notesByName, pathCanBeLinked, plainLinkOpens, renamedPathOf, withPlainLinks } from "../vault/same-name-links";
+import { linkTargetFor, linkTargets, notesByName, pathCanBeLinked, plainLinkOpens, withPlainLinks } from "../vault/same-name-links";
 import { toFieldLink, toWikilink, wikilinkTarget } from "../vault/element-transform";
 
 const at = (world: string, rel: string) => `OnlyWorlds/Worlds/${world}/Elements/${rel}.md`;
@@ -61,7 +61,7 @@ test("★ a path is linked only inside the note's own world, of plain folder nam
 	];
 	for (const path of no) {
 		assert.equal(pathCanBeLinked(path, ANA), false, path);
-		assert.ok(!linkTargetFor(path, ANA, [path, LOC], { always: true }).includes("/"), path);
+		assert.equal(linkTargetFor(path, ANA, [path, LOC], { always: true }), null, path);
 	}
 	assert.equal(pathCanBeLinked("OnlyWorlds/Worlds/../Elements/Narrative/x.md", "OnlyWorlds/Worlds/../Elements/Character/y.md"), false, "a world folder that is no name");
 });
@@ -69,7 +69,7 @@ test("★ a path is linked only inside the note's own world, of plain folder nam
 test("the wikilink shows the name, and reads back to the same target", () => {
 	assert.equal(toFieldLink("Floor 2"), "[[Floor 2]]");
 	assert.equal(toWikilink("A/B"), "[[A/B]]", "a bare name with a slash is no path");
-	const link = toFieldLink(linkTargetFor(NAR, ANA, [LOC, NAR]));
+	const link = toFieldLink(linkTargetFor(NAR, ANA, [LOC, NAR])!);
 	assert.equal(link, "[[OnlyWorlds/Worlds/Tower/Elements/Narrative/Floor 2|Floor 2]]");
 	assert.equal(wikilinkTarget(link), NAR.slice(0, -3));
 });
@@ -79,24 +79,6 @@ test("linkTargets: an id with no note is null, so the link stays the id", () => 
 	assert.equal(to("n"), NAR.slice(0, -3));
 	assert.equal(to("gone"), null);
 	assert.equal(notesByName([LOC, NAR, NAR])("FLOOR 2").length, 2);
-});
-
-test("★ a renamed path: the world's folder or a type folder's count, everything else the same, one note only", () => {
-	const at = (link: string, paths: string[], world = "New") => renamedPathOf(link, world, paths);
-	const now = "OnlyWorlds/Worlds/New/Elements/Narrative/Floor 2.md";
-	assert.equal(at("OnlyWorlds/Worlds/Old/Elements/Narrative/Floor 2", [now]), now);
-	assert.equal(at("OnlyWorlds/Worlds/New/Elements/Narrative (12)/Floor 2", [now]), now);
-	assert.equal(at("OnlyWorlds/Worlds/Old/Elements/Narrative (12)/floor 2.md", [now]), now);
-	const no: [string, string[]][] = [
-		["OnlyWorlds/Worlds/Old/Elements/Narrative/Archive/Floor 2", [now]], // a folder fewer
-		["OnlyWorlds/Worlds/Old/Elements/Location/Floor 2", [now]],
-		["OnlyWorlds/Worlds/Old/Narrative/Floor 2", [now]],
-		["OnlyWorlds/Worlds/Old/Elements/Narrative/Part (2)/Floor 2", ["OnlyWorlds/Worlds/New/Elements/Narrative/Part/Floor 2.md"]], // a count of the person's own
-		["Elements/Narrative/Floor 2", [now]], // a part of a path
-		["OnlyWorlds/Worlds/Old/Elements/Narrative/Floor 2", [now, "OnlyWorlds/Worlds/Old/World.md"]], // that world is still here
-		["OnlyWorlds/Worlds/Old/Elements/Narrative/Floor 2", [now, "OnlyWorlds/Worlds/New/Elements/Narrative (3)/Floor 2.md"]], // two answer
-	];
-	for (const [link, paths] of no) assert.equal(at(link, paths), null, link);
 });
 
 test("the plain spelling: only a named property's link lines; a label of the person's stays", () => {

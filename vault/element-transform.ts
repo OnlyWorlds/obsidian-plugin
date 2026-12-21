@@ -389,11 +389,11 @@ export const AMBIGUOUS_LINK: unique symbol = Symbol("ambiguous-link");
  * links are never lost). A value that is already a `[[wikilink]]` is passed
  * through untouched (idempotent re-write).
  */
-function renderLinkId(id: string, resolve?: IdToName, link: (target: string) => string = toWikilink): string {
+function renderLinkId(id: string, resolve?: IdToName): string {
 	if (!resolve) return id;
 	if (wikilinkTarget(id) != null) return id; // already readable
 	const name = resolve(id);
-	return name ? link(name) : id;
+	return name ? toWikilink(name) : id;
 }
 
 /** True for a link field of the schema that takes one type (`narratives`), never one that takes any (a Pin's `element_id`). */
@@ -2054,7 +2054,7 @@ export interface WriteFrontmatterOptions {
 	/**
 	 * Id -> what a link in a TYPED link field names the note by: its file name or, where that would open another element's
 	 * note, its path (linkTargets in same-name-links.ts). Only a field of the schema whose target is one type asks it; a tool's
-	 * key, a Pin's `element_id` and the `### Depends on` lines hold the bare name, by resolveIdToName. Absent: resolveIdToName.
+	 * key, a Pin's `element_id` and the `### Depends on` lines hold the bare name, by resolveIdToName. Absent, or null for an id: resolveIdToName.
 	 */
 	resolveIdToFieldLink?: IdToName;
 	/** Keys the written note will hold besides the element's own: the note's front matter keys, which the writer may keep (writesAsSection's siblings). */
@@ -2133,7 +2133,10 @@ export function apiDataToFrontmatter(
 	const bodyField = bodyFieldForCategory(category);
 	const resolve = opts.resolveIdToName;
 	const fieldLink = opts.resolveIdToFieldLink;
-	const linkIn = (field: SchemaField, id: string): string => (fieldLink && isTypedLinkField(field) ? renderLinkId(id, fieldLink, toFieldLink) : renderLinkId(id, resolve));
+	const linkIn = (field: SchemaField, id: string): string => {
+		const at = fieldLink && isTypedLinkField(field) ? fieldLink(id) : null;
+		return at === null ? renderLinkId(id, resolve) : toFieldLink(at);
+	};
 
 	// Collect content fields first, then assemble in R4 order at the end.
 	const content: Record<string, unknown> = {};

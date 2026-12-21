@@ -22,7 +22,7 @@
  * relative path (`../Narrative/Floor 2`) would open the right note too, but the standard's Markdown profile reads a path by its
  * end, so another reader of the vault would find no note.
  */
-import { categoryFolderType, typeNamed, worldNotePath } from "./category-folder";
+import { worldNotePath } from "./category-folder";
 
 /** The element notes (vault paths) that have this file name, in any world of the vault: file name without `.md`, case ignored. */
 export type NotesNamed = (name: string) => readonly string[];
@@ -74,18 +74,19 @@ export function pathCanBeLinked(target: string, source: string): boolean {
 /**
  * The text a link in the note at `source` names the note at `target` by: its file name, or its whole path (no `.md`) when the
  * file name opens another of `named` (the element notes with that file name; `target` may be among them) or could open either.
- * `always`: the path wherever the name is shared, for a writer whose reader refuses a shared name (Migrate world). A path that
- * may not be linked (pathCanBeLinked) leaves the file name, as before.
+ * `always`: the path wherever the name is shared, for a writer whose reader refuses a shared name (Migrate world). Null for a
+ * note whose path may not be linked (pathCanBeLinked): the writer then writes, whole, what it wrote before there were path links.
  */
-export function linkTargetFor(target: string, source: string, named: readonly string[], opts: { always?: boolean } = {}): string {
+export function linkTargetFor(target: string, source: string, named: readonly string[], opts: { always?: boolean } = {}): string | null {
+	if (!pathCanBeLinked(target, source)) return null;
 	const name = noteNameOf(target);
 	const others = named.filter((p) => p.toLowerCase() !== target.toLowerCase());
 	if (others.length === 0) return name;
 	if (!opts.always && plainLinkOpens(source, [target, ...others]) === target) return name;
-	return pathCanBeLinked(target, source) ? target.replace(/\.md$/i, "") : name;
+	return target.replace(/\.md$/i, "");
 }
 
-/** The link text of an element's note for links written in the note at `source`: null when the element has no note. */
+/** What a typed link field in the note at `source` names an element's note by (linkTargetFor): null when the element has no note or no path can be written. */
 export function linkTargets(plan: LinkPlan, source: string): (id: string) => string | null {
 	return (id) => {
 		const path = plan.pathOf(id);
@@ -103,31 +104,6 @@ export function notesByName(paths: Iterable<string>): NotesNamed {
 		byName.set(key, held);
 	}
 	return (name) => [...(byName.get(name.toLowerCase())?.values() ?? [])];
-}
-
-/** A vault path from below its world's folder, lower case, a type folder's old count off: `elements/narrative/floor 2`; null outside a world. */
-function placeInWorld(path: string): { world: string; place: string } | null {
-	const parts = worldNotePath(path);
-	if (!parts) return null;
-	const at = parts.folders[0]?.toLowerCase() === "elements" ? 1 : 0;
-	const folders = parts.folders.map((f, i) => (i === at && typeNamed(f) ? categoryFolderType(f) : f));
-	return { world: parts.worldName.toLowerCase(), place: [...folders, noteNameOf(parts.file)].join("/").toLowerCase() };
-}
-
-/**
- * The one note a link's whole vault path meant before a folder on it was renamed outside Obsidian, or null. Two renames are read,
- * nothing looser: the world's folder (the link's world has no note left in the vault) and the count an older plugin kept in a type
- * folder's name (`Narrative (12)`). Everything else below the world's folder must be the same, folder by folder, and one note
- * only may match: a path to a note that was deleted or moved never takes a namesake. `paths`: every note of the vault.
- */
-export function renamedPathOf(link: string, world: string, paths: readonly string[]): string | null {
-	const meant = placeInWorld(`${link.replace(/\.md$/i, "")}.md`);
-	if (!meant) return null;
-	const places = paths.map((path) => ({ path, at: placeInWorld(path) }));
-	const here = world.toLowerCase();
-	if (meant.world !== here && places.some((p) => p.at?.world === meant.world)) return null;
-	const found = places.filter((p) => p.at?.world === here && p.at.place === meant.place);
-	return found.length === 1 ? found[0].path : null;
 }
 
 /** A wikilink with a path it carries cut to the file name, and a label that only repeats that name cut: `[[a/b/X|X]]`, `[[X|X]]` and `[[X]]` are one. */

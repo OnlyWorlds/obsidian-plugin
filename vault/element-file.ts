@@ -53,7 +53,7 @@ import {
 	isTypedLinkField,
 	legacyLinkPath,
 } from "./element-transform";
-import { linkTargets, noteNameOf, notesByName, renamedPathOf, withPlainLinks, type LinkPlan, type NotesNamed } from "./same-name-links";
+import { linkTargets, noteNameOf, notesByName, withPlainLinks, type LinkPlan, type NotesNamed } from "./same-name-links";
 import { sameUpToLayout } from "./note-mark-core";
 import {
 	KNOWN_OF_KEY,
@@ -696,8 +696,8 @@ export interface WriteElementOpts {
 	 * Which note each id has, and which notes share a file name: a typed link
 	 * field names its notes by this plan (linkTargetFor in same-name-links.ts),
 	 * with the path where the bare name would open another element's note.
-	 * Everything else (a tool's key, a Pin's target, the Depends on lines) keeps
-	 * `idToName`. Absent -> `idToName` in every field (Create, which writes no link).
+	 * Everything else (a tool's key, a Pin's target, the Depends on lines), and a
+	 * link this plan has no text for, keeps `idToName`. Absent -> `idToName` in every field (Create, which writes no link).
 	 */
 	links?: LinkPlan;
 	/**
@@ -1700,11 +1700,6 @@ export async function linkTargetsFromBytes(
  *     (case-insensitive, as Obsidian matches). A path-qualified link, or no
  *     match, falls back to Obsidian's resolution, accepted only if the note it
  *     finds is of the target type.
- *     A path that names no note at all is read once more, in a typed field
- *     only: when it is a whole path of this vault and one note of this world is
- *     at that very path but for a renamed world folder or a type folder's count
- *     (renamedPathOf). Nothing looser: a path to a note that is gone stays
- *     unresolved, and its field is left out.
  *   - target `any` (a Pin's `element_id`, a tool's `x_` key): the name across every
  *     type; one match resolves, more than one is AMBIGUOUS_LINK (left out, named),
  *     none falls back to Obsidian's resolution, accepted only if the note it finds
@@ -1769,13 +1764,7 @@ export function buildWikilinkResolver(
 	};
 	return (name: string, target?: string) => {
 		const t = target ? normalizeCategory(target) : undefined;
-		if (!t || name.includes("/")) {
-			if (!t || t === "any" || !worldName || app.metadataCache.getFirstLinkpathDest(name, sourcePath)) return obsidian(name, t);
-			const paths = app.vault.getMarkdownFiles().map((f) => f.path);
-			const at = renamedPathOf(name, worldName, paths);
-			const file = at === null ? null : app.vault.getAbstractFileByPath(at);
-			return file instanceof TFile && typeOf(file) === t ? idOf(file) : null;
-		}
+		if (!t || name.includes("/")) return obsidian(name, t);
 		const matches = notesNamed(name.replace(/\.md$/i, ""), t);
 		if (t === "any") {
 			const types = new Set(matches.map(typeOf));

@@ -178,15 +178,20 @@ export class NoteLinker {
 		}
 		// Written as a pull writes it (linkTargetFor): the file name of the row's note, or its path with the file name as label where the
 		// name opens another element's note. Here Obsidian can be asked too, so a name that a note of the person's own answers to is
-		// written with the path as well. A row with no note to ask about is written with its file name.
+		// written with the path as well. Where no path can stand in a link (a `#` in a folder's name), the text Obsidian itself gives,
+		// never the bare name of another note. A row with no note to ask about is written with its file name.
 		const notesNamed = await elementNotesNamed(this.app);
 		const linkOf = (r: PickerRow) => {
 			const f = r.path ? this.app.vault.getAbstractFileByPath(r.path) : null;
-			if (!(f instanceof TFile)) return toWikilink(r.file ?? sanitizeFileName(r.name));
+			const bare = r.file ?? sanitizeFileName(r.name);
+			if (!(f instanceof TFile)) return toWikilink(bare);
 			const dest = this.app.metadataCache.getFirstLinkpathDest(f.basename, file.path);
 			const named = notesNamed(noteNameOf(f.path));
 			const elsewhere = dest !== null && dest.path !== f.path;
-			return toFieldLink(linkTargetFor(f.path, file.path, elsewhere ? [...named, dest.path] : named, { always: elsewhere }));
+			const at = linkTargetFor(f.path, file.path, elsewhere ? [...named, dest.path] : named, { always: elsewhere });
+			if (at !== null) return toFieldLink(at);
+			if (dest?.path === f.path) return toWikilink(f.basename);
+			return toWikilink(typeof this.app.metadataCache.fileToLinktext === 'function' ? this.app.metadataCache.fileToLinktext(f, file.path, true) : bare);
 		};
 		const added = change.added.map((r) => ({ id: r.id, link: linkOf(r) }));
 		const removed = new Set(change.removed.map((r) => r.id));
