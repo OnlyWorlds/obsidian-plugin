@@ -335,9 +335,14 @@ export function wikilinkTarget(value: unknown): string | null {
 	return name.length ? name : null;
 }
 
-/** Wrap a display name as a `[[Name]]` wikilink string (WRITE side, R1). */
-export function toWikilink(name: string): string {
-	return `[[${name}]]`;
+/**
+ * The wikilink to a note (WRITE side, R1): `[[Name]]` for a file name, `[[folders/Name|Name]]` for a path (linkTargetFor in
+ * same-name-links.ts says when a link needs one), so a person always reads the name. `label`: another text to show.
+ */
+export function toWikilink(target: string, label: string | null = null): string {
+	const name = target.slice(target.lastIndexOf("/") + 1);
+	if (label !== null && label !== name) return `[[${target}|${label}]]`;
+	return target === name ? `[[${name}]]` : `[[${target}|${name}]]`;
 }
 
 /**
@@ -354,8 +359,10 @@ export function isEmptyFieldValue(value: unknown): boolean {
 
 /**
  * Resolver injected by the Obsidian layer so the pure transform can render link
- * fields readably. Maps an element id -> its display name (or null when the id
- * has no local note — a dangling/cross-world link the raw id must survive as).
+ * fields readably. Maps an element id -> the text a link names its note by, its
+ * file name or, where that name opens another note, its path (linkTargets in
+ * same-name-links.ts); null when the id has no local note — a
+ * dangling/cross-world link the raw id must survive as.
  */
 export type IdToName = (id: string) => string | null;
 
@@ -1308,8 +1315,7 @@ export function dependsOnSection(value: unknown, resolve: IdToName, own = "", re
  * link is then the plain one, as it was.
  */
 function dependsOnLink(noteName: string, real: string | null): string {
-	if (real && real !== noteName && !/[[\]\r\n]/.test(real)) return `[[${noteName}|${real}]]`;
-	return toWikilink(noteName);
+	return toWikilink(noteName, real && !/[[\]\r\n]/.test(real) ? real : null);
 }
 
 /**

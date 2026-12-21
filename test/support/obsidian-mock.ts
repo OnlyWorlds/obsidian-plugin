@@ -18,8 +18,12 @@
  *     which case it returns no frontmatter at all, the way a freshly written
  *     note looks to real Obsidian before it has been indexed; or, after
  *     `freeze()`, from the bytes each note held then (a stale cache).
- *   - metadataCache.getFirstLinkpathDest: basename match (case-insensitive),
- *     same-folder preference, else first by path. An emulation, not Obsidian's.
+ *   - metadataCache.getFirstLinkpathDest: the rules of Obsidian 1.15.1's
+ *     getLinkpathDest, read in its code and written out here: the notes of the
+ *     link's last segment, the only one if the link is a bare name; `./` and
+ *     `../` from the linking note's folder; a whole vault path; else each note
+ *     whose path ends with the text, those under the linking note's folder
+ *     first, then the shortest path (a tie: Obsidian's listing order, here by path).
  *   - parseYaml: js-yaml 4 by default; `setYamlParser("yaml")` switches to the
  *     `yaml` 2.x package. Which of the two Obsidian's own parseYaml behaves like
  *     is not known here, so tests that care run under BOTH.
@@ -452,14 +456,29 @@ export class MockMetadataCache {
 		return fm ? { frontmatter: fm } : {};
 	}
 	getFirstLinkpathDest(linkpath: string, sourcePath: string): TFile | null {
-		const target = String(linkpath).trim().toLowerCase().replace(/\.md$/, "");
-		if (!target) return null;
-		const cands = this.vault.getMarkdownFiles().filter((f) => f.basename.toLowerCase() === target);
+		const text = String(linkpath).trim();
+		if (!text) return null;
+		let link = `${text.toLowerCase().replace(/\.md$/, "")}.md`;
+		const leaf = link.slice(link.lastIndexOf("/") + 1);
+		const cands = this.vault
+			.getMarkdownFiles()
+			.filter((f) => `${f.basename.toLowerCase()}.md` === leaf)
+			.sort((a, b) => a.path.localeCompare(b.path));
 		if (cands.length === 0) return null;
-		if (cands.length === 1) return cands[0];
-		const srcDir = sourcePath.slice(0, sourcePath.lastIndexOf("/"));
-		const same = cands.find((f) => f.parent?.path === srcDir);
-		return same ?? [...cands].sort((a, b) => a.path.localeCompare(b.path))[0];
+		if (leaf === link && cands.length === 1) return cands[0];
+		const parent = (p: string) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
+		let dir = parent(sourcePath).toLowerCase();
+		if (link.startsWith("./") || link.startsWith("../")) {
+			if (link.startsWith("./")) link = link.slice(2);
+			for (; link.startsWith("../"); dir = parent(dir)) link = link.slice(3);
+			link = dir ? `${dir}/${link}` : link;
+		}
+		const exact = cands.find((f) => f.path.toLowerCase() === link.replace(/^\//, ""));
+		if (exact) return exact;
+		if (text.startsWith("/")) return null;
+		const ending = cands.filter((f) => f.path.toLowerCase().endsWith(link));
+		const near = ending.filter((f) => f.path.toLowerCase().startsWith(dir));
+		return [...(near.length > 0 ? near : ending)].sort((a, b) => a.path.length - b.path.length)[0] ?? null;
 	}
 }
 

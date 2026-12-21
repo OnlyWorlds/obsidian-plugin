@@ -32,7 +32,8 @@ import { groupKeysById, groupMarkClears, groupMarkEntries, copiedMessage, leftAs
 import { inKeptFolder, KeptCopies, KeptCopyFailed, stoppedMessage } from '../vault/kept-copy';
 import type OnlyWorldsPlugin from '../main';
 import { CreateCoreFilesCommand } from './CreateCoreFilesCommand';
-import { elementNoteType, parseRawFrontmatter, pickNoteForId, flushOpenEditors, replaceNote, worldNoteIds, writeElementNote, type WrittenNote } from '../vault/element-file';
+import { elementNotesNamed, elementNoteType, parseRawFrontmatter, pickNoteForId, flushOpenEditors, replaceNote, worldNoteIds, writeElementNote, type WrittenNote } from '../vault/element-file';
+import type { LinkPlan } from '../vault/same-name-links';
 import { isInCategoryFolder, mayBeElementNote } from '../vault/category-folder';
 import { idsInFrontmatter, parseRawFrontmatterScalars } from '../vault/element-transform';
 import { upsertWorldUnits, worldUnitsFromBody } from '../vault/world-units';
@@ -754,7 +755,7 @@ export class DownloadWorldCommand {
         // must read `[[Twin (1)]]`, or Obsidian (and the upload) resolve it to
         // the first. The paths are decided here,
         // twins in the same pull kept apart by `planned`, so the id -> note-name
-        // map below knows every note's real filename before the first link is
+        // map below knows every note's real path before the first link is
         // written.
         const plans: {
             category: string;
@@ -852,11 +853,11 @@ export class DownloadWorldCommand {
             }
         }
 
-        // Build ONE complete id->name map for link rendering (the S9 fix). Built
-        // from the plan (every pulled element's real note name) + a raw-disk
+        // Build ONE complete id->note map for link rendering (the S9 fix). Built
+        // from the plan (every pulled element's real note path) + a raw-disk
         // fallback for ids outside an incremental pull's changed set.
         // metadataCache is NOT consulted — its staleness mid-bulk-write IS the bug.
-        const { toName: idToName, toRealName: idToRealName } = await this.buildIdToNameMap(worldName, plans);
+        const { links, toRealName: idToRealName } = await this.buildLinkPlan(worldName, plans);
 
         // Pass 2 — rename and write. `landed`: the ids whose note this pull wrote.
         const landed: string[] = [];
@@ -946,7 +947,7 @@ export class DownloadWorldCommand {
                                 // counted folder the rename left), never another.
                                 folderPath: notePath.slice(0, notePath.lastIndexOf('/')),
                                 fileName: notePath.split('/').pop(),
-                                idToName,
+                                links,
                                 idToRealName,
                                 // A downloaded note carries the SAME full field set as a
                                 // created one. Without this the note shows only fields
@@ -1011,36 +1012,38 @@ export class DownloadWorldCommand {
     }
 
     /**
-     * Build the id -> note-name map used to render link fields as [[Name]]
-     * wikilinks during download (the S9 fix). Two sources, the plan wins:
+     * Build the id -> note map used to render link fields as wikilinks during
+     * download (the S9 fix). Two sources, the plan wins:
      *
      *   1. The download plan — every pulled element's note path, decided before
-     *      any note is written. The name is that note's BASENAME, so a twin's
+     *      any note is written. A link holds that note's BASENAME, so a twin's
      *      link reads `[[Twin (1)]]`, not `[[Twin]]`.
      *   2. Raw-disk fallback — an incremental pull carries only CHANGED elements,
      *      so a link may point at an unchanged element absent from the payload.
      *      Scan existing element notes for this world by READING each file for
-     *      its `id`; the name is the note's own basename. metadataCache is never
-     *      touched: its cold-cache-mid-write staleness is precisely the bug.
+     *      its `id`. metadataCache is never touched for a note's id: its
+     *      cold-cache-mid-write staleness is precisely the bug.
      *
      * A basename resolves by filename (portability: a moved vault keeps working,
      * no plugin needed). An id in neither source returns null, so writeElement
      * keeps the raw id (dangling / cross-world links are never lost).
      *
      * Same basename in two TYPES (a Location and a Collective both named
-     * Syracuse): both notes are `Syracuse.md` in different folders and the link
-     * stays plain `[[Syracuse]]` (ruling). Upload resolves a link FIELD against
-     * notes of its target type only (element-file.ts buildWikilinkResolver).
+     * Syracuse): both notes are `Syracuse.md` in different folders. The link
+     * whose plain name Obsidian would open the other note for is written with
+     * its note's path and the name as label (vault/same-name-links.ts); the
+     * other stays plain `[[Syracuse]]`. `notesNamed` is the vault as this pull
+     * leaves it: every note it makes, and each note it renames under its new
+     * name only, so the next pull decides the same and writes nothing.
      */
-    private async buildIdToNameMap(
+    private async buildLinkPlan(
         worldName: string,
-        plans: { element: any; notePath: string }[]
-    ): Promise<{ toName: (id: string) => string | null; toRealName: (id: string) => string | null }> {
+        plans: { element: any; notePath: string; renameFrom: string | null }[]
+    ): Promise<{ links: LinkPlan; toRealName: (id: string) => string | null }> {
         const map = new Map<string, string>();
         // The element's own name beside its note's name: a `### Depends on`
         // line shows it where the two differ (a name a file name cannot hold).
         const real = new Map<string, string>();
-        const basename = (path: string) => (path.split('/').pop() ?? path).replace(/\.md$/i, '');
 
         // Source 2 (disk) first, so Source 1 (the plan) overwrites on any id
         // present in both.
@@ -1052,7 +1055,7 @@ export class DownloadWorldCommand {
                 const fm = parseRawFrontmatterScalars(content, ['id', 'name', 'type']);
                 // A note the plugin would not save (a person's own, a copy with no type) is no element's note: a link never points at it.
                 if (fm.id && elementNoteType(file.path, fm)) {
-                    map.set(fm.id, file.basename);
+                    map.set(fm.id, file.path);
                     if (fm.name) real.set(fm.id, fm.name);
                     else real.delete(fm.id);
                 }
@@ -1063,13 +1066,18 @@ export class DownloadWorldCommand {
         for (const plan of plans) {
             const element = plan.element;
             if (element && typeof element.id === 'string') {
-                map.set(element.id, basename(plan.notePath));
+                map.set(element.id, normalizePath(plan.notePath));
                 if (typeof element.name === 'string' && element.name) real.set(element.id, element.name);
                 else real.delete(element.id);
             }
         }
 
-        return { toName: (id: string) => map.get(id) ?? null, toRealName: (id: string) => real.get(id) ?? null };
+        const notesNamed = await elementNotesNamed(
+            this.app,
+            plans.map((p) => normalizePath(p.notePath)),
+            plans.flatMap((p) => (p.renameFrom ? [p.renameFrom] : []))
+        );
+        return { links: { pathOf: (id: string) => map.get(id) ?? null, notesNamed }, toRealName: (id: string) => real.get(id) ?? null };
     }
 
     async linkifyContent(noteContent: string, data: any): Promise<string> {

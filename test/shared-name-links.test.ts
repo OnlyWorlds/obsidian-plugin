@@ -1,0 +1,366 @@
+/**
+ * A link to one of two elements of one name, of different types, opens the right note in Obsidian, uploads the same id, and
+ * churns nothing: the real commands over an in-memory vault whose link resolver follows Obsidian's own (obsidian-mock.ts).
+ */
+import "./support/obsidian-shim"; // MUST stay first: routes `obsidian` to the mock
+import "./support/bare-paths";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import type { App, TFile } from "obsidian";
+import { makeApp, __notices, __modals, type MockVault } from "./support/obsidian-mock";
+import { harnessSave } from "./support/save-harness";
+import { WorldService } from "../Scripts/WorldService";
+import { DownloadWorldCommand } from "../Commands/DownloadWorldCommand";
+import { ExportWorldCommand } from "../Commands/ExportWorldCommand";
+import { ExportFolderCommand } from "../Commands/ExportFolderCommand";
+import { ImportFolderCommand } from "../Commands/ImportFolderCommand";
+import { MigrateWorldCommand } from "../Commands/MigrateWorldCommand";
+import { PasteWorldCommand } from "../Commands/PasteWorldCommand";
+import { NoteLinker } from "../Listeners/NoteLinker";
+import { gatherRelationshipGraph } from "../vault/relationship-graph";
+import { parseRawFrontmatter, readElement } from "../vault/element-file";
+import { getCategorySchema, wikilinkTarget } from "../vault/element-transform";
+import { markKey, noteMark } from "../vault/note-mark-core";
+
+const id = (n: string) => `019a0000-0000-7000-8000-00000000${n}`;
+const LOC = id("0a01");
+const NAR = id("0a02");
+const ANA = id("0a03");
+const PLOT = id("0a04");
+const REL = id("0a05");
+const PIN = id("0a06");
+const TOWER = {
+	Location: [{ id: LOC, name: "Floor 2" }],
+	Narrative: [{ id: NAR, name: "Floor 2" }, { id: PLOT, name: "The climb", parent_narrative: NAR, locations: [LOC] }],
+	Character: [{ id: ANA, name: "Ana", location: LOC, x_first_seen: NAR, x_spine_depends_on: [NAR, LOC] }],
+	Relation: [{ id: REL, name: "Way up", narratives: [NAR, PLOT], locations: [LOC] }],
+	Pin: [{ id: PIN, name: "Pin", element_type: "narrative", element_id: NAR }],
+};
+const SEQ_FILE = "OnlyWorlds/Worlds/W/.ow-seq.json";
+const elementsOf = (w: string) => `OnlyWorlds/Worlds/${w}/Elements`;
+const pathLink = (w: string, type: string, name = "Floor 2") => `[[${elementsOf(w)}/${type}/${name}|${name}]]`;
+
+async function newWorld(vault: MockVault, w: string) {
+	await vault.seed(`OnlyWorlds/Worlds/${w}/World.md`, `# World Overview: ${w}\n\n- **Name:** ${w}\n- **API Key:** ow_k_${w}\n`);
+	await vault.createFolder(elementsOf(w));
+}
+async function downloaded(w = "W", data: Record<string, unknown[]> = TOWER) {
+	const { app, vault } = makeApp();
+	await newWorld(vault, w);
+	const dl = new DownloadWorldCommand(app, {});
+	await dl.generateElementNotes(elementsOf(w), data, false);
+	return { app: app as unknown as App, vault, dl };
+}
+const texts = (vault: MockVault) => Object.fromEntries([...vault.files.entries()].map(([p, f]) => [p, f.content]));
+const kept = (vault: MockVault) => [...vault.files.keys()].filter((p) => p.includes("/Kept edits/"));
+
+/** Every link in the world's front matter and Depends on sections: the id of the note Obsidian opens for it, by note and key. */
+function opened(app: App, vault: MockVault, w: string): Record<string, Record<string, string[]>> {
+	const out: Record<string, Record<string, string[]>> = {};
+	for (const [path, { content }] of vault.files) {
+		if (!path.startsWith(`${elementsOf(w)}/`)) continue;
+		const open = (link: string) => {
+			const dest = app.metadataCache.getFirstLinkpathDest(link, path);
+			return dest ? String(app.metadataCache.getFileCache(dest)?.frontmatter?.id) : "none";
+		};
+		const fm = parseRawFrontmatter(content) ?? {};
+		const keys: Record<string, string[]> = {};
+		for (const [k, v] of Object.entries(fm)) {
+			const links = (Array.isArray(v) ? v : [v]).map(wikilinkTarget).filter((l): l is string => l !== null);
+			if (links.length > 0) keys[k] = links.map(open);
+		}
+		const lines = [...content.matchAll(/^- (\[\[.+\]\])$/gm)].map((m) => wikilinkTarget(m[1])!);
+		if (lines.length > 0) keys["Depends on"] = lines.map(open);
+		out[String(fm.name)] = { ...(out[String(fm.name)] ?? {}), ...keys };
+	}
+	return out;
+}
+const RIGHT = {
+	"The climb": { parent_narrative: [NAR], locations: [LOC] },
+	Ana: { location: [LOC], x_first_seen: [NAR], x_spine_depends_on: [NAR, LOC], "Depends on": [NAR, LOC] },
+	"Way up": { narratives: [NAR, PLOT], locations: [LOC] },
+	Pin: { element_id: [NAR] },
+	"Floor 2": {},
+};
+
+async function collected(app: App, w: string): Promise<Map<string, Record<string, unknown>>> {
+	const data = (await new ExportWorldCommand(app, {} as never, new WorldService(app)).collectWorldData(w)) as Record<string, Record<string, unknown>[]>;
+	return new Map(Object.entries(data).filter(([k, l]) => k !== "World" && Array.isArray(l)).flatMap(([, l]) => l.map((e) => [String(e.id), e] as const)));
+}
+
+test("★ Download: every link opens the element's own note in Obsidian, and only the ones that would not carry a path", async () => {
+	const { app, vault } = await downloaded();
+	assert.deepEqual(opened(app, vault, "W"), RIGHT);
+	const ana = vault.contentAt(`${elementsOf("W")}/Character/Ana.md`)!;
+	assert.match(ana, /^location: "\[\[Floor 2\]\]"$/m, ana);
+	assert.ok(ana.includes(`x_first_seen: "${pathLink("W", "Narrative")}"`), ana);
+	const climb = vault.contentAt(`${elementsOf("W")}/Narrative/The climb.md`)!;
+	assert.match(climb, /^parent_narrative: "\[\[Floor 2\]\]"$/m, climb);
+	assert.ok(climb.includes(`  - "${pathLink("W", "Location")}"`), climb);
+});
+
+test("★ Upload and Copy read the path links back to the ids they came from", async () => {
+	const { app } = await downloaded();
+	const by = await collected(app, "W");
+	assert.equal(by.get(ANA)?.location, LOC);
+	assert.equal(by.get(ANA)?.x_first_seen, NAR);
+	assert.equal(by.get(PLOT)?.parent_narrative, NAR);
+	assert.deepEqual(by.get(PLOT)?.locations, [LOC]);
+	assert.deepEqual(by.get(REL)?.narratives, [NAR, PLOT]);
+	assert.deepEqual(by.get(REL)?.locations, [LOC]);
+	assert.equal(by.get(PIN)?.element_id, NAR);
+});
+
+test("★ a second Download writes no byte and keeps no copy, with the notes in the cache or not", async () => {
+	for (const cold of [false, true]) {
+		const { app, vault, dl } = await downloaded();
+		const before = texts(vault);
+		(app.metadataCache as unknown as { coldCache: boolean }).coldCache = cold;
+		let writes = 0;
+		const process = vault.process.bind(vault);
+		vault.process = (async (f: never, fn: (c: string) => string) => process(f, (c: string) => { const n = fn(c); if (n !== c) writes++; return n; })) as never;
+		await dl.generateElementNotes(elementsOf("W"), TOWER, false);
+		assert.equal(writes, 0, `cold ${cold}`);
+		assert.deepEqual(texts(vault), before);
+		assert.deepEqual(kept(vault), []);
+	}
+});
+
+test("★ a pull of a few elements decides as the whole pull did, from the notes already in the vault", async () => {
+	const { vault, dl } = await downloaded();
+	const before = texts(vault);
+	await dl.generateElementNotes(elementsOf("W"), { Relation: TOWER.Relation }, false);
+	assert.deepEqual(texts(vault), before);
+});
+
+test("★ the first pull after the update respells a link in a note an older plugin wrote, and keeps no copy of it", async () => {
+	const { vault, dl } = await downloaded();
+	const path = `${elementsOf("W")}/Relation/Way up.md`;
+	const now = vault.contentAt(path)!;
+	const old = now.replace(pathLink("W", "Narrative"), "[[Floor 2]]");
+	assert.notEqual(old, now);
+	vault.files.get(path)!.content = old;
+	const index = JSON.parse(vault.dotfiles.get(SEQ_FILE)!) as Record<string, number>;
+	vault.dotfiles.set(SEQ_FILE, JSON.stringify({ ...index, [markKey(REL)]: noteMark(old) }));
+	await dl.generateElementNotes(elementsOf("W"), TOWER, false);
+	assert.equal(vault.contentAt(path), now);
+	assert.deepEqual(kept(vault), []);
+});
+
+test("★ two worlds of the same names in one vault: each world's links open and upload its own notes", async () => {
+	const { app, vault } = makeApp();
+	const swap = (s: string) => s.replace(/019a0000-/g, "019b0000-");
+	const B = JSON.parse(swap(JSON.stringify(TOWER))) as typeof TOWER;
+	for (const [w, data] of [["Long name", TOWER], ["B", B]] as const) {
+		await newWorld(vault, w);
+		await new DownloadWorldCommand(app, {}).generateElementNotes(elementsOf(w), data, false);
+	}
+	// The first world was written before the second was there: its next pull meets the second world's names.
+	await new DownloadWorldCommand(app, {}).generateElementNotes(elementsOf("Long name"), TOWER, false);
+	assert.deepEqual(kept(vault), []);
+	const a = app as unknown as App;
+	assert.deepEqual(opened(a, vault, "Long name"), RIGHT);
+	assert.deepEqual(opened(a, vault, "B"), JSON.parse(swap(JSON.stringify(RIGHT))));
+	assert.equal((await collected(a, "Long name")).get(PIN)?.element_id, NAR);
+	assert.deepEqual((await collected(a, "B")).get(swap(REL))?.narratives, [swap(NAR), swap(PLOT)]);
+});
+
+const holder = (fields: string) => `---\nname: Way up\nid: ${REL}\n${fields}---\n\n### Description\n\nUp.\n`;
+const PLACES = {
+	"Location/Floor 2.md": `---\nname: Floor 2\nid: ${LOC}\n---\n\n### Description\n\n\n`,
+	"Narrative/Floor 2.md": `---\nname: Floor 2\nid: ${NAR}\n---\n\n### Story\n\n\n`,
+};
+async function vaultOf(w: string, notes: Record<string, string>) {
+	const { app, vault } = makeApp();
+	await newWorld(vault, w);
+	const files: Record<string, TFile> = {};
+	for (const [rel, text] of Object.entries(notes)) files[rel] = (await vault.seed(`${elementsOf(w)}/${rel}`, text)) as unknown as TFile;
+	return { app: app as unknown as App, vault, files };
+}
+const narrativesOf = async (app: App, file: TFile) => {
+	const read = await readElement(app, file);
+	return { ids: read?.fields.narratives, unresolved: read?.unresolvedLinks };
+};
+
+test("★ a note an older plugin wrote, plain links and all, reads as it did", async () => {
+	const { app, files } = await vaultOf("W", { ...PLACES, "Relation/Way up.md": holder('locations:\n  - "[[Floor 2]]"\nnarratives:\n  - "[[Floor 2]]"\n') });
+	const read = await readElement(app, files["Relation/Way up.md"]);
+	assert.deepEqual([read?.fields.locations, read?.fields.narratives], [[LOC], [NAR]]);
+});
+
+test("★ a path link still reads when the world's folder was renamed outside Obsidian, and a type's folder lost its count", async () => {
+	for (const old of ["OnlyWorlds/Worlds/Old name/Elements/Narrative/Floor 2", "OnlyWorlds/Worlds/W/Elements/Narrative (12)/Floor 2"]) {
+		const { app, files } = await vaultOf("W", { ...PLACES, "Relation/Way up.md": holder(`narratives:\n  - "[[${old}|Floor 2]]"\n`) });
+		assert.deepEqual(await narrativesOf(app, files["Relation/Way up.md"]), { ids: [NAR], unresolved: [] }, old);
+	}
+});
+
+test("★ the end of a path never lands in the other world, and a path to a note of another type is refused, not guessed", async () => {
+	const { app, vault, files } = await vaultOf("Long name", {
+		...PLACES,
+		"Relation/Way up.md": holder('narratives:\n  - "[[Elements/Narrative/Floor 2|Floor 2]]"\n'),
+		"Relation/Wrong.md": holder(`narratives:\n  - "${pathLink("Long name", "Location")}"\n`).replace(REL, PLOT),
+	});
+	await vault.seed(`${elementsOf("B")}/Narrative/Floor 2.md`, `---\nname: Floor 2\nid: ${id("0bbb")}\n---\n`);
+	assert.deepEqual((await narrativesOf(app, files["Relation/Way up.md"])).ids, [NAR]);
+	const wrong = await narrativesOf(app, files["Relation/Wrong.md"]);
+	assert.equal(wrong.ids, undefined);
+	assert.deepEqual(wrong.unresolved, [`${elementsOf("Long name")}/Location/Floor 2`]);
+});
+
+test("a path that climbs out of the world reads no element", async () => {
+	const { app, vault, files } = await vaultOf("W", { ...PLACES, "Relation/Way up.md": holder('narratives:\n  - "[[../../../../../Secret/Narrative/Key|Floor 2]]"\n') });
+	await vault.seed("Secret/Narrative/Key.md", `---\nname: Key\nid: ${id("0ccc")}\n---\n`);
+	const read = await narrativesOf(app, files["Relation/Way up.md"]);
+	assert.equal(read.ids, undefined);
+	assert.equal(read.unresolved?.length, 1);
+});
+
+// --- a save, and what the next pull takes for an edit --------------------------------------------------------------------
+
+const whole = (over: Record<string, unknown>) => ({ ...Object.fromEntries(Object.keys(getCategorySchema("relation") ?? {}).map((k) => [k, getCategorySchema("relation")?.[k].type === "text" ? "" : null])), id: REL, name: "Way up", ...over });
+async function saved(fields: string, world: Record<string, unknown>) {
+	// The note as a pull writes it, but for the links under test.
+	const sections = Object.entries(getCategorySchema("relation") ?? {}).filter(([k, d]) => d.type === "text" && !["name", "id", "supertype", "subtype", "image_url", "description"].includes(k));
+	const label = (k: string) => k.split("_").map((w) => w[0].toUpperCase() + w.slice(1)).join(" ");
+	const note = `---\nname: Way up\nid: ${REL}\n${fields}change_seq: 5\n---\n\n### Description\n\nUp.\n${sections.map(([k]) => `\n### ${label(k)}\n\n\n`).join("")}`;
+	const r = await harnessSave({
+		notes: { ...PLACES, "Relation/Way up.md": note, "~/.ow-seq.json": JSON.stringify({ [REL]: 5 }) },
+		save: "Relation/Way up.md",
+		server: { [REL]: whole({ description: "Up.", ...world, change_seq: 5 }), [LOC]: { name: "Floor 2" }, [NAR]: { name: "Floor 2" } },
+		answer: { [REL]: whole({ description: "Up.", ...world, change_seq: 6 }) },
+	});
+	const text = r.vault.contentAt("OnlyWorlds/Worlds/W/Elements/Relation/Way up.md") ?? "";
+	const mark = (JSON.parse(r.vault.dotfiles.get(SEQ_FILE) ?? "{}") as Record<string, number>)[markKey(REL)];
+	return { sent: r.sent, text, marked: mark === noteMark(text), said: r.notices.join(" | ") + text };
+}
+
+test("★ a save of a note with nothing changed sends nothing and marks it, in either spelling of its links", async () => {
+	for (const link of [pathLink("W", "Narrative"), "[[Floor 2]]", "[[Floor 2|Floor 2]]"]) {
+		const r = await saved(`narratives:\n  - "${link}"\n`, { narratives: [NAR] });
+		assert.equal(r.sent.length, 0, link + JSON.stringify(r.sent));
+		assert.equal(r.marked, true, `${link}: the next pull would keep a copy of an unedited note. ${r.said}`);
+	}
+});
+
+test("★ a label of the person's own is an edit no world holds: the note gets no mark", async () => {
+	const r = await saved('narratives:\n  - "[[Floor 2|the second floor]]"\n', { narratives: [NAR] });
+	assert.equal(r.marked, false, r.said);
+});
+
+test("★ a link that names the other element of that name is an edit, never a spelling", async () => {
+	// A tool's key takes any type: the note names the Location, the world still answers the Narrative.
+	const r = await saved(`x_seen: "${pathLink("W", "Location")}"\n`, { x_seen: NAR });
+	assert.equal(r.marked, false, r.said);
+});
+
+// --- the other writers ------------------------------------------------------------------------------------------------------
+
+test("★ Import folder: link fields and prose mentions open the right note, and the folder export gives every id back", async () => {
+	const { app, vault } = makeApp();
+	const story = `From [Floor 2](ow://location/${LOC}) to [Floor 2](ow://narrative/${NAR}), [ the end ](ow://narrative/${NAR}).`;
+	await vault.seed("in/t/world.json", JSON.stringify({ id: id("0eee"), name: "Tower" }));
+	for (const [type, list] of Object.entries(TOWER)) {
+		for (const el of list) {
+			const file = `in/t/elements/${type.toLowerCase()}/${el.name.toLowerCase().replace(/ /g, "-")}--${el.id.slice(-8)}.json`;
+			await vault.seed(file, JSON.stringify({ type: type.toLowerCase(), ...el, ...(el.id === ANA ? { description: story } : {}) }));
+		}
+	}
+	const a = app as unknown as App;
+	await (new ImportFolderCommand(a) as unknown as { importFolder(d: string): Promise<void> }).importFolder("in/t");
+	assert.deepEqual(opened(a, vault, "Tower"), RIGHT);
+	const ana = vault.contentAt(`${elementsOf("Tower")}/Character/Ana.md`)!;
+	const long = `${elementsOf("Tower")}/Narrative/Floor 2`;
+	assert.ok(ana.includes(`From [[Floor 2]] to [[${long}|Floor 2]], [[${long}| the end ]].`), ana);
+	const plan = await (new ExportFolderCommand(a) as unknown as { planFiles(w: string, i: string): Promise<{ files: { rel: string; content: string }[] }> }).planFiles("Tower", id("0eee"));
+	const out = plan.files.filter((f) => f.rel !== "world.json").map((f) => JSON.parse(f.content) as Record<string, unknown>);
+	assert.equal(out.find((e) => e.id === ANA)?.description, story);
+	assert.equal(out.find((e) => e.id === PIN)?.element_id, NAR);
+	assert.deepEqual(out.find((e) => e.id === PLOT)?.locations, [LOC]);
+});
+
+test("★ the folder export reads a prose path whose world was renamed outside Obsidian by the type it names", async () => {
+	const said = "See [[OnlyWorlds/Worlds/Old name/Elements/Narrative/Floor 2|the climb]].";
+	const { app } = await vaultOf("W", { ...PLACES, "Relation/Way up.md": holder("").replace("Up.", said) });
+	const plan = await (new ExportFolderCommand(app) as unknown as { planFiles(w: string, i: string): Promise<{ files: { rel: string; content: string }[] }> }).planFiles("W", id("0eee"));
+	const up = plan.files.find((f) => f.rel.includes("/relation/"))!;
+	assert.match((JSON.parse(up.content) as { description: string }).description, new RegExp(`^See \\[the climb\\]\\(ow://narrative/${NAR}\\)\\.`));
+});
+
+test("a hidden element Paste world does not write takes no file name from its twin", async () => {
+	const { app, vault } = makeApp();
+	await newWorld(vault, "W");
+	const host = { settings: { hiddenOnServer: { w: [LOC] }, leftView: {} } };
+	const twins = { Location: [{ id: LOC, name: "Floor 2" }, { id: PLOT, name: "Floor 2" }] };
+	await new PasteWorldCommand(app as unknown as App, {} as never, host as never).generateElementNotes(elementsOf("W"), twins, false);
+	assert.deepEqual([...vault.files.keys()].filter((p) => p.includes("/Location/")), [`${elementsOf("W")}/Location/Floor 2.md`]);
+});
+
+test("★ Paste world: links open the right note, a twin of one type by its own file name too", async () => {
+	const { app, vault } = makeApp();
+	await newWorld(vault, "W");
+	const TWIN = id("0a07");
+	const data = { ...TOWER, Location: [...TOWER.Location, { id: TWIN, name: "Floor 2" }], Family: [{ id: id("0a08"), name: "Kin", estates: [TWIN, LOC] }] };
+	const a = app as unknown as App;
+	await new PasteWorldCommand(a, {} as never).generateElementNotes(elementsOf("W"), data, false);
+	const now = opened(a, vault, "W");
+	assert.deepEqual(now, { ...RIGHT, Kin: { estates: [TWIN, LOC] } });
+	const by = await collected(a, "W");
+	assert.deepEqual(by.get(id("0a08"))?.estates, [TWIN, LOC]);
+	assert.equal(by.get(PIN)?.element_id, NAR);
+});
+
+test("★ Migrate: an old note's link to a shared name is written with the path, and reads a path link Obsidian left in one", async () => {
+	const FIELD = (label: string, value: string, cls = "text-field", tip = "Text") => `- <span class="${cls}" data-tooltip="${tip}">${label}</span>: ${value}`;
+	const old = (n: string, name: string, ...lines: string[]) => ["## Base", FIELD("Id", n), FIELD("Name", name), ...lines, ""].join("\n");
+	const { app, vault, files } = await vaultOf("W", {
+		"Location/Floor 2.md": old(LOC, "Floor 2"),
+		"Narrative/Floor 2.md": PLACES["Narrative/Floor 2.md"], // in today's layout: an old note reads links to no other
+		"Relation/Way up.md": old(REL, "Way up", FIELD("Narratives", `[[${elementsOf("W")}/Narrative/Floor 2|Floor 2]]`, "multi-link-field", "Multi Narrative")),
+	});
+	assert.deepEqual((await narrativesOf(app, files["Relation/Way up.md"])).ids, [NAR], "the old note, before Migrate");
+	__modals.length = 0;
+	__notices.length = 0;
+	await (new MigrateWorldCommand(app) as unknown as { migrateWorld(w: string): Promise<void> }).migrateWorld("W");
+	const text = vault.contentAt(`${elementsOf("W")}/Relation/Way up.md`)!;
+	assert.ok(text.includes(`  - "${pathLink("W", "Narrative")}"`), text + __notices.join(" | "));
+	assert.deepEqual((await narrativesOf(app, files["Relation/Way up.md"])).ids, [NAR]);
+});
+
+test("★ the picker writes as a pull does, and ticks a plain link by the field's type", async () => {
+	const { app, vault, files } = await vaultOf("W", { ...PLACES, "Relation/Way up.md": holder("narratives: []\n") });
+	const file = files["Relation/Way up.md"];
+	(app.workspace as unknown as { getActiveViewOfType: () => null }).getActiveViewOfType = () => null;
+	const linker = new NoteLinker(app, {} as never, {} as never) as unknown as {
+		writeLink(f: TFile, c: unknown, change: unknown): Promise<void>;
+		currentLinkedIds(f: TFile, c: unknown): Set<string>;
+	};
+	const field = { key: "narratives", label: "Narratives", multi: true, target: "narrative", count: 0 };
+	await linker.writeLink(file, field, { added: [{ id: NAR, name: "Floor 2", file: "Floor 2", path: `${elementsOf("W")}/Narrative/Floor 2.md` }], removed: [] });
+	const text = vault.contentAt(file.path)!;
+	assert.ok(text.includes(`  - "${pathLink("W", "Narrative")}"`), text);
+	assert.deepEqual([...linker.currentLinkedIds(file, field)], [NAR]);
+	await vault.modify(file as never, holder('narratives:\n  - "[[Floor 2]]"\n'));
+	assert.deepEqual([...linker.currentLinkedIds(file, field)], [NAR], "an older plugin's plain link, which Obsidian alone reads as the Location");
+});
+
+test("the relationships canvas draws a path link to its note", async () => {
+	const { app } = await downloaded();
+	const file = app.vault.getAbstractFileByPath(`${elementsOf("W")}/Relation/Way up.md`) as TFile;
+	const graph = await gatherRelationshipGraph(app, file, { incoming: false });
+	const to = graph?.outgoing.filter((l) => l.field === "narratives").map((l) => (l.to.kind === "file" ? l.to.id : l.to.text));
+	assert.deepEqual(to, [NAR, PLOT]);
+});
+
+test("★ names other people wrote never make a path that leaves the world's folder", async () => {
+	const evil = "../../../../Secret";
+	const { app, vault } = await downloaded("W", {
+		Location: [{ id: LOC, name: evil }],
+		Narrative: [{ id: NAR, name: evil }],
+		Relation: [{ id: REL, name: "Way up", narratives: [NAR], locations: [LOC] }],
+	});
+	assert.ok([...vault.files.keys()].every((p) => p.startsWith("OnlyWorlds/")), [...vault.files.keys()].join(", "));
+	const text = vault.contentAt(`${elementsOf("W")}/Relation/Way up.md`)!;
+	for (const [, link] of text.matchAll(/\[\[([^|\]]+)/g)) assert.ok(!link.split("/").includes("..") && (!link.includes("/") || link.startsWith(`${elementsOf("W")}/`)), link);
+	assert.deepEqual((await collected(app, "W")).get(REL)?.narratives, [NAR]);
+});

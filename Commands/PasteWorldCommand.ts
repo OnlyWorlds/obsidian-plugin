@@ -2,11 +2,12 @@ import Handlebars from 'handlebars';
 import { WorldPasteModal } from 'Modals/WorldPasteModal';
 import { App, normalizePath, Notice, TFile, TFolder } from 'obsidian';
 import { worldTemplateString } from 'Scripts/WorldDataTemplate';
-import { WorldService, sanitizeFileName } from 'Scripts/WorldService';
+import { WorldService } from 'Scripts/WorldService';
 import { LOCAL_WORLD_KEY_TOKEN, classifyWorldKey } from '../vault/world-key';
 import { Category } from '../enums';
 import { CreateCoreFilesCommand } from './CreateCoreFilesCommand';
-import { pickNoteForId, worldNoteIds, writeElementNote, type WrittenNote } from '../vault/element-file';
+import { elementNotesNamed, pickNoteForId, worldNoteIds, writeElementNote, type WrittenNote } from '../vault/element-file';
+import type { LinkPlan } from '../vault/same-name-links';
 import { KeptCopies, stoppedMessage } from '../vault/kept-copy';
 import { copiedMessage, leftAsTypedMessage } from '../vault/note-mark-core';
 import { isHiddenId, isStubNote, type HiddenListHost } from '../sync/hidden-on-server';
@@ -131,15 +132,14 @@ export class PasteWorldCommand {
             ? pathParts[worldsIndex + 1]
             : pathParts[pathParts.length - 1];
 
-        // Build the id -> name map from the pasted payload (every element's id +
-        // name), so link fields render as [[Name]] wikilinks. Sanitized to match
-        // the on-disk basename writeElement produces (same rule as download).
-        const idToName = this.buildIdToNameMap(data);
         const idToRealName = this.buildIdToRealNameMap(data);
 
         const copies = await KeptCopies.open(this.app, worldName, (p) => this.markSelfWrite?.(p));
         // Each element's note wherever it sits in the world, found as Download finds it.
         const worldIds = await worldNoteIds(this.app, worldName);
+        // Every element's note path before any note is written, as Download plans them, so a link names the note it points at
+        // (a twin's `Twin (1)`, a same-name note of another type by its path).
+        const { links, notePaths } = await this.planNotes(worldFolderPath, worldName, data, worldIds);
         // The 0 of each note written, recorded every PASTE_BATCH notes and at the end: one write of the index per note would read and
         // rewrite the whole index n times.
         const pasted: Record<string, number | null> = {};
@@ -189,7 +189,8 @@ export class PasteWorldCommand {
                     const keepAbove = current === null ? '' : knownOfKeptText(current);
                     const fileName = existingElementPath
                         ? existingElementPath.split('/').pop()
-                        : await this.worldService.generateUniqueFileName(categoryDirectory, element.name, element.id);
+                        : notePaths.get(element.id)?.split('/').pop()
+                            ?? await this.worldService.generateUniqueFileName(categoryDirectory, element.name, element.id);
 
                     // Same frontmatter writer as Download (Phase B). writeElement owns
                     // placement (re-finds by embedded id), preserves extension fields,
@@ -208,7 +209,7 @@ export class PasteWorldCommand {
                             element,
                             {
                                 folderPath: existingElementPath ? existingElementPath.slice(0, existingElementPath.lastIndexOf('/')) : categoryDirectory,
-                                fileName, idToName, idToRealName, keepAbove, knownOf: write === 'stub',
+                                fileName, links, idToRealName, keepAbove, knownOf: write === 'stub',
                                 markSelfWrite: (p) => this.markSelfWrite?.(p),
                                 // The note found above, so the writer makes no second search.
                                 existingPath: existingElementPath,
@@ -256,18 +257,33 @@ export class PasteWorldCommand {
         }
     }
 
-    /** id -> sanitized display name over every element in the pasted payload. */
-    private buildIdToNameMap(data: any): (id: string) => string | null {
-        const map = new Map<string, string>();
+    /**
+     * The path each pasted element's note has, or will have when the paste gets to it, in the paste's own order and by its own
+     * naming (generateUniqueFileName, with the names this plan has given out taken), and the link plan made of them. Only an
+     * element of the payload with a name is linked by its note; any other id stays the id, as before.
+     */
+    private async planNotes(worldFolderPath: string, worldName: string, data: any, worldIds: Map<string, string[]>): Promise<{ links: LinkPlan; notePaths: Map<string, string> }> {
+        const notePaths = new Map<string, string>();
+        const named = new Set<string>();
+        const taken = new Set<string>();
         for (const category in Category) {
-            if (!Array.isArray(data[category])) continue;
+            if (!isNaN(Number(category)) || !Array.isArray(data[category])) continue;
+            const typeFolders = await this.worldService.findCategoryFolders(worldName, category);
+            const folder = typeFolders.length > 0 ? typeFolders[0].path : normalizePath(`${worldFolderPath}/${category}`);
             for (const element of data[category]) {
-                if (element && typeof element.id === 'string' && typeof element.name === 'string' && element.name) {
-                    map.set(element.id, sanitizeFileName(element.name));
-                }
+                if (!element || typeof element.id !== 'string') continue;
+                if (typeof element.name === 'string' && element.name) named.add(element.id);
+                if (notePaths.has(element.id)) continue;
+                const held = pickNoteForId(worldIds.get(element.id) ?? [], worldName, category);
+                // Hidden by the world's owner and with no note here: the paste writes none, so it takes no file name.
+                if (!held && this.host && isHiddenId(this.host.settings, element.id)) continue;
+                const path = held ?? normalizePath(`${folder}/${await this.worldService.generateUniqueFileName(folder, element.name, element.id, taken)}`);
+                taken.add(path.toLowerCase());
+                notePaths.set(element.id, path);
             }
         }
-        return (id: string) => map.get(id) ?? null;
+        const notesNamed = await elementNotesNamed(this.app, notePaths.values());
+        return { links: { pathOf: (id) => (named.has(id) ? notePaths.get(id) ?? null : null), notesNamed }, notePaths };
     }
 
     /** id -> the element's own name, for the `### Depends on` lines (shown where it differs from the note's name). */

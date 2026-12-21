@@ -20,7 +20,8 @@ import {
 	type ParsedSpanNote,
 } from '../vault/element-transform';
 import { isElementId, isUnderElements, mayBeElementNote } from '../vault/category-folder';
-import { elementNoteType, ownFrontmatterId, parseRawFrontmatter } from '../vault/element-file';
+import { elementNotesNamed, elementNoteType, ownFrontmatterId, parseRawFrontmatter } from '../vault/element-file';
+import { linkTargetFor, pathEndsWithLink } from '../vault/same-name-links';
 
 interface MigrationResult {
 	converted: string[];
@@ -46,7 +47,9 @@ export interface LinkTarget {
 
 /**
  * The element a span `[[link]]` names, as Migrate reads it: by file name first (case ignored, as today's reader
- * matches it), then by name. Two different ids for one key is `ambiguous`, never a guess; no note is null.
+ * matches it), then by name. Two different ids for one key is `ambiguous`, never a guess; no note is null. A link with a path
+ * or a label (`[[…/Narrative/Floor 2|Floor 2]]`, as Obsidian writes one when a note it links is moved) names the note its path
+ * ends at; the label is no part of the name.
  */
 export function spanLinkResolver(targets: LinkTarget[]): (link: string) => LinkTarget | 'ambiguous' | null {
 	const byFile = new Map<string, LinkTarget[]>();
@@ -57,7 +60,12 @@ export function spanLinkResolver(targets: LinkTarget[]): (link: string) => LinkT
 		if (t.name) add(byName, t.name, t);
 	}
 	const one = (ts: LinkTarget[]) => (new Set(ts.map((t) => t.id)).size === 1 ? ts[0] : 'ambiguous' as const);
-	return (link: string) => {
+	return (written: string) => {
+		const link = (written.includes('|') ? written.slice(0, written.indexOf('|')) : written).trim();
+		if (link.includes('/')) {
+			const at = targets.filter((t) => pathEndsWithLink(t.path, link));
+			if (at.length > 0) return one(at);
+		}
 		const files = byFile.get(link.toLowerCase());
 		if (files) return one(files);
 		const named = byName.get(link);
@@ -253,11 +261,12 @@ export class MigrateWorldCommand {
 			return;
 		}
 
-		// The resolvers: a span [[link]] to the id linkProblems found for it, and an id back to the `[[file name]]`
-		// the migrated note links by. A file name is written only where today's reader takes it to that same id: one
-		// note holds the id, it is in front matter after this run, and no other note of the world's folder has its
-		// file name (case ignored), so twins and renamed files never send another element. Anywhere else the raw id
-		// is written, which every reader takes as itself.
+		// The resolvers: a span [[link]] to the id linkProblems found for it, and an id back to the link the migrated
+		// note holds. A link is written only where today's reader takes it to that same id: one note holds the id, and
+		// it is in front matter after this run. The file name, when no other note of the world's folder has it (case
+		// ignored); else the note's path with the name as label (same-name-links.ts), which names that one note, so
+		// twins and renamed files never send another element. Anywhere else the raw id is written, which every reader
+		// takes as itself.
 		const idOf = (link: string) => {
 			const t = resolve(link);
 			return t && t !== 'ambiguous' ? t.id : null;
@@ -265,10 +274,14 @@ export class MigrateWorldCommand {
 		const inFrontmatter = new Set([...found.skipped, ...files.map((f) => f.path)]);
 		const holders = new Map<string, LinkTarget[]>();
 		for (const t of found.targets) holders.set(t.id, [...(holders.get(t.id) ?? []), t]);
-		const idToName = (id: string) => {
+		const notesNamed = await elementNotesNamed(this.app);
+		const linkFrom = (source: string) => (id: string) => {
 			const held = holders.get(id) ?? [];
 			const t = held.length === 1 ? held[0] : null;
-			return t && inFrontmatter.has(t.path) && !/\.md$/i.test(t.basename) && found.fileNames.get(t.basename.toLowerCase()) === 1 ? t.basename : null;
+			if (!t || !inFrontmatter.has(t.path) || /\.md$/i.test(t.basename)) return null;
+			const alone = found.fileNames.get(t.basename.toLowerCase()) === 1;
+			const text = linkTargetFor(t.path, source, notesNamed(t.basename), { always: !alone });
+			return alone || text.includes('/') ? text : null;
 		};
 
 		const result: MigrationResult = {
@@ -290,7 +303,7 @@ export class MigrateWorldCommand {
 					continue;
 				}
 				const { frontmatter, bodyValue } = spanFieldsToFrontmatter(parsed, category, idOf);
-				await this.writeFrontmatterNote(file, content, category, parsed.id, frontmatter, bodyValue, idToName);
+				await this.writeFrontmatterNote(file, content, category, parsed.id, frontmatter, bodyValue, linkFrom(file.path));
 				result.converted.push(file.path);
 			} catch (e) {
 				result.failed.push({ path: file.path, reason: e instanceof Error ? e.message : String(e) });
@@ -345,9 +358,9 @@ export class MigrateWorldCommand {
 		id: string,
 		frontmatter: Record<string, unknown>,
 		bodyValue: string,
-		idToName: (id: string) => string | null
+		linkTo: (id: string) => string | null
 	): Promise<void> {
-		const fm = apiDataToFrontmatter(frontmatter, category, id, { resolveIdToName: idToName });
+		const fm = apiDataToFrontmatter(frontmatter, category, id, { resolveIdToName: linkTo });
 		const fmText = serializeFrontmatter(fm);
 		// Every text field goes into the body as its section, as writeElement writes
 		// a note (apiDataToFrontmatter leaves text fields out of the front matter);

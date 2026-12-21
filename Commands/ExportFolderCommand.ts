@@ -2,6 +2,7 @@ import { App, Modal, Notice, Platform, Setting, TFile, TFolder, normalizePath } 
 import { v7 as uuidv7 } from "uuid";
 import { applyMobileModal } from "../Modals/mobile";
 import { droppedLinksLine, droppedLinksOf, droppedLinksTrailer, ownConflictMessage, readElement, readRefusal } from "../vault/element-file";
+import { pathEndsWithLink, typeInLink } from "../vault/same-name-links";
 import { bodyFieldForCategory, getCategorySchema, isOldSpanNote, parseRawFrontmatterScalars, withEmptyPair } from "../vault/element-transform";
 import { inUnreadFolder, isElementId, isUnderElements, typeOfPlace, worldNotePath } from "../vault/category-folder";
 import { isHiddenId, isStubNote, type HiddenListHost } from "../sync/hidden-on-server";
@@ -450,13 +451,22 @@ export class ExportFolderCommand {
 						const picked = dest ? byPath.get(dest.path) : undefined;
 						if (picked) return picked;
 						if (dest && refusedPaths.has(dest.path)) return null;
+						// A link with a path names the one note of this world its
+						// path ends at, before any note is asked for by name alone.
+						if (n.includes("/")) {
+							const ending = [...byPath].filter(([path]) => pathEndsWithLink(path, n));
+							if (ending.length > 0) return ending.length === 1 ? ending[0][1] : null;
+						}
 						// Obsidian's pick is no element note of this world: in a
 						// vault with two worlds (Copy World, then Paste World) it
 						// can land on the other world's note, or on a plain note
 						// with no id inside this one. Then this world's own element
 						// note by that name answers, when exactly one does, as the
 						// save's resolver does (buildWikilinkResolver); never a guess.
-						const named = byName.get((n.split("/").pop() ?? n).replace(/\.md$/i, "").toLowerCase()) ?? [];
+						// A path whose world was renamed outside Obsidian still
+						// says the note's type.
+						const type = typeInLink(n);
+						const named = (byName.get((n.split("/").pop() ?? n).replace(/\.md$/i, "").toLowerCase()) ?? []).filter((r) => type === undefined || r.type.toLowerCase() === type);
 						return named.length === 1 ? named[0] : null;
 					}
 				);
