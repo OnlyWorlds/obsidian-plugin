@@ -5,7 +5,7 @@ import { WorldService, sanitizeFileName } from '../Scripts/WorldService';
 import { Category } from '../enums';
 import { ValidateWorldCommand } from './ValidateWorldCommand';
 import { decodeHtmlEntities } from '../Scripts/htmlEntities';
-import { bulkSlotWhy, isStaleWrite, toV2Payload, V2ApiError, V2Client } from '../client-v2';
+import { bulkSlotWhy, heldSameType, isStaleWrite, toV2Payload, V2ApiError, V2Client } from '../client-v2';
 import { withCreateMark } from '../vault/hidden-create-core';
 import { changeSeqOf, heldKey, readChangeSeqIndex, recordChangeSeqs } from '../vault/change-seq-index';
 import { readServedLensNotes, recordServedLensNotes } from '../vault/served-lens-notes';
@@ -330,6 +330,10 @@ export class ExportWorldCommand {
             let linksStripped = 0;
             const strippedIds = new Set<string>();
             const strippedTargets = new Set<string>();
+            /** A create keel refused (a held id of the same type is not one: that element exists and the link resolves): its id is out of the world, id to the words that name it. */
+            const refusedCreates = new Map<string, string>();
+            /** The creates the strip below already counted in `linksStripped`: a second strip of the same note is not a second note. */
+            const countedCreates = new Set<string>();
             // A known-of note keel does not serve (out of view, or never on
             // this world's server): a link to it is refused, so it is left out.
             // One keel serves stays linked.
@@ -340,7 +344,7 @@ export class ExportWorldCommand {
             // The targets a strip took out of the fields `keys` of a payload (a link still in `out` is not one).
             const strippedFrom = (fields: Record<string, unknown>, out: Record<string, unknown>, keys: readonly string[]): string[] => {
                 const kept = new Set(Object.values(out).flat());
-                return keys.flatMap(key => [fields[key]].flat()).filter((v): v is string => typeof v === 'string' && stripIds.includes(v) && !kept.has(v));
+                return keys.flatMap(key => [fields[key]].flat()).filter((v): v is string => typeof v === 'string' && (stripIds.includes(v) || refusedCreates.has(v)) && !kept.has(v));
             };
             if (stripIds.length > 0) {
                 const strip = (type: string, fields: Record<string, unknown>) => {
@@ -351,6 +355,7 @@ export class ExportWorldCommand {
                     const out = strip(item.type, item.element);
                     if (out === item.element) continue;
                     linksStripped++;
+                    countedCreates.add(String(item.element.id));
                     for (const id of strippedFrom(item.element, out, Object.keys(item.element))) strippedTargets.add(id);
                     item.element = out;
                 }
@@ -396,8 +401,37 @@ export class ExportWorldCommand {
                         const name = item.element.name ? String(item.element.name) : String(item.element.id);
                         const why = bulkSlotWhy(r);
                         failures.push(`${item.type} "${name}": ${why}`);
+                        if (r && !heldSameType(r)) refusedCreates.set(String(item.element.id), `${item.type.charAt(0).toUpperCase()}${item.type.slice(1)} "${name}" (not created)`);
                     }
                 });
+            }
+
+            // A create keel refused is not in the world, and keel drops a link to it from a sibling of the same /bulk that landed (a
+            // 201 with the field emptied, 21 Dec on production with a contributor's key: the notice said "1 failed" and nothing of the
+            // link). The note keeps the link; the notice names it, and its mark is cleared as for any other link left out. An update
+            // that links it is refused whole by keel (400 invalid_link, every other edit with it), so the link is left out of its payload
+            // as a link to a deleted element is, and the loop below counts the note and names the target.
+            if (refusedCreates.size > 0) {
+                const refusedIds = [...refusedCreates.keys()];
+                const landedSet = new Set(landed);
+                for (const item of toCreate) {
+                    const id = String(item.element.id);
+                    if (!landedSet.has(id)) continue;
+                    const out = withoutLinks(item.type, item.element, refusedIds);
+                    if (JSON.stringify(out) === JSON.stringify(item.element)) continue;
+                    const kept = new Set(Object.values(out).flat());
+                    const lost = Object.values(item.element).flat().filter((v): v is string => typeof v === 'string' && refusedCreates.has(v) && !kept.has(v));
+                    if (lost.length === 0) continue;
+                    if (!countedCreates.has(id)) linksStripped++;
+                    strippedIds.add(id);
+                    for (const t of lost) strippedTargets.add(t);
+                }
+                for (const item of toUpdate) {
+                    const out = withoutLinks(item.type, item.payload, refusedIds);
+                    if (JSON.stringify(out) === JSON.stringify(item.payload)) continue;
+                    if (!item.unstripped) item.unstripped = item.payload;
+                    item.payload = out;
+                }
             }
 
             // Updates, per element; collect failures instead of aborting the sweep.
@@ -449,7 +483,7 @@ export class ExportWorldCommand {
                 linksStripped++;
                 for (const id of strippedFrom(item.unstripped, item.payload, changed)) strippedTargets.add(id);
             }
-            const strippedNames = [...strippedTargets].map(id => leftOut.nameOf.get(id) ?? run.stubNames.get(id) ?? run.knownOfNames.get(id) ?? run.trimmedLabels.get(id) ?? feedName.get(id)
+            const strippedNames = [...strippedTargets].map(id => refusedCreates.get(id) ?? leftOut.nameOf.get(id) ?? run.stubNames.get(id) ?? run.knownOfNames.get(id) ?? run.trimmedLabels.get(id) ?? feedName.get(id)
                 ?? (hiddenIds.has(id) ? `an element hidden by the world's owner (${id})`
                     : leftViewIds.has(id) ? `an element no longer in your view (${id})` : `an element deleted there (${id})`));
             // /bulk answers no change_seq: a number kept for a created id is not its own.
