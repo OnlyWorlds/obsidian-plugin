@@ -1012,8 +1012,29 @@ body:not(.show-inline-title) .ow-mark-host {
   outline-offset: 1px;
 }
 
-/* Wider than 480 px, when neither side of an axis fits the box that clips the fan-out (a mark
-   mid-window in a narrow window, or in a narrow pane): the same sheet as below, by the class the open
+/* When neither side fits the box that clips the fan-out (a mark in a narrow pane, or mid-window in a narrow window)
+   and the window has the room: fixed to the window beside the mark, where the open put it, over the pane. The toast
+   stands at the window's foot, as with the sheet, and at its top while the fan-out is open (a failed copy). */
+.ow-waymark.ow-waymark--window > .ow-waymark__pop {
+  position: fixed;
+  top: var(--ow-waymark-y);
+  right: auto;
+  bottom: auto;
+  left: var(--ow-waymark-x);
+}
+.ow-waymark.ow-waymark--window > .ow-waymark__toast {
+  position: fixed;
+  top: auto;
+  bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+}
+.ow-waymark.ow-waymark--window > .ow-waymark__pop:not([hidden]) ~ .ow-waymark__toast {
+  top: 16px;
+  bottom: auto;
+}
+
+/* Wider than 480 px, when the window has no room for it either side: the same sheet as below, by the class the open
    puts on the wrapper. Each rule here is the media block's, declaration for declaration. */
 .ow-waymark--sheet .ow-waymark__scrim {
   display: block;
