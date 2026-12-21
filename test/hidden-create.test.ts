@@ -87,6 +87,86 @@ test("★ a create keel refuses for the mark is named per element, in the plugin
 	assert.equal(r.bulkSent.find((b) => b.id === A)?.hidden, true);
 });
 
+const LINKING = {
+	"Character/Aldra.md": note("Aldra", A, "hidden: true\n"),
+	"Character/Bren.md": `---\nname: Bren\nid: ${B}\nfriends:\n  - "[[Aldra]]"\n---\n\n### Description\n\nText of Bren.\n`,
+	"Character/Cass.md": note("Cass", C),
+};
+
+test("★ a sibling that landed with a link to a create keel refused is told: keel emptied the link, the note keeps it", async () => {
+	// 21 Dec on production, a contributor's key: the bulk answered 403 for the marked one and 201 for the sibling, whose friends came back [].
+	const r = await harnessUpload({ notes: LINKING, changes: [], answer: true, markRefused: [A] });
+	const said = r.notices.join(" | ");
+	assert.match(said, /Upload complete: 2 created, 0 updated, 1 failed\./, said);
+	assert.match(said, /Links to Character "Aldra" \(not created\) left out of 1 note\./, said);
+});
+
+test("a create keel answers 409 for with the same type held there is not a lost link (the element exists)", async () => {
+	const r = await harnessUpload({ notes: LINKING, changes: [], answer: true, conflict: [A] });
+	const said = r.notices.join(" | ");
+	assert.match(said, /Upload complete: 2 created, 0 updated, 1 failed/, said);
+	assert.doesNotMatch(said, /left out/, said);
+});
+
+test("a 409 whose id is another type's, or another world's, leaves no element: the link to it is told", async () => {
+	for (const conflictMsg of ["An element with id X already exists as a location in this world.", "id X is already used by an element in another world."]) {
+		const r = await harnessUpload({ notes: LINKING, changes: [], answer: true, conflict: [A], conflictMsg });
+		assert.match(r.notices.join(" | "), /Links to Character "Aldra" \(not created\) left out of 1 note\./, conflictMsg + " :: " + r.notices.join(" | "));
+	}
+});
+
+test("★ a note that already exists and now links the refused one is sent without that link, not refused whole, and says so once", async () => {
+	// keel answers 400 invalid_link to an update naming an element that was never made, and every other edit of the note goes with it
+	const r = await harnessUpload({
+		notes: {
+			"Character/Aldra.md": note("Aldra", A, "hidden: true\n"),
+			"Character/Eli.md": `---\nname: Eli\nid: ${E}\nfriends:\n  - "[[Aldra]]"\n---\n\n### Description\n\nEli, edited here.\n`,
+		},
+		changes: [{ op: "upsert", type: "character", id: E, change_seq: 4, updated_at: "x", element: { type: "character", id: E, name: "Eli", description: "Eli.", change_seq: 4 } }],
+		answer: true,
+		markRefused: [A],
+	});
+	const said = r.notices.join(" | ");
+	assert.ok(r.patches[E], "no PATCH for the existing note: " + said);
+	assert.ok(!JSON.stringify(r.patches[E]).includes(A), "the PATCH still names the refused id: " + JSON.stringify(r.patches[E]));
+	assert.match(String(r.patches[E].description), /Eli, edited here/, JSON.stringify(r.patches[E]));
+	assert.match(said, /Links to Character "Aldra" \(not created\) left out of 1 note\./, said);
+});
+
+test("the held-links record of an update that dropped the refused link says what travelled, no more", async () => {
+	const r = await harnessUpload({
+		notes: {
+			"Character/Aldra.md": note("Aldra", A, "hidden: true\n"),
+			"Character/Eli.md": `---\nname: Eli\nid: ${E}\nfriends:\n  - "[[Aldra]]"\n---\n\n### Description\n\nEli, edited here.\n`,
+		},
+		changes: [{ op: "upsert", type: "character", id: E, change_seq: 4, updated_at: "x", element: { type: "character", id: E, name: "Eli", description: "Eli.", change_seq: 4 } }],
+		answer: true,
+		markRefused: [A],
+		seqs: { [E]: 4 },
+		heldLinks: { [E]: { seq: 4, links: {} } },
+		answerSeq: () => 5,
+	});
+	assert.ok(r.patches[E], "no PATCH");
+	assert.ok(!JSON.stringify(r.heldRecord[E] ?? {}).includes(A), "the record says the world holds the refused id: " + JSON.stringify(r.heldRecord[E]));
+});
+
+test("a created note whose links were already left out before the send is one note, not two", async () => {
+	const r = await harnessUpload({
+		notes: {
+			"Character/Aldra.md": note("Aldra", A, "hidden: true\n"),
+			"Character/Bren.md": `---\nname: Bren\nid: ${B}\nfriends:\n  - "[[Aldra]]"\n  - "[[Ghost]]"\n---\n\n### Description\n\nText of Bren.\n`,
+			"Character/Ghost.md": note("Ghost", D),
+		},
+		changes: [{ op: "delete", type: "character", id: D, change_seq: 5, updated_at: "x", reason: "hidden" }],
+		answer: true,
+		markRefused: [A],
+	});
+	const said = r.notices.join(" | ");
+	// both links are really left out of the one note: the strip before the send (Ghost, hidden since the pull) and the refusal (Aldra)
+	assert.match(said, /Links to an element hidden by the world's owner \(.*\), Character "Aldra" \(not created\) left out of 1 note\./, said);
+	assert.doesNotMatch(said, /left out of 2 notes/, said);
+});
+
 test("★ a server with the mark off (422, param hidden) is named the same way", async () => {
 	const r = await harnessUpload({ notes: UPLOAD_NOTES, changes: [], answer: true, markRefused: [A], markOff: true });
 	assert.match(r.notices.join(" | "), /character "Aldra": it is marked hidden, and onlyworlds\.com does not take hidden elements right now/);

@@ -154,6 +154,17 @@ export function bulkSlotWhy(r: { status?: unknown; error?: { code?: unknown; mes
 }
 
 /**
+ * keel's 409 `id_conflict` for a /bulk slot whose id is held by an element of the SAME type in this world: that element exists, so a link to it
+ * resolves. The other kinds (the id is another type's here, another world's, or in use) leave no such element, and keel drops a link to the id
+ * from a sibling of the batch. Read from the same words `bulkSlotWhy` reads.
+ */
+export function heldSameType(r: { error?: { code?: unknown; message?: unknown } } | null): boolean {
+    if (r?.error?.code !== "id_conflict") return false;
+    const said = typeof r.error.message === "string" ? r.error.message : "";
+    return /already exists/.test(said) && !/already exists as an? /.test(said) && !/another world/.test(said) && !/already in use/.test(said);
+}
+
+/**
  * The name the plugin gives keel in `X-OW-Client` on every request (keel's rule: lower case letters, digits and hyphens, 1 to 32, no version).
  * It is the client's claim about itself, not proof, and changes no permission and no door; keel counts worlds written by a client that is not
  * ours, so an unnamed plugin would read as a stranger's tool.

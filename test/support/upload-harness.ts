@@ -40,6 +40,8 @@ export interface UploadOpts {
 	answerGroup?: (id: string) => unknown;
 	/** Ids keel answers 409 id_conflict for in a create-only /bulk (held there already). */
 	conflict?: string[];
+	/** The words of a 409 id_conflict slot (default: the same-type words, the element exists). */
+	conflictMsg?: string;
 	/** Ids whose create keel refuses for the hidden mark in a /bulk slot: 403 hidden_not_allowed, or 422 with param `hidden` when `off`. */
 	markRefused?: string[];
 	markOff?: boolean;
@@ -74,7 +76,7 @@ export async function harnessUpload(o: UploadOpts) {
 			items: items.map((i) => markRefusal(i)
 				? (o.markOff ? { status: 422, id: i.element.id, error: { type: "invalid_request", code: "invalid_request", param: "hidden", message: "hidden is not available" } } : { status: 403, id: i.element.id, error: { type: "permission_error", code: "hidden_not_allowed", message: "Your key cannot create hidden elements." } })
 				: held(i)
-				? { status: 409, id: i.element.id, error: { type: "invalid_request", code: "id_conflict", message: `An element with id ${i.element.id} already exists. Use PUT to upsert, or POST without an id.` } }
+				? { status: 409, id: i.element.id, error: { type: "invalid_request", code: "id_conflict", message: o.conflictMsg ?? `An element with id ${i.element.id} already exists. Use PUT to upsert, or POST without an id.` } }
 				: { status: 201, id: i.element.id }),
 		};
 	};
