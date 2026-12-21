@@ -1,5 +1,5 @@
 /**
- * The hidden mark on a create (3.36.0, keel #3284: the world file from onlyworlds.com now says which elements were hidden).
+ * The hidden mark on a create (3.36.0: the world file from onlyworlds.com now says which elements were hidden).
  * A note holding the boolean `hidden: true` creates its element hidden: Upload world's /bulk, Save's single create and
  * Save's create-first /bulk send `hidden: true` for it. Nothing else sends it.
  *

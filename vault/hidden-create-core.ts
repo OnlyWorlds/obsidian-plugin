@@ -1,5 +1,5 @@
 /**
- * The hidden mark on a create (keel #3284: the world file now says which elements were hidden; docs "Creating an element
+ * The hidden mark on a create (the world file now says which elements were hidden; docs "Creating an element
  * hidden"). A note holding the boolean `hidden: true` creates its element hidden, in the create's own transaction, so what its
  * source kept private never shows, even for a moment, to a reader who cannot see hidden elements.
  *
