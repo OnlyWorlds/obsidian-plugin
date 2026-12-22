@@ -47,7 +47,7 @@ export function basesKeptNotice(worldName: string, renamedTo?: string): string {
 
 /** The Notice the first base Download writes into a world folder that had none shows, once per vault. */
 export function basesIntroNotice(worldName: string): string {
-	return `New: a Bases file for ${worldName} (tables and cards per type). Turn it off in Settings.`;
+	return `New: a Bases file for ${worldName} (recent notes, then tables and cards per type). Turn it off in Settings.`;
 }
 
 /** The 22 categories in the plugin's folder order, each with its schema fields. */

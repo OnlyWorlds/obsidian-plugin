@@ -253,7 +253,7 @@ test("an unchanged base in a subfolder (another world's, copied) is not adopted;
 
 // ── Item 3: existing users get a new file with no word ──
 
-const INTRO_NOTICE = "New: a Bases file for Hyperion (tables and cards per type). Turn it off in Settings.";
+const INTRO_NOTICE = "New: a Bases file for Hyperion (recent notes, then tables and cards per type). Turn it off in Settings.";
 
 test("the first base Download writes into a world that had none says so, once per vault", async () => {
 	const { app, vault } = makeApp();

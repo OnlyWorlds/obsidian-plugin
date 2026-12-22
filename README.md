@@ -110,7 +110,7 @@ The ribbon icon and the desktop status bar show the sync state: idle, dirty, syn
 
 ## Bases
 
-Download world and Create world write `<World name>.base` beside `World.md`: a table and a card view for each element type in Obsidian's core Bases plugin (Obsidian 1.9 or later). Turn it off with the **Write a Bases file per world** setting.
+Download world and Create world write `<World name>.base` beside `World.md`: a **Recent** view first (cards of the newest-changed notes, 60 at most), then a table and a card view for each element type, in Obsidian's core Bases plugin (Obsidian 1.9 or later). An embed that names no view (`![[<World name>.base]]`) shows Recent; `![[<World name>.base#All elements]]` shows the table. Turn it off with the **Write a Bases file per world** setting.
 
 The plugin rewrites only its own file, unchanged since it wrote it. Once you change the base (a view, a sort, a column), Download leaves it as is and says so once; delete it, or run **Write Bases file**, which rebuilds it and keeps your version beside it as `<World name> (your copy).base`. Rename world moves the plugin's file to the new name.
 

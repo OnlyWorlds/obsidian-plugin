@@ -157,6 +157,7 @@ export function buildBasesFile(input: BasesFileInput): string {
 	lines.push("        direction: DESC");
 	lines.push("    limit: 60");
 	lines.push(...order(["file.name", "formula.element_type"]));
+	lines.push("    imageAspectRatio: 0.5"); // a short cover: most notes have no image, and a square blank fills a phone
 	lines.push("    image: note.image_url");
 	lines.push("  - type: table");
 	lines.push(`    name: ${yq("All elements")}`);

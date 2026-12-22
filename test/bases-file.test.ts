@@ -75,6 +75,7 @@ views:
     order:
       - file.name
       - formula.element_type
+    imageAspectRatio: 0.5
     image: note.image_url
   - type: table
     name: "All elements"
