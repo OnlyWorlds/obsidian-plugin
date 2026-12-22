@@ -97,7 +97,7 @@ export class OnlyWorldsSettingTab extends PluginSettingTab {
 		new Setting(containerEl)
 			.setName("Write a Bases file per world")
 			.setDesc(
-				"Download world and Create world write <world>.base beside World.md: a Recent view, then a table and a card view " +
+				"Download world and Create world write <world>.base beside World.md: a Recent view, a table of all elements, then a table and a card view " +
 					"for each element type, in Obsidian's Bases (Obsidian 1.9 or later). Download never overwrites " +
 					"a file you have changed. The Write Bases file command writes one any time, and rebuilds a " +
 					"changed one, keeping your version beside it."
