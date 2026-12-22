@@ -67,7 +67,7 @@ test("Download World writes <world>.base beside World.md: the plugin's text, all
 	assert.equal(text, buildBasesFile({ worldName: "Hyperion", worldFolderPath: "OnlyWorlds/Worlds/Hyperion", schema: pluginBasesSchema() }));
 	assert.equal(Object.keys(pluginBasesSchema()).length, 22);
 	assert.equal((text.match(/^  - type: table$/gm) ?? []).length, 23, "All elements + one table per type");
-	assert.equal((text.match(/^  - type: cards$/gm) ?? []).length, 22);
+	assert.equal((text.match(/^  - type: cards$/gm) ?? []).length, 23, "Recent + one cards view per type");
 	assert.equal(mayOverwriteBasesFile(text), true);
 });
 
