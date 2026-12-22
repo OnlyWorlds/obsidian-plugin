@@ -1,5 +1,6 @@
 import { App, Modal, Notice, Platform, Setting, TFile, normalizePath } from "obsidian";
-import { ownFrontmatterId, pickNoteForId, writeElement } from "../vault/element-file";
+import { elementNotesNamed, ownFrontmatterId, pickNoteForId, writeElement } from "../vault/element-file";
+import { noteNameOf, type LinkPlan } from "../vault/same-name-links";
 import { mayBeElementNote } from "../vault/category-folder";
 import { recordHeldLinks } from "../vault/held-links";
 import { isKnownOfElement } from "../sync/known-of";
@@ -372,11 +373,13 @@ export class ImportFolderCommand {
 		const held = await this.worldElementIds(targetWorld);
 		const existingIds = new Set(held.map((n) => n.id));
 
-		// Plan every note's name before writing any, and render link fields as
-		// `[[Name]]` from that plan, as Download does. The
+		// Plan every note's path before writing any, and render link fields as
+		// wikilinks from that plan, as Download does. The
 		// metadata cache is not consulted: it is cold for notes written moments
 		// ago in this run, so links came in as raw uuids (hop 9: 43%).
-		const idToName = await this.planNoteNames(targetWorld, parsed, existingIds, held);
+		const notePaths = await this.planNotePaths(targetWorld, parsed, existingIds, held);
+		const idToName = (id: string) => (notePaths.has(id) ? noteNameOf(notePaths.get(id)!) : null);
+		const links: LinkPlan = { pathOf: (id) => notePaths.get(id) ?? null, notesNamed: await elementNotesNamed(this.app, notePaths.values()) };
 		// The elements' own names, for the `### Depends on` lines (shown where
 		// they differ from the note's name).
 		const realNames = new Map<string, string>();
@@ -403,17 +406,20 @@ export class ImportFolderCommand {
 				if (typeof payload[bodyField] === "string") {
 					// A mention names the note its element will have, a twin by
 					// its `(1)` basename, never the bare name two notes share
-					// (round C, 3): `[[Twin (1)|Twin]]`, the label kept.
+					// (round C, 3): `[[Twin (1)|Twin]]`, the label kept. Never
+					// the note's path, as a link field may (same-name-links.ts):
+					// prose is sent to the server as it stands, and this vault's
+					// folders are no part of the text.
 					payload[bodyField] = owMentionsToWikilinks(
 						payload[bodyField],
 						(i) => {
 							const ref = idIndex.get(i);
-							const note = idToName.get(i);
+							const note = idToName(i);
 							return ref && note ? { ...ref, name: note } : ref ?? null;
 						}
 					);
 				}
-				const planned = idToName.get(id);
+				const planned = notePaths.get(id);
 				// A `known_of` file is a stub: written as a known-of note, never
 				// a whole one (the folder spec §4.4 rule 2). The
 				// note carries the mark, so the sidecar does not.
@@ -423,8 +429,9 @@ export class ImportFolderCommand {
 				}
 				const file = await writeElement(this.app, targetWorld, el.type, id, payload, {
 					markSelfWrite: this.markSelfWrite,
-					fileName: planned ? `${planned}.md` : undefined,
-					idToName: (target) => idToName.get(target) ?? null,
+					fileName: planned?.split("/").pop(),
+					idToName,
+					links,
 					idToRealName: (target) => realNames.get(target) ?? null,
 					knownOf,
 				});
@@ -514,26 +521,26 @@ export class ImportFolderCommand {
 	}
 
 	/**
-	 * The id -> note name (basename) map for link rendering, built from the
+	 * The id -> note path map for link rendering, built from the
 	 * folder before any note is written:
-	 *   - an element this import creates: the note name it will get, the way
+	 *   - an element this import creates: the note path it will get, the way
 	 *     writeElement claims it (`<name>`, or `<name> (N)` from 1 when another
 	 *     note, or an earlier element of this run, holds that path, compared
 	 *     case-insensitively). Each is then written at exactly that name, so
 	 *     the second of two same-named elements is `Twin (1)` and links to it
 	 *     read `[[Twin (1)]]`, as Download writes twins;
 	 *   - an element the import skips because the vault already has it: that
-	 *     note's own basename, read from disk;
+	 *     note's own path, read from disk;
 	 *   - anything else (a target outside the folder): absent, so the link
 	 *     stays its uuid.
 	 */
-	private async planNoteNames(
+	private async planNotePaths(
 		world: string,
 		parsed: { type: string; payload: Record<string, unknown> }[],
 		existingIds: Set<string>,
 		held: HeldNote[]
 	): Promise<Map<string, string>> {
-		const names = new Map<string, string>();
+		const paths = new Map<string, string>();
 		const inFolder = new Set(parsed.map((el) => String(el.payload.id)));
 		const prefix = `OnlyWorlds/Worlds/${world}/Elements/`;
 		// Every file under Elements/ holds its path, element note or not: a new note never takes it.
@@ -552,25 +559,25 @@ export class ImportFolderCommand {
 			const cat = typeOf.get(id) ?? "";
 			const path = pickNoteForId(notes.map((n) => n.file.path), world, cat.charAt(0).toUpperCase() + cat.slice(1));
 			const note = notes.find((n) => n.file.path === path);
-			if (note) names.set(id, note.file.basename);
+			if (note) paths.set(id, note.file.path);
 		}
 		for (const el of parsed) {
 			const id = String(el.payload.id);
-			if (existingIds.has(id) || names.has(id)) continue;
+			if (existingIds.has(id) || paths.has(id)) continue;
 			const cat = normalizeCategory(el.type);
 			const folder = `${prefix}${cat.charAt(0).toUpperCase()}${cat.slice(1)}`;
 			const raw = typeof el.payload.name === "string" && el.payload.name ? el.payload.name : "Untitled";
 			const base = sanitizeFileName(raw);
 			for (let n = 0; n <= 1000; n++) {
 				const leaf = n === 0 ? base : `${base} (${n})`;
-				const path = normalizePath(`${folder}/${leaf}.md`).toLowerCase();
-				if (taken.has(path)) continue;
-				taken.add(path);
-				names.set(id, leaf);
+				const path = normalizePath(`${folder}/${leaf}.md`);
+				if (taken.has(path.toLowerCase())) continue;
+				taken.add(path.toLowerCase());
+				paths.set(id, path);
 				break;
 			}
 		}
-		return names;
+		return paths;
 	}
 
 	/**

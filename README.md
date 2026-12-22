@@ -2,7 +2,7 @@
 
 An Obsidian plugin that keeps an OnlyWorlds world as notes in your vault, one note per element, and syncs it with onlyworlds.com if you want.
 
-Each element is a plain Markdown note. Its number and link fields are Properties; its text fields are foldable sections in the body. Link fields are `[[wikilinks]]`, so relationships show up in the graph view and backlinks. Works on desktop and mobile.
+Each element is a plain Markdown note. Its number and link fields are Properties; its text fields are foldable sections in the body. Link fields are `[[wikilinks]]`, so relationships show up in the graph view and backlinks; where two elements share a name, a link that would open the wrong one is written with its note's path and shows the name. Works on desktop and mobile.
 
 [OnlyWorlds](https://onlyworlds.com/) is an open standard for worldbuilding data: 22 element types (Character, Location, Institution, Event and the rest), each with defined fields and links.
 

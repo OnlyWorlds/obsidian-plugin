@@ -1,6 +1,7 @@
 import { App, Notice, TFile, normalizePath } from 'obsidian';
 import type OnlyWorldsPlugin from '../main';
-import { elementNoteType, likelyMisnamedMessage, noteIdIn, ownConflictMessage, trimmedCreateRefusal, parseRawFrontmatter, flushOpenEditors, readElement, readRefusal, renderElementNote, withOneCopy } from '../vault/element-file';
+import { elementNotesNamed, sameButForLinkSpelling, elementNoteType, likelyMisnamedMessage, noteIdIn, ownConflictMessage, trimmedCreateRefusal, parseRawFrontmatter, flushOpenEditors, readElement, readRefusal, renderElementNote, withOneCopy } from '../vault/element-file';
+import type { LinkPlan } from '../vault/same-name-links';
 import { LOCAL_WORLD_SYNC_MESSAGE, READ_ONLY_WORLD_MESSAGE, resolveWorldKey } from '../vault/world-key';
 import { categoryOfFolder, isNoteNameFor, sanitizeFileName, WorldService } from '../Scripts/WorldService';
 import { isUnderElements, mayBeElementNote } from '../vault/category-folder';
@@ -1383,22 +1384,26 @@ export class SaveElementCommand {
         if (world.id !== id) return null;
         const schema = getCategorySchema(category);
         if (!schema || Object.keys(schema).some((k) => !(k in world))) return null;
-        // Link text as the pull writes it: the file name of the note that holds the id (a renamed note, `Twin (1)`), and the
-        // element's own name beside it for an alias.
+        // Link text as the pull writes it: by the note that holds the id (a renamed note, `Twin (1)`; its path in a typed link field
+        // where the name is shared, same-name-links.ts), and the element's own name beside it for an alias.
         const notes = this.worldNoteIndex(worldName);
         const idToName = (target: string) => notes.get(target)?.basename ?? null;
+        const links: LinkPlan = { pathOf: (target) => notes.get(target)?.path ?? null, notesNamed: await elementNotesNamed(this.app) };
         const idToRealName = (target: string) => {
             const held = notes.get(target);
             const name = held ? this.app.metadataCache.getFileCache(held)?.frontmatter?.name : null;
             return typeof name === 'string' && name ? name : null;
         };
         for (const scaffoldEmptyFields of [false, true]) {
-            const drawn = await renderElementNote(this.app, worldName, category, id, world, file.path, { scaffoldEmptyFields, idToName, idToRealName });
+            const drawn = await renderElementNote(this.app, worldName, category, id, world, file.path, { scaffoldEmptyFields, idToName, links, idToRealName });
             if (!drawn) continue;
             // Only a note nobody typed into since the save read it: what was typed after the read went in no send, and a render
             // can match it anyway (it keeps a property the answer leaves out, so one typed meanwhile is in the render too). Layout
             // (blank lines, trailing spaces) is tolerated, as the save sent every such difference with the text.
-            if (drawn.read === unchanged && sameUpToLayout(drawn.text, drawn.read)) return noteMark(drawn.read);
+            // So is the spelling of a link in a typed link field (a plain `[[Floor 2]]` an older plugin wrote, where this one writes the path): it names
+            // the same element, so a note saved with it holds nothing the world lacks, and the next pull makes no copy of it.
+            if (drawn.read !== unchanged) continue;
+            if (sameUpToLayout(drawn.text, drawn.read) || await sameButForLinkSpelling(this.app, file, drawn.text, drawn.read)) return noteMark(drawn.read);
         }
         return null;
     }

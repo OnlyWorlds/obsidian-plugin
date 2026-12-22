@@ -2,10 +2,11 @@ import { App, Editor, MarkdownView, Notice, PluginManifest, TFile, WorkspaceLeaf
 import { WorldService } from 'Scripts/WorldService';
 import { ElementSelectionModal } from '../Modals/ElementSelectionModal';
 import { FieldSelectionModal, LinkFieldChoice } from '../Modals/FieldSelectionModal';
-import { getCategorySchema, linkEntries, normalizeCategory, splitLinkString, toWikilink, wikilinkTarget } from '../vault/element-transform';
+import { getCategorySchema, linkEntries, normalizeCategory, splitLinkString, toFieldLink, toWikilink, wikilinkTarget } from '../vault/element-transform';
 import { sanitizeFileName } from 'Scripts/WorldService';
 import { categoryFolderType, isInCategoryFolder } from '../vault/category-folder';
-import { flushOpenEditors, parseRawFrontmatter } from '../vault/element-file';
+import { buildWikilinkResolver, elementNotesNamed, flushOpenEditors, parseRawFrontmatter } from '../vault/element-file';
+import { linkTargetFor, noteNameOf } from '../vault/same-name-links';
 import { PickerChange, PickerRow, pickerValue, setFrontMatterKeyChecked, withoutBom } from '../vault/frontmatter-edit';
 
 /**
@@ -116,7 +117,7 @@ export class NoteLinker {
 
 		// The field's CURRENT links, resolved to ids, so the picker can pre-check
 		// them and offer removal. Values are [[Name]] wikilinks or raw ids.
-		const preselectedIds = this.currentLinkedIds(file, choice.key);
+		const preselectedIds = this.currentLinkedIds(file, choice);
 		const modal = new ElementSelectionModal(
 			this.app,
 			elements,
@@ -133,18 +134,21 @@ export class NoteLinker {
 		modal.open();
 	}
 
-	/** The ids currently linked in `key` on `file`, from the metadata cache. Resolves [[Name]] wikilinks
-	 *  via Obsidian's path-aware resolver; keeps bare ids as-is. */
-	private currentLinkedIds(file: TFile, key: string): Set<string> {
+	/** The ids currently linked in the field on `file`, from the metadata cache. Resolves wikilinks as a save
+	 *  does (buildWikilinkResolver, by the field's type); keeps bare ids as-is. */
+	private currentLinkedIds(file: TFile, choice: LinkFieldChoice): Set<string> {
 		const fm = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {};
 		const ids = new Set<string>();
-		for (const e of this.entriesOf(file, (fm as Record<string, unknown>)[key])) if (e.id) ids.add(e.id);
+		for (const e of this.entriesOf(file, (fm as Record<string, unknown>)[choice.key], choice.target)) if (e.id) ids.add(e.id);
 		return ids;
 	}
 
 	/** Each entry a link field holds, as its text and the id it resolves to (null: no note answers it). An unquoted [[Name]] is YAML's list
 	 *  of a list: read as the link it is. A field that is one string (the old comma-joined form) is its parts; an item of a list never is. */
-	private entriesOf(file: TFile, raw: unknown): Array<{ text: string; id: string | null }> {
+	private entriesOf(file: TFile, raw: unknown, target: string): Array<{ text: string; id: string | null }> {
+		// The field's own type decides which of two notes of one name an entry names, as a save reads it; Obsidian's pick alone
+		// showed a link as not ticked, and ticking it then wrote the link twice.
+		const resolve = buildWikilinkResolver(this.app, file.path);
 		const out: Array<{ text: string; id: string | null }> = [];
 		const oneString = typeof raw === 'string';
 		for (const entry of linkEntries(raw)) {
@@ -152,8 +156,7 @@ export class NoteLinker {
 			for (const s of parts) {
 				const name = wikilinkTarget(s);
 				if (name != null) {
-					const dest = this.app.metadataCache.getFirstLinkpathDest(name, file.path);
-					const id = dest ? this.app.metadataCache.getFileCache(dest)?.frontmatter?.id : undefined;
+					const id = resolve(name, target);
 					out.push({ text: s, id: typeof id === 'string' ? id : null });
 				} else {
 					out.push({ text: s, id: s.toLowerCase() }); // a bare id: element ids are lower case, and keel reads either
@@ -173,18 +176,22 @@ export class NoteLinker {
 			new Notice(`${choice.label}: no change`);
 			return;
 		}
-		// The file name of the row's note when that already resolves to it from this note (a bare name survives a world's rename and the
-		// move of a counted folder, and is what a pull writes); only when another note answers to the name, the text Obsidian itself gives
-		// (a full path), so the link still reaches the note ticked. A row with no note to ask about is written with its file name.
+		// Written as a pull writes it (linkTargetFor): the file name of the row's note, or its path with the file name as label where the
+		// name opens another element's note. Here Obsidian can be asked too, so a name that a note of the person's own answers to is
+		// written with the path as well. Where no path can stand in a link (a `#` in a folder's name), the text Obsidian itself gives,
+		// never the bare name of another note. A row with no note to ask about is written with its file name.
+		const notesNamed = await elementNotesNamed(this.app);
 		const linkOf = (r: PickerRow) => {
 			const f = r.path ? this.app.vault.getAbstractFileByPath(r.path) : null;
-			let text = '';
-			if (f instanceof TFile) {
-				const dest = this.app.metadataCache.getFirstLinkpathDest(f.basename, file.path);
-				if (dest && dest.path === f.path) text = f.basename;
-				else if (typeof this.app.metadataCache.fileToLinktext === 'function') text = this.app.metadataCache.fileToLinktext(f, file.path, true);
-			}
-			return toWikilink(text || (r.file ?? sanitizeFileName(r.name)));
+			const bare = r.file ?? sanitizeFileName(r.name);
+			if (!(f instanceof TFile)) return toWikilink(bare);
+			const dest = this.app.metadataCache.getFirstLinkpathDest(f.basename, file.path);
+			const named = notesNamed(noteNameOf(f.path));
+			const elsewhere = dest !== null && dest.path !== f.path;
+			const at = linkTargetFor(f.path, file.path, elsewhere ? [...named, dest.path] : named, { always: elsewhere });
+			if (at !== null) return toFieldLink(at);
+			if (dest?.path === f.path) return toWikilink(f.basename);
+			return toWikilink(typeof this.app.metadataCache.fileToLinktext === 'function' ? this.app.metadataCache.fileToLinktext(f, file.path, true) : bare);
 		};
 		const added = change.added.map((r) => ({ id: r.id, link: linkOf(r) }));
 		const removed = new Set(change.removed.map((r) => r.id));
@@ -213,7 +220,7 @@ export class NoteLinker {
 			if (!choice.multi) {
 				// A single link is the picked row, or empty: compared with what the note holds NOW. The element it already holds is left as it is
 				// (its alias stays); a field holding several (the old comma form) becomes the one picked.
-				const held = this.entriesOf(file, fm[choice.key]);
+				const held = this.entriesOf(file, fm[choice.key], choice.target);
 				if (change.cleared) {
 					if (held.length === 0) { unchanged = true; return cur; }
 				} else if (change.picked) {
@@ -221,7 +228,7 @@ export class NoteLinker {
 					value = linkOf(change.picked);
 				}
 			} else {
-				const entries = this.entriesOf(file, fm?.[choice.key]);
+				const entries = this.entriesOf(file, fm?.[choice.key], choice.target);
 				const next = pickerValue(entries, removed, added);
 				// What the person toggled changes nothing in the note as it is now (a link already deleted by hand, one already held): left as it is.
 				if (next.length === entries.length && next.every((v, i) => v === entries[i]!.text)) {

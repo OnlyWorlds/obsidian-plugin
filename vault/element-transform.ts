@@ -341,6 +341,15 @@ export function toWikilink(name: string): string {
 }
 
 /**
+ * The link of a typed link field to a note, from what linkTargetFor (same-name-links.ts) names it by: `[[Name]]` for its file
+ * name, `[[folders/Name|Name]]` for its path, the label the note's file name.
+ */
+export function toFieldLink(target: string): string {
+	const slash = target.lastIndexOf("/");
+	return slash < 0 ? toWikilink(target) : `[[${target}|${target.slice(slash + 1)}]]`;
+}
+
+/**
  * A value is "empty" for R3 omit-purposes when it is null/undefined, an empty
  * or whitespace-only string, or an empty array. Numbers (incl. 0) and booleans
  * (incl. false) are NEVER empty — they are real values.
@@ -385,6 +394,11 @@ function renderLinkId(id: string, resolve?: IdToName): string {
 	if (wikilinkTarget(id) != null) return id; // already readable
 	const name = resolve(id);
 	return name ? toWikilink(name) : id;
+}
+
+/** True for a link field of the schema that takes one type (`narratives`), never one that takes any (a Pin's `element_id`). */
+export function isTypedLinkField(field: SchemaField | undefined): boolean {
+	return (field?.type === "single_link" || field?.type === "multi_link") && field.target !== undefined && field.target !== "any";
 }
 
 /** Lowercase, trim a category string ("Character" -> "character"). */
@@ -2037,6 +2051,12 @@ export function frontmatterToPayloadFields(
  */
 export interface WriteFrontmatterOptions {
 	resolveIdToName?: IdToName;
+	/**
+	 * Id -> what a link in a TYPED link field names the note by: its file name or, where that would open another element's
+	 * note, its path (linkTargets in same-name-links.ts). Only a field of the schema whose target is one type asks it; a tool's
+	 * key, a Pin's `element_id` and the `### Depends on` lines hold the bare name, by resolveIdToName. Absent, or null for an id: resolveIdToName.
+	 */
+	resolveIdToFieldLink?: IdToName;
 	/** Keys the written note will hold besides the element's own: the note's front matter keys, which the writer may keep (writesAsSection's siblings). */
 	siblingKeys?: string[];
 	/**
@@ -2112,6 +2132,14 @@ export function apiDataToFrontmatter(
 	const schema = getCategorySchema(category);
 	const bodyField = bodyFieldForCategory(category);
 	const resolve = opts.resolveIdToName;
+	const fieldLink = opts.resolveIdToFieldLink;
+	// A field is written by one of the two, whole: where one of its notes has no text here and has one there, a link mended beside
+	// it would let a save send a field it used to leave out, that one's text read as another note.
+	const linksIn = (field: SchemaField, ids: string[]): string[] => {
+		const at = ids.map((id) => (fieldLink && isTypedLinkField(field) ? fieldLink(id) : null));
+		const whole = ids.every((id, i) => at[i] !== null || !resolve?.(id));
+		return ids.map((id, i) => (whole && at[i] !== null ? toFieldLink(at[i]) : renderLinkId(id, resolve)));
+	};
 
 	// Collect content fields first, then assemble in R4 order at the end.
 	const content: Record<string, unknown> = {};
@@ -2163,10 +2191,10 @@ export function apiDataToFrontmatter(
 		let out: unknown;
 		if (field.type === "single_link") {
 			const norm = normalizeLinkValue(value, "single_link");
-			out = typeof norm === "string" ? renderLinkId(norm, resolve) : null;
+			out = typeof norm === "string" ? linksIn(field, [norm])[0] : null;
 		} else if (field.type === "multi_link") {
 			const arr = normalizeLinkValue(value, "multi_link") as string[];
-			out = arr.map((id) => renderLinkId(id, resolve));
+			out = linksIn(field, arr);
 		} else {
 			out = value;
 		}

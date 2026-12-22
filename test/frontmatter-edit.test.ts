@@ -222,7 +222,7 @@ test("★ a bare id in capitals is one element with its lower-case form: left ti
 
 test("★ the picker shows a bare id in capitals ticked: the ids it pre-ticks are in lower case, as the modal's own list is", async () => {
 	const { file, linker } = await setup(bobWith(`friends:\n  - ${ANA.toUpperCase()}\n`));
-	const ids = (linker as unknown as { currentLinkedIds(f: unknown, k: string): Set<string> }).currentLinkedIds(file, "friends");
+	const ids = (linker as unknown as { currentLinkedIds(f: unknown, c: unknown): Set<string> }).currentLinkedIds(file, choice);
 	assert.deepEqual([...ids], [ANA]);
 });
 
@@ -442,17 +442,16 @@ test("★ a toggle on a note whose properties do not parse says it could not edi
 	assert.ok(__notices.some((n) => /Friends not changed on Bob: its properties could not be edited safely/.test(n)) && !__notices.some((n) => /no change/.test(n)), __notices.join(" | "));
 });
 
-test("★ a ticked link is the bare file name when it resolves to the row's note, and the text Obsidian gives only when another note answers to the name", async () => {
+test("★ a ticked link is the bare file name when it resolves to the row's note, and the note's path with the name as label when another note answers to the name", async () => {
 	const { app, vault, file, linker } = await setup(bobWith('friends:\n  - "[[Ana]]"\n'));
 	const HEROES = "OnlyWorlds/Worlds/W/Elements/Character/Heroes/Vee.md";
 	const OTHER = "OnlyWorlds/Worlds/W/Elements/Character/Vee.md"; // setup seeded this one
 	await vault.seed(HEROES, `---\nname: Vee\nid: 019e0000-0000-7000-8000-0000000007d1\n---\n`);
-	const mc = app.metadataCache as unknown as { fileToLinktext: (f: { path: string }) => string; getFirstLinkpathDest: (n: string, s: string) => { path: string } | null };
-	mc.fileToLinktext = (f) => f.path.replace(/\.md$/, ""); // what Obsidian gives for a name that is not unique: the full path, no extension
+	const mc = app.metadataCache as unknown as { getFirstLinkpathDest: (n: string, s: string) => { path: string } | null };
 	const real = mc.getFirstLinkpathDest.bind(mc);
 	mc.getFirstLinkpathDest = (n, s) => (n === "Vee" ? { path: OTHER } : real(n, s)); // "Vee" answers to the note in the type folder
 	await linker.writeLink(file, choice, { added: [{ id: "019e0000-0000-7000-8000-0000000007d1", name: "Vee", file: "Vee", path: HEROES }], removed: [] });
-	assert.match(vault.contentAt(BOB)!, new RegExp(`^ {2}- "\\[\\[${HEROES.replace(/\.md$/, "").replace(/\//g, "\\/")}\\]\\]"$`, "m"), vault.contentAt(BOB));
+	assert.match(vault.contentAt(BOB)!, new RegExp(`^ {2}- "\\[\\[${HEROES.replace(/\.md$/, "").replace(/\//g, "\\/")}\\|Vee\\]\\]"$`, "m"), vault.contentAt(BOB));
 	// The row whose bare name does resolve to its own note is written bare.
 	await linker.writeLink(file, choice, { added: [{ id: VEE, name: "Vee", file: "Vee", path: OTHER }], removed: [] });
 	assert.match(vault.contentAt(BOB)!, /^ {2}- "\[\[Vee\]\]"$/m, vault.contentAt(BOB));

@@ -50,7 +50,10 @@ import {
 	twinTextsDiffer,
 	wikilinkTarget,
 	pairWhole,
+	isTypedLinkField,
 } from "./element-transform";
+import { linkTargets, noteNameOf, notesByName, withPlainLinks, type LinkPlan, type NotesNamed } from "./same-name-links";
+import { sameUpToLayout } from "./note-mark-core";
 import {
 	KNOWN_OF_KEY,
 	KNOWN_OF_LINE,
@@ -688,6 +691,14 @@ export interface WriteElementOpts {
 	 */
 	idToName?: (id: string) => string | null;
 	/**
+	 * Which note each id has, and which notes share a file name: a typed link
+	 * field names its notes by this plan (linkTargetFor in same-name-links.ts),
+	 * with the path where the bare name would open another element's note.
+	 * Everything else (a tool's key, a Pin's target, the Depends on lines), and a
+	 * link this plan has no text for, keeps `idToName`. Absent -> `idToName` in every field (Create, which writes no link).
+	 */
+	links?: LinkPlan;
+	/**
 	 * Id -> the element's own name, for the `### Depends on` lines: where it
 	 * differs from the note's name in `idToName` (a name a file name cannot
 	 * hold), the line shows it as `[[note|name]]`. Absent -> plain lines.
@@ -934,6 +945,7 @@ export async function writeElementNote(
 	const resolveId = opts.idToName ?? buildIdToNameResolver(app, worldName);
 	const built = apiDataToFrontmatter(data, cat, elementId, {
 		resolveIdToName: resolveId,
+		resolveIdToFieldLink: opts.links && linkTargets(opts.links, file.path),
 		resolveIdToRealName: opts.idToRealName,
 		scaffoldEmptyFields: knownOf ? false : opts.scaffoldEmptyFields,
 		siblingKeys: noteKeys,
@@ -1071,7 +1083,7 @@ export async function renderElementNote(
 	elementId: string,
 	data: Record<string, unknown>,
 	path: string,
-	opts: Pick<WriteElementOpts, "scaffoldEmptyFields" | "idToName" | "idToRealName"> = {}
+	opts: Pick<WriteElementOpts, "scaffoldEmptyFields" | "idToName" | "links" | "idToRealName"> = {}
 ): Promise<{ text: string; read: string } | null> {
 	try {
 		const out = await writeElementNote(app, worldName, category, elementId, data, { ...opts, existingPath: path, dryRender: true });
@@ -1081,6 +1093,33 @@ export async function renderElementNote(
 		console.error(`OnlyWorlds: could not render ${path} as the world holds it`, error);
 		return null;
 	}
+}
+
+/**
+ * True when a note is the world's copy but for layout (sameUpToLayout) and the spelling of the links in its typed link fields:
+ * `[[Floor 2]]` as an older plugin wrote it where this one writes the path, or the other way round. `drawn` and `held` are the
+ * two texts of the note at `file`. Every other line is compared as it stands, a tool's key and the Depends on lines included;
+ * and the reader must read the same ids from both notes' typed fields, each link resolved, so a link that names another element
+ * of that name, which is a person's edit, never passes.
+ */
+export async function sameButForLinkSpelling(app: App, file: TFile, drawn: string, held: string): Promise<boolean> {
+	const category = elementNoteType(file.path, parseRawFrontmatter(held))?.category;
+	const schema = category ? getCategorySchema(normalizeCategory(category)) : null;
+	if (!schema) return false;
+	const typed = (key: string): boolean => hasOwn(schema, key) && isTypedLinkField(schema[key]);
+	const plain = (text: string): string => {
+		const lf = text.replace(/\r\n/g, "\n");
+		const { frontmatter } = splitNote(lf);
+		return lf.startsWith(frontmatter) ? withPlainLinks(frontmatter, typed) + lf.slice(frontmatter.length) : lf;
+	};
+	if (!sameUpToLayout(plain(drawn), plain(held))) return false;
+	const read = async (text: string): Promise<string | null> => {
+		const parsed = await readElement(app, file, { content: text });
+		if (!parsed || parsed.unresolvedLinks.length > 0 || parsed.ambiguousLinks.length > 0) return null;
+		return JSON.stringify(Object.entries(parsed.fields).filter(([k]) => typed(k)));
+	};
+	const a = await read(drawn);
+	return a !== null && a === (await read(held));
 }
 
 /**
@@ -1554,6 +1593,33 @@ function buildIdToNameResolver(app: App, worldName: string): (id: string) => str
 }
 
 /**
+ * The element notes of every world in the vault by file name, for linkTargetFor. `planned`: the notes a run is about to make or
+ * to move, at the path each will have; `gone`: the paths it moves them from. A note counts by its place, else by its own front
+ * matter (elementNoteType, read from the disk where the metadata cache is cold); only a name two notes hold is looked at, so a
+ * vault of unique names costs one pass over the list of files.
+ */
+export async function elementNotesNamed(app: App, planned: Iterable<string> = [], gone: Iterable<string> = []): Promise<NotesNamed> {
+	const left = new Set([...gone].map((p) => p.toLowerCase()));
+	const byName = new Map<string, TFile[]>();
+	for (const f of app.vault.getMarkdownFiles()) {
+		if (!mayBeElementNote(f.path) || left.has(f.path.toLowerCase())) continue;
+		const key = f.basename.toLowerCase();
+		const held = byName.get(key);
+		if (held) held.push(f);
+		else byName.set(key, [f]);
+	}
+	const paths = [...planned];
+	const names = new Set(paths.map((p) => noteNameOf(p).toLowerCase()));
+	for (const [name, files] of byName) {
+		if (files.length < 2 && !names.has(name)) continue;
+		for (const f of files) {
+			if (elementNoteType(f.path, null) || elementNoteType(f.path, await readFrontmatter(app, f))) paths.push(f.path);
+		}
+	}
+	return notesByName(paths);
+}
+
+/**
  * The front matter, read from their bytes, of the notes a note's links could
  * name (by file name in its world, or by Obsidian's own resolution) that the
  * metadata cache holds no id for, by path; null for one that cannot be read or
@@ -1610,7 +1676,9 @@ export async function linkTargetsFromBytes(
  * field's TARGET TYPE.
  *
  * ★ A Location and a Collective both named Syracuse are both `Syracuse.md`, in
- * different folders, and download writes plain `[[Syracuse]]`. Obsidian's own
+ * different folders, and a link to either may be plain `[[Syracuse]]` (every
+ * link up to 3.36.2; since then the one Obsidian would open wrongly carries its
+ * path, same-name-links.ts). Obsidian's own
  * resolution picks one of them for every link (live: the Location), so the
  * Collective field got the Location's id. A link field names its target type
  * in the schema, so the name is matched against notes of THAT type only,

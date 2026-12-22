@@ -20,7 +20,8 @@ import {
 	type ParsedSpanNote,
 } from '../vault/element-transform';
 import { isElementId, isUnderElements, mayBeElementNote } from '../vault/category-folder';
-import { elementNoteType, ownFrontmatterId, parseRawFrontmatter } from '../vault/element-file';
+import { elementNotesNamed, elementNoteType, ownFrontmatterId, parseRawFrontmatter } from '../vault/element-file';
+import { linkTargetFor } from '../vault/same-name-links';
 
 interface MigrationResult {
 	converted: string[];
@@ -257,7 +258,8 @@ export class MigrateWorldCommand {
 		// the migrated note links by. A file name is written only where today's reader takes it to that same id: one
 		// note holds the id, it is in front matter after this run, and no other note of the world's folder has its
 		// file name (case ignored), so twins and renamed files never send another element. Anywhere else the raw id
-		// is written, which every reader takes as itself.
+		// is written, which every reader takes as itself; but a typed link field names the note by its path there, with
+		// the name as label (same-name-links.ts), which no other note answers to.
 		const idOf = (link: string) => {
 			const t = resolve(link);
 			return t && t !== 'ambiguous' ? t.id : null;
@@ -265,10 +267,21 @@ export class MigrateWorldCommand {
 		const inFrontmatter = new Set([...found.skipped, ...files.map((f) => f.path)]);
 		const holders = new Map<string, LinkTarget[]>();
 		for (const t of found.targets) holders.set(t.id, [...(holders.get(t.id) ?? []), t]);
-		const idToName = (id: string) => {
+		const noteOf = (id: string) => {
 			const held = holders.get(id) ?? [];
 			const t = held.length === 1 ? held[0] : null;
-			return t && inFrontmatter.has(t.path) && !/\.md$/i.test(t.basename) && found.fileNames.get(t.basename.toLowerCase()) === 1 ? t.basename : null;
+			return t && inFrontmatter.has(t.path) && !/\.md$/i.test(t.basename) ? t : null;
+		};
+		const alone = (t: LinkTarget) => found.fileNames.get(t.basename.toLowerCase()) === 1;
+		const idToName = (id: string) => {
+			const t = noteOf(id);
+			return t && alone(t) ? t.basename : null;
+		};
+		const notesNamed = await elementNotesNamed(this.app);
+		const fieldLinkFrom = (source: string) => (id: string) => {
+			const t = noteOf(id);
+			const text = t ? linkTargetFor(t.path, source, notesNamed(t.basename), { always: !alone(t) }) : null;
+			return text?.includes('/') ? text : idToName(id);
 		};
 
 		const result: MigrationResult = {
@@ -290,7 +303,7 @@ export class MigrateWorldCommand {
 					continue;
 				}
 				const { frontmatter, bodyValue } = spanFieldsToFrontmatter(parsed, category, idOf);
-				await this.writeFrontmatterNote(file, content, category, parsed.id, frontmatter, bodyValue, idToName);
+				await this.writeFrontmatterNote(file, content, category, parsed.id, frontmatter, bodyValue, idToName, fieldLinkFrom(file.path));
 				result.converted.push(file.path);
 			} catch (e) {
 				result.failed.push({ path: file.path, reason: e instanceof Error ? e.message : String(e) });
@@ -345,9 +358,10 @@ export class MigrateWorldCommand {
 		id: string,
 		frontmatter: Record<string, unknown>,
 		bodyValue: string,
-		idToName: (id: string) => string | null
+		idToName: (id: string) => string | null,
+		fieldLink: (id: string) => string | null = idToName
 	): Promise<void> {
-		const fm = apiDataToFrontmatter(frontmatter, category, id, { resolveIdToName: idToName });
+		const fm = apiDataToFrontmatter(frontmatter, category, id, { resolveIdToName: idToName, resolveIdToFieldLink: fieldLink });
 		const fmText = serializeFrontmatter(fm);
 		// Every text field goes into the body as its section, as writeElement writes
 		// a note (apiDataToFrontmatter leaves text fields out of the front matter);

@@ -96,7 +96,7 @@ test("★ Migrate reads a link by file name before name, and writes it so the ne
 	const { body } = await saveStrahd(m.after, { friends: [], rivals: [], birthplace: null });
 	assert.deepEqual(body.friends, [IREENA], "another Ireena would be sent: " + JSON.stringify(body) + "\n" + m.after["Character/Strahd.md"]);
 	assert.deepEqual(body.rivals, [ISMARK], "the renamed note's link must still reach it: " + JSON.stringify(body) + "\n" + m.after["Character/Strahd.md"]);
-	assert.ok(m.after["Character/Strahd.md"].includes(ISMARK), "a file name two notes carry is written as the id: " + m.after["Character/Strahd.md"]);
+	assert.ok(m.after["Character/Strahd.md"].includes(`"[[${E}/Character/Ismark|Ismark]]"`), "a file name two notes carry is written with the note's path: " + m.after["Character/Strahd.md"]);
 	assert.equal(body.birthplace, KREZK, JSON.stringify(body));
 });
 
