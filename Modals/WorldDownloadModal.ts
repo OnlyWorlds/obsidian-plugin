@@ -154,7 +154,6 @@ export class WorldDownloadModal extends Modal {
 
         // Handle Enter key
         keyInput.addEventListener('keydown', (e: KeyboardEvent) => {
-            if (e.isComposing || e.keyCode === 229) return; // an Enter that only confirms composed text
             if (e.key === 'Enter') {
                 e.preventDefault();
                 pinInput.focus();
@@ -162,7 +161,6 @@ export class WorldDownloadModal extends Modal {
         });
         
         pinInput.addEventListener('keydown', (e: KeyboardEvent) => {
-            if (e.isComposing || e.keyCode === 229) return; // an Enter that only confirms composed text
             if (e.key === 'Enter') {
                 e.preventDefault();
                 this.validateAndSubmit(keyInput.value, pinInput.value);

@@ -91,7 +91,6 @@ export class SignInModal extends Modal {
         };
         submit.addEventListener('click', go);
         tokenInput.addEventListener('keydown', (evt: KeyboardEvent) => {
-            if (evt.isComposing || evt.keyCode === 229) return; // an Enter that only confirms composed text
             if (evt.key === 'Enter') {
                 evt.preventDefault();
                 go();

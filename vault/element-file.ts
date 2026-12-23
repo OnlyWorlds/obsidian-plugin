@@ -1450,7 +1450,7 @@ export async function worldElementNotesFromBytes(app: App, worldName: string): P
  * instead of leaving it out unsaid. Null for every other note.
  */
 export function unparsedNoteRefusal(label: string, content: string, verb: "sent" | "copied"): string | null {
-	// Anything above the first --- (blank lines typed into the note) unmakes the front matter too, so it is named here.
+	// Blank lines above the first --- (an Enter typed into the note) unmake the front matter too, so such a note is named here.
 	if (parseRawFrontmatter(content) !== null || !ownFrontmatterId(content)) return null;
 	return `${label} was not ${verb}: its properties could not be read. Fix the lines between the two --- in the note, and leave nothing above the first one.`;
 }
