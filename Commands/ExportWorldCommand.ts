@@ -16,7 +16,7 @@ import { groupKeysById, groupMarkClears, holdsUnsavedEdits, markKey } from '../v
 import { staleUploadMessage } from '../sync/stale-save';
 import { LOCAL_WORLD_SYNC_MESSAGE, READ_ONLY_WORLD_MESSAGE, resolveWorldKey, splitWorldsByWrite } from '../vault/world-key';
 import { duplicateIds, notUuidIdRefusal, oldLayoutRefusal, ownConflictMessage, trimmedCreateRefusal, readElement, readRefusal, unreadableStopMessage, unparsedNoteRefusal, ownFrontmatterId, worldElementNotesFromBytes } from '../vault/element-file';
-import { holdsGroup, holdsTrimMark, isOldSpanNote, oldSpanNoteIdOnly, parseRawFrontmatterScalars, servedTrimmedFields, splitNote, withGroupCleared, withLeftOutSeal } from '../vault/element-transform';
+import { diffPayload, keepServerEscapes, holdsGroup, holdsTrimMark, isOldSpanNote, oldSpanNoteIdOnly, parseRawFrontmatterScalars, servedTrimmedFields, splitNote, withGroupCleared, withLeftOutSeal } from '../vault/element-transform';
 import { parseWorldUnits, pushWorldUnits, WORLD_UNIT_FIELDS, WorldUnits } from '../vault/world-units';
 import type OnlyWorldsPlugin from '../main';
 import { ambiguousLinksMessage, withoutLinks } from './SaveElementCommand';
@@ -507,6 +507,20 @@ export class ExportWorldCommand {
             const sentLensKeys: Record<string, string[]> = {};
             // The links each update that landed records: what its note holds, less the links stripped above (they never travelled).
             const heldEntries: Record<string, HeldEntry | null> = Object.fromEntries([...landed].map((id) => [id, null]));
+            // An element this key may not change, where the compare finds nothing to send (Save's "already up to date" compare),
+            // is not counted as a failure. The compare cannot see everything a person may have removed or rewritten, so every
+            // such element is still named: nothing keel refused goes unsaid.
+            const worldElement = new Map<string, Record<string, unknown>>();
+            for (const change of walk.changes) {
+                const element = (change as { element?: unknown }).element;
+                if (change.op === 'upsert' && element) worldElement.set(change.id, element as Record<string, unknown>);
+            }
+            const wouldChangeNothing = (item: typeof toUpdate[number]): boolean => {
+                const held = worldElement.get(item.id);
+                return held !== undefined
+                    && Object.keys(keepServerEscapes(diffPayload(withGroupCleared(item.unstripped ?? item.payload, true), held), held)).length === 0;
+            };
+            const notUpdated: string[] = [];
             for (const item of toUpdate) {
                 const name = item.payload.name ? String(item.payload.name) : item.id;
                 try {
@@ -531,6 +545,10 @@ export class ExportWorldCommand {
                 } catch (e) {
                     if (isStaleWrite(e)) {
                         stale.push(`${item.type.charAt(0).toUpperCase()}${item.type.slice(1)} "${name}"`);
+                        continue;
+                    }
+                    if (e instanceof V2ApiError && e.status === 403 && e.code === 'not_author' && wouldChangeNothing(item)) {
+                        notUpdated.push(name);
                         continue;
                     }
                     failures.push(`${item.type} "${name}": ${e instanceof Error ? e.message : String(e)}`);
@@ -562,6 +580,11 @@ export class ExportWorldCommand {
 
             const failedNote = failures.length > 0 ? `, ${failures.length} failed` : '';
             let summary = `Upload complete: ${created} created, ${updated + replaced} updated${failedNote}.${unitsNote}`;
+            if (notUpdated.length > 0) {
+                const n = notUpdated.length;
+                summary += ` This key may not change ${n} element${n === 1 ? '' : 's'}, not updated: ${notUpdated.slice(0, 3).join(', ')}${n > 3 ? ` +${n - 3} more (all named in the console)` : ''}.`;
+                console.warn('[OnlyWorlds] Upload, not updated (this key may not change them):\n' + notUpdated.join('\n'));
+            }
             if (serverOnly > 0) {
                 summary += ` ${serverOnly} element${serverOnly === 1 ? '' : 's'} exist only on the server (not deleted).`;
             }
