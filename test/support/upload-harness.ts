@@ -34,6 +34,9 @@ export interface UploadOpts {
 	heldLinks?: Record<string, { seq: number; links: Record<string, string[]>; order?: Record<string, string[]> }>;
 	/** Ids whose PATCH keel refuses with 412 (changed since the note was pulled). */
 	stale?: string[];
+	/** Ids whose PATCH keel refuses as another's element: 403 `not_author`, or the code given. */
+	notAuthor?: string[];
+	notAuthorCode?: string;
 	/** The change_seq a PATCH answers with, per id. */
 	answerSeq?: (id: string) => number | undefined;
 	/** The `x_properties` a PATCH answers with, per id (the group the world holds after it). */
@@ -88,6 +91,7 @@ export async function harnessUpload(o: UploadOpts) {
 		calls.push(`update ${id}`);
 		ifMatch[id] = opts?.ifMatch;
 		if (o.stale?.includes(id)) throw new V2ApiError(412, "precondition_failed", "The element has changed since change_seq 4 (now 5).", null);
+		if (o.notAuthor?.includes(id)) throw new V2ApiError(403, o.notAuthorCode ?? "not_author", "You can change only the elements you created in this world.", null);
 		patches[id] = b;
 		const seq = o.answerSeq?.(id);
 		const group = o.answerGroup?.(id);
