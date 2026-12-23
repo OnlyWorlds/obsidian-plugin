@@ -101,7 +101,7 @@ export class ValidateWorldCommand {
             const found = elementNoteType(file.path, parseRawFrontmatter(content.replace(/^\s+/, '')) ?? parseRawFrontmatterScalars(content, ['id', 'type']));
             if (!found) continue;
             // In a type folder with no id at all (no front matter id, and not a note in the old span format, whose id is in its text): the person's own note, named and left.
-            const framed = content.startsWith('---');
+            const framed = /^\s*---/.test(content);
             if (typeOfPlace(file.path) && (framed ? !(ownFrontmatterId(content) ?? '').trim() : !isSpanFormat(content))) {
                 this.couldBeElements.push(`(${found.category}) ${file.basename}`);
                 continue;
@@ -113,7 +113,7 @@ export class ValidateWorldCommand {
             const shown = this.unreadProperties.slice(0, 5).join(', ');
             const more = this.unreadProperties.length > 5 ? ` and ${this.unreadProperties.length - 5} more` : '';
             const one = this.unreadProperties.length === 1;
-            new Notice(`${shown}${more}: ${one ? 'its' : 'their'} properties could not be read, so Upload and Copy leave ${one ? 'it' : 'them'} out. Fix the lines between the two --- in the note${one ? '' : 's'}.`, 15000);
+            new Notice(`${shown}${more}: ${one ? 'its' : 'their'} properties could not be read, so Upload and Copy leave ${one ? 'it' : 'them'} out. Fix the lines between the two --- in the note${one ? '' : 's'}, with nothing above the first one.`, 15000);
         }
         if (this.manualTrigger && this.couldBeElements.length > 0) {
             const shown = this.couldBeElements.slice(0, 5).join(', ');
@@ -146,7 +146,7 @@ export class ValidateWorldCommand {
         // file. Number and link rules below read the legacy <span> format only.
         // Until 3.3.2 these notes were skipped and still counted, so "No issues"
         // was said over a world nobody had checked.
-        if (content.startsWith('---')) {
+        if (/^\s*---/.test(content)) {
             this.validateFrontmatterElement(category, fileName, content);
             return;
         }
