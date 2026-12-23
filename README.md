@@ -4,6 +4,10 @@ An Obsidian plugin that keeps an OnlyWorlds world as notes in your vault, one no
 
 Each element is a plain Markdown note. Its number and link fields are Properties; its text fields are foldable sections in the body. Link fields are `[[wikilinks]]`, so relationships show up in the graph view and backlinks; where two elements share a name, a link that would open the wrong one is written with its note's path and shows the name. Works on desktop and mobile.
 
+![A Location note named Akragas: its date, elevation and links to other notes as Obsidian Properties](https://raw.githubusercontent.com/OnlyWorlds/obsidian-plugin/main/docs/images/note-location.png)
+
+*Akragas, a Location in the Ancient Sicily world. Each link opens that element's note.*
+
 [OnlyWorlds](https://onlyworlds.com/) is an open standard for worldbuilding data: 22 element types (Character, Location, Institution, Event and the rest), each with defined fields and links.
 
 ## Install
@@ -67,6 +71,8 @@ The note's identity is the `id` in its Properties, so renaming a note does not b
 A note downloaded from onlyworlds.com also carries seven Properties the server keeps, below its fields: `created_at` and `updated_at` (when the element was made and last changed), `change_seq` (its version number), `created_by` and `changed_by` (the member who made it and who last changed it), `changed_via` and `changed_client` (how that change arrived, and which app sent it). They are the server's and read-only: Save element, auto-sync and Upload world never send them, and the next Download replaces them, so editing one changes nothing on onlyworlds.com. One the server leaves empty, such as `created_by` on the owner's own elements, is not written. Save element and auto-sync also rewrite them from the server's answer after each save, so a value you typed into one is replaced; Upload world leaves them until the next Download. **Export as OnlyWorlds folder** writes them into each element's file.
 
 A note may also carry `left_out_seal`, a sealed list of the links onlyworlds.com left out of your copy because you cannot see them; your saves send it back, so up to eight of those links on each element stay. Where more than eight were left out, an edit of a list can still remove the others if they have become visible to you since your Download, so run Download world before you edit a list. Leave the property as it is: without it, a later edit of a list can remove links you were never shown, so every device that shares this vault should run this version or newer.
+
+![A Family note named The Deinomenids, with its ancestors and estates as links](https://raw.githubusercontent.com/OnlyWorlds/obsidian-plugin/main/docs/images/note-family.png)
 
 ## Sync
 
