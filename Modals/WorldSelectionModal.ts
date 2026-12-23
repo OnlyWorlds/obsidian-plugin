@@ -55,6 +55,7 @@ export class WorldSelectionModal extends Modal {
         // Handle Enter key
         dropdown.selectEl.addEventListener('keydown', (e: KeyboardEvent) => {
             if (e.key === 'Enter') {
+                e.preventDefault();
                 this.close();
                 this.onChoose(dropdown.getValue());
             }

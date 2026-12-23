@@ -84,6 +84,7 @@ export class WorldPinSelectionModal extends Modal {
         // Handle Enter key
         input.addEventListener('keydown', (e: KeyboardEvent) => {
             if (e.key === 'Enter') {
+                e.preventDefault();
                 this.validateAndSubmit(input.value, dropdown.getValue());
             }
         });

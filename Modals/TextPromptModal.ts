@@ -28,7 +28,10 @@ export class TextPromptModal extends Modal {
 			this.value = (e.target as HTMLInputElement).value;
 		});
 		input.addEventListener('keydown', (e: KeyboardEvent) => {
-			if (e.key === 'Enter') this.submit();
+			if (e.key === 'Enter') {
+				e.preventDefault();
+				this.submit();
+			}
 		});
 
 		const row = this.contentEl.createDiv({ cls: 'ow-prompt-row' });

@@ -121,6 +121,9 @@ export class CreateElementModal extends Modal {
         // Handle Enter key in name input
         nameInput.addEventListener('keydown', (e: KeyboardEvent) => {
             if (e.key === 'Enter') {
+                // Consumed: the modal closes on it, and an unconsumed Enter was typed into the note
+                // behind, above its frontmatter (3.38.1).
+                e.preventDefault();
                 // An Enter with no name typed yet is not a submission: the Enter
                 // that completed the category lands here when focus moves, and
                 // raised "Please enter an element name" on an untouched box
