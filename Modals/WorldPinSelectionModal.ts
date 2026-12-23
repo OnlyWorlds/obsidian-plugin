@@ -83,6 +83,7 @@ export class WorldPinSelectionModal extends Modal {
 
         // Handle Enter key
         input.addEventListener('keydown', (e: KeyboardEvent) => {
+            if (e.isComposing || e.keyCode === 229) return; // an Enter that only confirms composed text
             if (e.key === 'Enter') {
                 e.preventDefault();
                 this.validateAndSubmit(input.value, dropdown.getValue());

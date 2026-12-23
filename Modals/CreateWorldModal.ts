@@ -150,6 +150,7 @@ export class CreateWorldModal extends Modal {
 
         // Handle Enter key press
         nameInput.addEventListener('keydown', (e: KeyboardEvent) => {
+            if (e.isComposing || e.keyCode === 229) return; // an Enter that only confirms composed text
             if (e.key === 'Enter') {
                 e.preventDefault();
                 if (this.account) pinInput.focus();
@@ -157,6 +158,7 @@ export class CreateWorldModal extends Modal {
         });
 
         pinInput.addEventListener('keydown', (e: KeyboardEvent) => {
+            if (e.isComposing || e.keyCode === 229) return; // an Enter that only confirms composed text
             if (e.key === 'Enter') {
                 e.preventDefault();
                 this.validateAndSubmit(nameInput.value, pinInput.value);

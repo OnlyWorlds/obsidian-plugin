@@ -100,6 +100,7 @@ export class CreateElementModal extends Modal {
 
         // Handle Enter key in category input
         categoryInput.addEventListener('keydown', (e: KeyboardEvent) => {
+            if (e.isComposing || e.keyCode === 229) return; // an Enter that only confirms composed text
             if (e.key === 'Enter') {
                 e.preventDefault();
                 const selectedCategory = this.validateCategory(categoryInput.value, categories, dataListEl);
@@ -120,6 +121,7 @@ export class CreateElementModal extends Modal {
 
         // Handle Enter key in name input
         nameInput.addEventListener('keydown', (e: KeyboardEvent) => {
+            if (e.isComposing || e.keyCode === 229) return; // an Enter that only confirms composed text
             if (e.key === 'Enter') {
                 // Consumed: the modal closes on it, and an unconsumed Enter was typed into the note
                 // behind, above its frontmatter (3.38.1).

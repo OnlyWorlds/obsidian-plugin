@@ -23,6 +23,7 @@ export class JoinLinkModal extends Modal {
             this.onSubmit(v);
         };
         input.addEventListener('keydown', (e: KeyboardEvent) => {
+            if (e.isComposing || e.keyCode === 229) return; // an Enter that only confirms composed text
             if (e.key === 'Enter') {
                 e.preventDefault();
                 submit();

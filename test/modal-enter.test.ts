@@ -4,12 +4,14 @@
  * "Create element", blank lines were typed above its frontmatter and its Properties broke (3.38.1).
  *
  * ⚑ A source scan: it reads each `key === 'Enter'` branch in Modals/ for a preventDefault call. It does
- * not run Obsidian; the walk fleet/obsidian_enter_walk.py does.
+ * not run Obsidian, and it does not read the dialogs in Commands/.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as fs from "fs";
 import * as path from "path";
+import "./support/obsidian-shim";
+import { unparsedNoteRefusal } from "../vault/element-file";
 
 const MODALS = path.resolve(__dirname, "..", "..", "Modals");
 
@@ -29,4 +31,11 @@ test("every Enter branch in a modal calls preventDefault", () => {
 	}
 	assert.ok(branches >= 10, `read only ${branches} Enter branches: the scan is blind`);
 	assert.deepEqual(bare, []);
+});
+
+test("a note with blank lines above its front matter is named, not dropped unsaid", () => {
+	const damaged = "\n\n---\nid: 01a2a490-4fa8-754b-9ff5-e6857e92c928\nname: Ines\n---\n\n## Description\n";
+	assert.match(unparsedNoteRefusal("(Character) Ines", damaged, "sent") ?? "", /was not sent/);
+	assert.equal(unparsedNoteRefusal("(Character) Ines", damaged.trimStart(), "sent"), null);
+	assert.equal(unparsedNoteRefusal("Notes", "\njust my own words\n", "sent"), null);
 });
