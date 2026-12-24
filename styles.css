@@ -1165,7 +1165,8 @@ body:not(.show-inline-title) .ow-mark-host {
     display: none;
 }
 
-.ow-fold-toggle {
+/* Named under the panel so it outranks Obsidian's own button style. */
+.metadata-container button.ow-fold-toggle {
     display: flex;
     justify-content: flex-start;
     width: fit-content;
@@ -1179,6 +1180,10 @@ body:not(.show-inline-title) .ow-mark-host {
     cursor: pointer;
 }
 
-.is-mobile .ow-fold-toggle {
+.metadata-container button.ow-fold-toggle:hover {
+    color: var(--text-normal);
+}
+
+.is-mobile .metadata-container button.ow-fold-toggle {
     min-height: 40px;
 }
