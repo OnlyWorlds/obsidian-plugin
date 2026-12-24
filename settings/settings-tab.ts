@@ -135,6 +135,17 @@ export class OnlyWorldsSettingTab extends PluginSettingTab {
 				})
 			);
 
+		new Setting(containerEl)
+			.setName("Fold empty fields")
+			.setDesc("In an element note's properties, the empty fields and the id sit behind one line; press it to see them. Only what is shown changes: the note keeps every field.")
+			.addToggle((tog) =>
+				tog.setValue(this.plugin.settings.foldEmptyFields).onChange(async (value) => {
+					this.plugin.settings.foldEmptyFields = value;
+					await this.plugin.saveSettings();
+					this.plugin.foldEmpty?.refreshSoon();
+				})
+			);
+
 		new Setting(containerEl).setName("Auto-sync").setHeading();
 
 		new Setting(containerEl)
