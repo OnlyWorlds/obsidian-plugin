@@ -75,7 +75,7 @@ export class CreateWorldCommand {
             if (worldData.localOnly) {
                 await this.createLocalWorldFiles(worldData.name, { api_key: LOCAL_WORLD_KEY_TOKEN });
                 await writeWorldIdMarker(this.app, safeWorldFolderName(worldData.name), uuidv7());
-                new Notice(`Local world "${worldData.name}" created. Everything stays in your vault; add an API key to World.md later to enable sync.`, 8000);
+                new Notice(`Local world "${worldData.name}" created. Everything stays in your vault. To put it online later, run "Create world" and use "Or take a local world online".`, 8000);
                 return;
             }
 

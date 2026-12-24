@@ -122,6 +122,16 @@ export class ExportWorldCommand {
             return;
         }
 
+        // A vault whose writable worlds are all kept only in the vault has
+        // nothing online: say how to take one online before any PIN is asked
+        // (such a person has none). A local world picked beside online ones is
+        // answered the same way in runExport.
+        const sources = await Promise.all(writable.map(w => resolveWorldKey(this.app, w, this.plugin?.settings.apiKey)));
+        if (sources.length > 0 && sources.every(r => r.source === 'local-world')) {
+            new Notice(LOCAL_WORLD_SYNC_MESSAGE, 12000);
+            return;
+        }
+
         // If a PIN is cached/persisted AND we have an active world, skip the picker.
         const cachedPin = this.plugin ? await this.plugin.pinCache.get() : null;
         if (cachedPin && activeWorldName) {
@@ -168,6 +178,11 @@ export class ExportWorldCommand {
     }
 
     private async runExport(pin: number, worldFolder: string): Promise<void> {
+        // Before the preview, which says it will overwrite a world on onlyworlds.com.
+        if ((await resolveWorldKey(this.app, worldFolder, this.plugin?.settings.apiKey)).source === 'local-world') {
+            new Notice(LOCAL_WORLD_SYNC_MESSAGE, 12000);
+            return;
+        }
         const validator = new ValidateWorldCommand(this.app, this.manifest, this.worldService, false);
         await validator.execute(worldFolder);
 
