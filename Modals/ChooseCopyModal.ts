@@ -32,7 +32,7 @@ export class ChooseCopyModal extends Modal {
         const { contentEl } = this;
         const { note, key, property, section } = this.copies;
         contentEl.empty();
-        contentEl.createEl('h2', { text: `Which ${key} should ${note} keep?` });
+        contentEl.createEl('h2', { text: `Which ${key} should ${note} keep?`, cls: 'ow-copy-title' });
         contentEl.createEl('p', { text: 'The note holds this field twice, with different text. The one you do not keep is removed. The whole note is copied to Kept edits/ first.' });
         const show = (title: string, text: string) => {
             contentEl.createEl('h3', { text: title });
