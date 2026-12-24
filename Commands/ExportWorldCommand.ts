@@ -134,7 +134,10 @@ export class ExportWorldCommand {
 
         // If a PIN is cached/persisted AND we have an active world, skip the picker.
         const cachedPin = this.plugin ? await this.plugin.pinCache.get() : null;
-        if (cachedPin && activeWorldName) {
+        // A local-only active world has nothing to upload: the picker, so an
+        // online one can be chosen.
+        const activeLocal = sources[writable.indexOf(activeWorldName)]?.source === 'local-world';
+        if (cachedPin && activeWorldName && !activeLocal) {
             const pinNum = parseInt(cachedPin, 10);
             if (!isNaN(pinNum)) {
                 await this.runExport(pinNum, activeWorldName);
