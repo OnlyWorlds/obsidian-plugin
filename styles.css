@@ -1184,6 +1184,10 @@ body:not(.show-inline-title) .ow-mark-host {
     color: var(--text-normal);
 }
 
+.metadata-container button.ow-fold-toggle:focus-visible {
+    box-shadow: 0 0 0 2px var(--background-modifier-border-focus);
+}
+
 .is-mobile .metadata-container button.ow-fold-toggle {
     min-height: 40px;
 }

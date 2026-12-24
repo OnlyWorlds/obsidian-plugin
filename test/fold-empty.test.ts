@@ -22,6 +22,11 @@ test("with nothing empty the id stays: there would be no line to show it", () =>
 	assert.equal(p.count, 0);
 });
 
+test("★ two spellings of one key: it folds only when both are empty", () => {
+	assert.equal(foldPlan(["Location", "location"], { Location: "[[Harbor]]", location: "" }).folded.size, 0);
+	assert.equal(foldPlan(["Location", "location"], { Location: "", location: null }).count, 1);
+});
+
 test("no frontmatter read yet: nothing folds", () => {
 	assert.equal(foldPlan(rows, undefined).folded.size, 0);
 });
