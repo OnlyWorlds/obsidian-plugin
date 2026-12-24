@@ -145,9 +145,13 @@ export class ExportWorldCommand {
             }
         }
 
+        // A world with its own key before one that would borrow the settings key.
+        const own = sources.findIndex(r => r.source === 'world-file');
+        const onlineChoice = writable[own >= 0 ? own : sources.findIndex(r => r.source !== 'local-world')];
+
         const picker = new WorldPinSelectionModal(this.app, async (pin: number, worldFolder: string) => {
             await this.runExport(pin, worldFolder);
-        }, activeLocal ? writable[sources.findIndex(r => r.source !== 'local-world')] : activeWorldName);
+        }, activeLocal ? onlineChoice : activeWorldName);
         picker.worlds = writable;
         picker.readOnlyLeftOut = readOnly.length > 0;
         picker.open();
