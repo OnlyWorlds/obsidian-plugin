@@ -1,5 +1,6 @@
 import { App, DropdownComponent, Modal, normalizePath, TFile, TFolder } from 'obsidian';
 import { applyMobileModal, suppressAutofocus } from './mobile';
+import { submitsOnEnter } from './enter';
 
 export class WorldSelectionModal extends Modal {
     onChoose: (worldFolder: string) => void;
@@ -54,7 +55,7 @@ export class WorldSelectionModal extends Modal {
 
         // Handle Enter key
         dropdown.selectEl.addEventListener('keydown', (e: KeyboardEvent) => {
-            if (e.key === 'Enter') {
+            if (submitsOnEnter(e)) {
                 e.preventDefault();
                 this.close();
                 this.onChoose(dropdown.getValue());

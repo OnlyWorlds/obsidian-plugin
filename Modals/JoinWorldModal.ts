@@ -1,5 +1,6 @@
 import { App, Modal } from 'obsidian';
 import { applyMobileModal, suppressAutofocus } from './mobile';
+import { submitsOnEnter } from './enter';
 
 /** "Join a world with a link": one field for the link or the bare code. */
 export class JoinLinkModal extends Modal {
@@ -23,7 +24,7 @@ export class JoinLinkModal extends Modal {
             this.onSubmit(v);
         };
         input.addEventListener('keydown', (e: KeyboardEvent) => {
-            if (e.key === 'Enter') {
+            if (submitsOnEnter(e)) {
                 e.preventDefault();
                 submit();
             }

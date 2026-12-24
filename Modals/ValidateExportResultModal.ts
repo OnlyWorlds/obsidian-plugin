@@ -1,4 +1,5 @@
 import { App, Modal } from 'obsidian';
+import { unreadNotesLine } from './unread-notes';
 import { applyMobileModal } from './mobile';
 
 export class ValidateExportResultModal extends Modal {
@@ -33,7 +34,7 @@ export class ValidateExportResultModal extends Modal {
         missingIdErrors: string[], 
         nameMismatchErrors: string[], 
         worldFileErrors: string[]
-    }, elementCount: number, errorCount: number, worldName: string) {
+    }, elementCount: number, errorCount: number, worldName: string, private unread: readonly string[] = []) {
         super(app);
         this.errors = errors;
         this.elementCount = elementCount;
@@ -53,12 +54,14 @@ export class ValidateExportResultModal extends Modal {
         if (this.errorCount > 0) {
             contentEl.createEl('p', { text: `Fix these issues before uploading ${this.worldName}.` });
          } else {
-            contentEl.createEl('p', { text: `No issues detected. ${this.worldName} is ready for upload.` });
+            contentEl.createEl('p', { text: this.unread.length > 0 ? `No errors in the notes that could be read. ${this.worldName} can be uploaded without the others.` : `No issues detected. ${this.worldName} is ready for upload.` });
             // The warning's weight is its styling (the same warning edge the update-format modal uses), not its punctuation.
             const warn = contentEl.createDiv({ cls: 'ow-warning-block' });
             warn.createEl('strong', { text: 'This will overwrite the world stored on onlyworlds.com.' });
         }
     
+        if (this.unread.length > 0) contentEl.createDiv({ cls: 'ow-warning-block', text: unreadNotesLine(this.unread) });
+
         const errorKeys = Object.keys(this.errors) as (keyof typeof this.errors)[];
         errorKeys.forEach(key => {
             const errorList = this.errors[key];

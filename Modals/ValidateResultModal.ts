@@ -1,5 +1,6 @@
 import { App, Modal } from 'obsidian';
 import { applyMobileModal } from './mobile';
+import { unreadNotesLine } from './unread-notes';
 
 export class ValidateResultModal extends Modal {
     private errors: {
@@ -33,7 +34,7 @@ export class ValidateResultModal extends Modal {
         missingIdErrors: string[], 
         nameMismatchErrors: string[], 
         worldFileErrors: string[]
-    }, elementCount: number, errorCount: number, worldName: string, checkedCount?: number) {
+    }, elementCount: number, errorCount: number, worldName: string, checkedCount?: number, private unread: readonly string[] = []) {
         super(app);
         this.errors = errors;
         this.elementCount = elementCount;
@@ -56,10 +57,12 @@ export class ValidateResultModal extends Modal {
         if (this.errorCount > 0) {
             contentEl.createEl('p', { text: `Fix the issues below before uploading ${this.worldName}.` });
         } else if (this.checkedCount > 0) {
-            contentEl.createEl('p', { text: `No issues in what was checked.` });
+            contentEl.createEl('p', { text: this.unread.length > 0 ? 'No errors in the notes that could be read.' : 'No issues in what was checked.' });
         } else {
             contentEl.createEl('p', { text: `Nothing was checked: no element notes found.` });
         }
+
+        if (this.unread.length > 0) contentEl.createDiv({ cls: 'ow-warning-block', text: unreadNotesLine(this.unread) });
 
         const errorKeys = Object.keys(this.errors) as (keyof typeof this.errors)[];
         errorKeys.forEach(key => {

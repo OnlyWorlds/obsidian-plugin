@@ -2,6 +2,7 @@ import { App, Modal, Notice } from 'obsidian';
 import { applyMobileModal, suppressAutofocus } from './mobile';
 import { signedInLabel, type AccountWorld } from '../account/account-api';
 import { renderAccountWorlds } from './AccountWorldList';
+import { submitsOnEnter } from './enter';
 
 export interface WorldDownloadData {
     apiKey: string;
@@ -154,14 +155,14 @@ export class WorldDownloadModal extends Modal {
 
         // Handle Enter key
         keyInput.addEventListener('keydown', (e: KeyboardEvent) => {
-            if (e.key === 'Enter') {
+            if (submitsOnEnter(e)) {
                 e.preventDefault();
                 pinInput.focus();
             }
         });
         
         pinInput.addEventListener('keydown', (e: KeyboardEvent) => {
-            if (e.key === 'Enter') {
+            if (submitsOnEnter(e)) {
                 e.preventDefault();
                 this.validateAndSubmit(keyInput.value, pinInput.value);
             }

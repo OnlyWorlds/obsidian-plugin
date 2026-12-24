@@ -1,5 +1,6 @@
 import { App, Modal } from 'obsidian';
 import { applyMobileModal, suppressAutofocus } from './mobile';
+import { submitsOnEnter } from './enter';
 
 /**
  * A minimal one-line text prompt, for anything that needs a single string.
@@ -28,7 +29,7 @@ export class TextPromptModal extends Modal {
 			this.value = (e.target as HTMLInputElement).value;
 		});
 		input.addEventListener('keydown', (e: KeyboardEvent) => {
-			if (e.key === 'Enter') {
+			if (submitsOnEnter(e)) {
 				e.preventDefault();
 				this.submit();
 			}

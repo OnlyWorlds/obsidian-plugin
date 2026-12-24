@@ -1,4 +1,5 @@
 import { App, Modal } from 'obsidian';
+import { unreadNotesLine } from './unread-notes';
 import { applyMobileModal } from './mobile';
 
 export class ValidateCopyResultModal extends Modal {
@@ -33,7 +34,7 @@ export class ValidateCopyResultModal extends Modal {
         missingIdErrors: string[], 
         nameMismatchErrors: string[], 
         worldFileErrors: string[]
-    }, elementCount: number, errorCount: number, worldName: string) {
+    }, elementCount: number, errorCount: number, worldName: string, private unread: readonly string[] = []) {
         super(app);
         this.errors = errors;
         this.elementCount = elementCount;
@@ -53,9 +54,11 @@ export class ValidateCopyResultModal extends Modal {
         if (this.errorCount > 0) {
             contentEl.createEl('p', { text: `Fix these issues before copying ${this.worldName}.` });
          } else {
-            contentEl.createEl('p', { text: `No issues detected. ${this.worldName} can be copied to clipboard.` });
+            contentEl.createEl('p', { text: this.unread.length > 0 ? `No errors in the notes that could be read. ${this.worldName} can be copied without the others.` : `No issues detected. ${this.worldName} can be copied to clipboard.` });
         }
     
+        if (this.unread.length > 0) contentEl.createDiv({ cls: 'ow-warning-block', text: unreadNotesLine(this.unread) });
+
         const errorKeys = Object.keys(this.errors) as (keyof typeof this.errors)[];
         errorKeys.forEach(key => {
             const errorList = this.errors[key];

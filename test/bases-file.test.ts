@@ -51,19 +51,19 @@ properties:
     displayName: "Name"
   formula.element_type:
     displayName: "Type"
-  supertype:
+  note.supertype:
     displayName: "Supertype"
-  subtype:
+  note.subtype:
     displayName: "Subtype"
-  height:
+  note.height:
     displayName: "Height"
-  species:
+  note.species:
     displayName: "Species"
-  birth_date:
+  note.birth_date:
     displayName: "Birth Date"
-  birthplace:
+  note.birthplace:
     displayName: "Birthplace"
-  author:
+  note.author:
     displayName: "Author"
 views:
   - type: cards

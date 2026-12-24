@@ -142,7 +142,9 @@ export function buildBasesFile(input: BasesFileInput): string {
 	}
 	lines.push("properties:");
 	for (const [key, name] of props) {
-		lines.push(`  ${key}:`);
+		// A note property is keyed `note.<key>` here, as in the views' order; a bare key names nothing and the
+		// column shows the raw key.
+		lines.push(`  ${key.includes(".") ? key : `note.${key}`}:`);
 		lines.push(`    displayName: ${yq(name)}`);
 	}
 
