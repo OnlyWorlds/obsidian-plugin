@@ -5,9 +5,13 @@ import { parseElementPath } from "./element-file";
  * An element note's Properties, without the wall of empty fields: the empty ones and the id sit behind one
  * line ("31 empty fields"), and one press shows them all.
  *
- * Display only. Nothing here writes to the vault: rows get the class `ow-folded` and styles.css hides them. A
- * field that holds something is not folded, and a row the person is in is never hidden (`:focus-within`), so
- * "Add property" and typing into a shown field work as before.
+ * Display only. Nothing here writes to the vault: rows get the class `ow-folded` and styles.css hides them.
+ *
+ * ★ The fold is for reading. Obsidian's property editor moves, selects, deletes and drags by the rows it
+ * holds, hidden or not, so the fold never tries to steer around them: the first key that walks or selects
+ * the rows, a click with a modifier, a drag, or a typed key that a folded row already has, OPENS it, before
+ * Obsidian acts. (A first build stepped the arrows over hidden rows itself: Delete could then remove rows
+ * that were still selected above the fold, and Tab stuck.)
  *
  * The Properties DOM (`.metadata-property[data-property-key]`, `.metadata-add-button`) is not a public API.
  * Every step is guarded: if Obsidian changes it, the selectors match nothing and the panel is untouched.
@@ -18,30 +22,42 @@ const SHOW_CLASS = "ow-show-empty";
 const ROW_CLASS = "ow-folded";
 const TOGGLE_CLASS = "ow-fold-toggle";
 
+/** Keys that walk, select or remove property rows when a row, not a text field, has the focus. */
+const ROW_KEYS = new Set(["Tab", "ArrowUp", "ArrowDown", "Home", "End", "Delete", "Backspace", "j", "k"]);
+
 const isEmpty = (v: unknown): boolean => v === null || v === undefined || v === "" || (Array.isArray(v) && v.length === 0);
 
 /**
- * Which of a panel's rows fold, given their keys and the note's frontmatter. `count` is the empty fields; with
- * none, nothing folds (the id would be hidden with no line to show it).
+ * Which of a panel's rows fold, given their keys and the note's frontmatter. A key folds only when the
+ * frontmatter holds it and every spelling of it (case aside) is empty. `count` is the empty fields; with none,
+ * nothing folds (the id would be hidden with no line to show it).
  */
 export function foldPlan(rowKeys: string[], frontmatter: Record<string, unknown> | null | undefined): { folded: Set<string>; count: number } {
 	const folded = new Set<string>();
 	if (!frontmatter) return { folded, count: 0 };
-	const values = new Map(Object.entries(frontmatter).map(([k, v]) => [k.toLowerCase(), v]));
+	const empty = new Map<string, boolean>();
+	for (const [k, v] of Object.entries(frontmatter)) {
+		const key = k.toLowerCase();
+		empty.set(key, (empty.get(key) ?? true) && isEmpty(v));
+	}
 	for (const raw of rowKeys) {
 		const key = raw.toLowerCase();
-		if (key === "" || key === "name" || key === "id") continue;
-		if (isEmpty(values.get(key))) folded.add(key);
+		if (key === "name" || key === "id") continue;
+		if (empty.get(key) === true) folded.add(key);
 	}
 	const count = folded.size;
 	if (count > 0 && rowKeys.some((k) => k.toLowerCase() === "id")) folded.add("id");
 	return { folded, count };
 }
 
+interface Watch {
+	observer: MutationObserver;
+	listeners: AbortController;
+}
+
 export class FoldEmptyProperties {
-	private observers = new Map<HTMLElement, MutationObserver>();
+	private watched = new Map<HTMLElement, Watch>();
 	private timer: number | null = null;
-	private keyed = new WeakSet<HTMLElement>();
 
 	constructor(private app: App, private plugin: Plugin, private enabled: () => boolean) {}
 
@@ -55,8 +71,9 @@ export class FoldEmptyProperties {
 		this.plugin.register(() => this.teardown());
 	}
 
+	/** A pending refresh is not pushed back by the next event: a long run of changes must not starve it. */
 	refreshSoon(): void {
-		if (this.timer !== null) window.clearTimeout(this.timer);
+		if (this.timer !== null) return;
 		this.timer = window.setTimeout(() => {
 			this.timer = null;
 			this.refresh();
@@ -72,64 +89,82 @@ export class FoldEmptyProperties {
 				const file = view.file;
 				const element = this.enabled() && file && parseElementPath(file.path);
 				for (const panel of Array.from(view.containerEl.querySelectorAll<HTMLElement>(".metadata-container"))) {
-					if (!element || !file) {
+					// An embedded note's panel is another note's, not this view's.
+					if (panel.closest(".markdown-embed")) continue;
+					if (!element) {
 						this.clear(panel);
 						continue;
 					}
 					live.add(panel);
-					this.keys(panel);
-					// The same panel serves the next note of the tab: it starts folded.
-					if (panel.getAttribute("data-ow-fold") !== file.path) {
-						panel.setAttribute("data-ow-fold", file.path);
-						panel.classList.remove(SHOW_CLASS);
-					}
-					this.mark(panel, file);
-					this.observe(panel, file);
+					this.watch(panel, view);
+					this.mark(panel, view.file);
 				}
 			}
-			for (const [panel, obs] of this.observers) {
-				if (!live.has(panel) || !panel.isConnected) {
-					obs.disconnect();
-					this.observers.delete(panel);
-				}
+			for (const panel of Array.from(this.watched.keys())) {
+				if (!live.has(panel) || !panel.isConnected) this.unwatch(panel);
 			}
 		} catch (e) {
 			console.warn("OnlyWorlds: folding empty fields skipped", e);
 		}
 	}
 
-	/**
-	 * The arrow keys walk the rows, and a folded row cannot take the focus: without this they stop dead above the
-	 * first one. From a focused row, step over the folded ones; otherwise Obsidian's own handling runs.
-	 */
-	private keys(panel: HTMLElement): void {
-		if (this.keyed.has(panel)) return;
-		this.keyed.add(panel);
-		this.plugin.registerDomEvent(panel, "keydown", (e: KeyboardEvent) => {
-			const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
-			const at = e.target as HTMLElement;
-			if (!step || !panel.classList.contains(FOLD_CLASS)) return;
-			const rows = Array.from(panel.querySelectorAll<HTMLElement>(".metadata-property"));
-			// "Add property" stands below the rows: coming up from it starts past the last one.
-			const fromAdd = step === -1 && !!at.classList?.contains("metadata-add-button");
-			const from = fromAdd ? rows.length : rows.indexOf(at);
-			if (from < 0) return;
-			let to = from + step;
-			while (rows[to] && rows[to].getClientRects().length === 0) to += step;
-			if (to === from + step) return;
-			e.preventDefault();
-			e.stopPropagation();
-			(rows[to] ?? (step === 1 ? panel.querySelector<HTMLElement>(".metadata-add-button") : null))?.focus();
-		}, { capture: true });
+	private watch(panel: HTMLElement, view: MarkdownView): void {
+		if (this.watched.has(panel)) return;
+		// The file is read at each call: a tab that opens another note keeps its panel.
+		const observer = new MutationObserver(() => this.mark(panel, view.file));
+		observer.observe(panel, { childList: true, subtree: true });
+		const listeners = new AbortController();
+		const on = <K extends keyof HTMLElementEventMap>(type: K, fn: (e: HTMLElementEventMap[K]) => void) =>
+			panel.addEventListener(type, fn, { capture: true, signal: listeners.signal });
+		on("keydown", (e) => this.onKey(panel, e));
+		on("mousedown", (e) => {
+			if (e.shiftKey || e.ctrlKey || e.metaKey) this.open(panel);
+		});
+		on("dragstart", () => this.open(panel));
+		on("input", (e) => {
+			const at = e.target as HTMLInputElement;
+			// "Add property" naming a key a folded row has: Obsidian points at that row, so it must show.
+			if (at.classList?.contains("metadata-property-key-input")) {
+				const typed = at.value.trim().toLowerCase();
+				const taken = Array.from(panel.querySelectorAll<HTMLElement>(`.${ROW_CLASS}`)).some((r) => r.getAttribute("data-property-key")?.toLowerCase() === typed);
+				if (taken) this.open(panel);
+				return;
+			}
+			// A value being typed: its row is no longer empty, whatever the cache still says.
+			at.closest?.(`.${ROW_CLASS}`)?.classList.remove(ROW_CLASS);
+		});
+		this.watched.set(panel, { observer, listeners });
+	}
+
+	private onKey(panel: HTMLElement, e: KeyboardEvent): void {
+		const at = e.target as HTMLElement;
+		if (at.classList?.contains(TOGGLE_CLASS)) return;
+		const typing = !!at.matches?.("input, textarea, [contenteditable='true']");
+		const walks = typing ? e.key === "Tab" : ROW_KEYS.has(e.key) || e.ctrlKey || e.metaKey;
+		if (walks && e.key !== "Control" && e.key !== "Meta") this.open(panel);
+	}
+
+	private open(panel: HTMLElement): void {
+		if (!panel.classList.contains(FOLD_CLASS) || panel.classList.contains(SHOW_CLASS)) return;
+		panel.classList.add(SHOW_CLASS);
+		const toggle = panel.querySelector<HTMLElement>(`.${TOGGLE_CLASS}`);
+		if (toggle) this.label(panel, toggle);
 	}
 
 	/** Idempotent: it writes only what differs, so the observer it runs under settles. */
-	private mark(panel: HTMLElement, file: TFile): void {
+	private mark(panel: HTMLElement, file: TFile | null): void {
+		if (!file || !parseElementPath(file.path)) return;
+		// The same panel serves the next note of the tab: it starts folded.
+		if (panel.getAttribute("data-ow-fold") !== file.path) {
+			panel.setAttribute("data-ow-fold", file.path);
+			panel.classList.remove(SHOW_CLASS);
+		}
 		const rows = Array.from(panel.querySelectorAll<HTMLElement>(".metadata-property[data-property-key]"));
 		const keys = rows.map((r) => r.getAttribute("data-property-key") ?? "");
 		const { folded, count } = foldPlan(keys, this.app.metadataCache.getFileCache(file)?.frontmatter);
 		rows.forEach((row, i) => {
-			const fold = folded.has(keys[i].toLowerCase());
+			const key = keys[i].toLowerCase();
+			const fold = folded.has(key) && (key === "id" || !shows(row));
 			if (row.classList.contains(ROW_CLASS) !== fold) row.classList.toggle(ROW_CLASS, fold);
 		});
 		const addButton = panel.querySelector<HTMLElement>(".metadata-add-button");
@@ -161,16 +196,16 @@ export class FoldEmptyProperties {
 		toggle.setAttribute("aria-expanded", String(open));
 	}
 
-	private observe(panel: HTMLElement, file: TFile): void {
-		this.observers.get(panel)?.disconnect();
-		const obs = new MutationObserver(() => this.mark(panel, file));
-		obs.observe(panel, { childList: true, subtree: true });
-		this.observers.set(panel, obs);
+	private unwatch(panel: HTMLElement): void {
+		const w = this.watched.get(panel);
+		if (!w) return;
+		w.observer.disconnect();
+		w.listeners.abort();
+		this.watched.delete(panel);
 	}
 
 	private clear(panel: HTMLElement): void {
-		this.observers.get(panel)?.disconnect();
-		this.observers.delete(panel);
+		this.unwatch(panel);
 		panel.querySelector(`.${TOGGLE_CLASS}`)?.remove();
 		panel.classList.remove(FOLD_CLASS, SHOW_CLASS);
 		panel.removeAttribute("data-ow-fold");
@@ -183,7 +218,16 @@ export class FoldEmptyProperties {
 			if (!(leaf.view instanceof MarkdownView)) continue;
 			for (const panel of Array.from(leaf.view.containerEl.querySelectorAll<HTMLElement>(".metadata-container"))) this.clear(panel);
 		}
-		for (const obs of this.observers.values()) obs.disconnect();
-		this.observers.clear();
+		for (const panel of Array.from(this.watched.keys())) this.unwatch(panel);
 	}
+}
+
+/** Whether the panel itself already shows a value in this row, ahead of the cache. */
+function shows(row: HTMLElement): boolean {
+	const cell = row.querySelector<HTMLElement>(".metadata-property-value");
+	if (!cell) return false;
+	if (cell.querySelector(".multi-select-pill, input[type='checkbox']:checked")) return true;
+	const field = cell.querySelector<HTMLInputElement>("input:not([type='checkbox']), textarea");
+	if (field?.value) return true;
+	return !!cell.querySelector<HTMLElement>(".metadata-input-longtext")?.textContent?.trim();
 }
