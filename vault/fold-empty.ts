@@ -122,7 +122,8 @@ export class FoldEmptyProperties {
 		on("keydown", (e) => this.onKey(panel, e));
 		// `click`, not `mousedown`: opening on the press would move a link out from under a Ctrl+click.
 		on("click", (e) => {
-			if (e.shiftKey) this.open(panel);
+			// Not on the fold line itself: its own click would close what this opened.
+			if (e.shiftKey && !(e.target as HTMLElement).classList?.contains(TOGGLE_CLASS)) this.open(panel);
 		});
 		on("focusin", (e) => {
 			(e.target as HTMLElement).closest?.(".metadata-property")?.setAttribute(USED_ATTR, "");
