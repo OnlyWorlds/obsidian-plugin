@@ -703,8 +703,13 @@ hr.ow-divider {
 	font-size: var(--font-ui-medium);
 }
 
+/* Four lines and a half: the cut line at the bottom says that more follows (a box ending on a whole sentence did not). */
 .ow-mobile-modal .ow-copy-text {
-	max-height: 14vh;
+	box-sizing: border-box;
+	line-height: 1.4;
+	padding: 0.5em;
+	border: 1px solid var(--background-modifier-border);
+	max-height: calc(0.5em + 6.3em + 2px);
 	margin: 0 0 0.4em;
 }
 
