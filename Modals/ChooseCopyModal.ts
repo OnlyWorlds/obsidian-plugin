@@ -32,10 +32,10 @@ export class ChooseCopyModal extends Modal {
         const { contentEl } = this;
         const { note, key, property, section } = this.copies;
         contentEl.empty();
-        contentEl.createEl('h2', { text: `Which ${key} should ${note} keep?` });
+        contentEl.createEl('h2', { text: `Which ${key} should ${note} keep?`, cls: 'ow-copy-title' });
         contentEl.createEl('p', { text: 'The note holds this field twice, with different text. The one you do not keep is removed. The whole note is copied to Kept edits/ first.' });
         const show = (title: string, text: string) => {
-            contentEl.createEl('h3', { text: title });
+            contentEl.createEl('h3', { text: title, cls: 'ow-copy-head' });
             contentEl.createEl('pre', { text: text === '' ? '(empty)' : text, cls: 'ow-copy-text' });
         };
         show('In the section', section);
@@ -50,7 +50,7 @@ export class ChooseCopyModal extends Modal {
         });
         // Obsidian focuses the first button of an opened dialog, so a stray Enter (the one that ran the command, a person
         // still typing) would pick a copy: the focus goes to Cancel, after Obsidian's own.
-        if (typeof window !== 'undefined') window.setTimeout(() => cancel?.focus(), 0);
+        if (typeof window !== 'undefined') window.setTimeout(() => cancel?.focus({ preventScroll: true }), 0);
         applyMobileModal(this);
     }
 

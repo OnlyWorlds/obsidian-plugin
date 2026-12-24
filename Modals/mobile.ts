@@ -88,6 +88,7 @@ function addKeyboardDismissal(modal: Modal): void {
 function promoteButtonRowToFooter(modal: Modal): void {
 	const content = modal.contentEl;
 	const children = Array.from(content.children) as HTMLElement[];
+	for (const child of children) if (isButtonSetting(child)) child.addClass('ow-button-setting');
 	const run = findFooterRun(children.map(describeRow));
 	if (!run) return;
 
@@ -99,14 +100,25 @@ function promoteButtonRowToFooter(modal: Modal): void {
 	for (let i = start; i <= end; i++) footer.appendChild(children[i]);
 }
 
+/** An Obsidian `Setting` with no name and no description, holding buttons. */
+function isButtonSetting(el: HTMLElement): boolean {
+	const info = el.matches('.setting-item') ? el.querySelector('.setting-item-info') : null;
+	return !!info && !info.textContent?.trim() && !!el.querySelector('button');
+}
+
 function describeRow(el: HTMLElement): RowShape {
 	const buttons = el.querySelectorAll('button').length;
+	// A button row's own wrappers are not content. Counted, they outnumbered two or three buttons, so such a row was
+	// never lifted and ran off a small phone's screen.
+	const scaffold = isButtonSetting(el)
+		? '.setting-item-info, .setting-item-name, .setting-item-description, .setting-item-control'
+		: null;
 	return {
 		isButton: el.instanceOf(HTMLButtonElement),
 		buttons,
 		inputs: el.querySelectorAll('input, textarea, select').length,
 		otherContent: Array.from(el.querySelectorAll('*')).filter(
-			(n) => !n.instanceOf(HTMLButtonElement) && !n.closest('button')
+			(n) => !n.instanceOf(HTMLButtonElement) && !n.closest('button') && !(scaffold && n.matches(scaffold))
 		).length,
 	};
 }

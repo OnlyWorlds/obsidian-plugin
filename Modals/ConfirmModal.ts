@@ -21,7 +21,6 @@ export class ConfirmModal extends Modal {
     }
 
     onOpen() {
-        applyMobileModal(this);
         const { contentEl } = this;
         contentEl.empty();
         contentEl.createEl('h2', { text: this.title });
@@ -29,6 +28,7 @@ export class ConfirmModal extends Modal {
         new Setting(contentEl)
             .addButton((b) => b.setButtonText(this.yesText).setCta().onClick(() => this.choose(true)))
             .addButton((b) => b.setButtonText(this.noText).onClick(() => this.choose(false)));
+        applyMobileModal(this); // after the content: the button row has to exist to be lifted
     }
 
     /** Settle the choice once, and close. */

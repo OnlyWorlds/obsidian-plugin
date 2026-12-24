@@ -142,6 +142,35 @@
     white-space: normal;
 }
 
+/* A button row made as an Obsidian Setting, lifted into the footer: the empty name column gives way, the buttons wrap. */
+.ow-mobile-modal .ow-mobile-modal-footer .ow-button-setting {
+    width: 100%;
+    border: none;
+    padding: 0;
+}
+
+/* Obsidian makes a phone's Setting buttons full width; here they share a row when they fit. */
+.is-phone .ow-mobile-modal .ow-button-setting .setting-item-control button:not(.clickable-icon) {
+    width: auto;
+    flex: 1 1 auto;
+}
+
+.ow-mobile-modal .ow-button-setting .setting-item-info {
+    display: none;
+}
+
+.ow-mobile-modal .ow-button-setting .setting-item-control {
+    display: flex;
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+/* Manage fields: its two notes were squeezed to nothing by the phone's column layout. */
+.ow-mobile-modal .modal-content > p {
+    flex-shrink: 0;
+}
+
 /* A button row that is not the footer: only the last run is lifted, so with
    "Or take a local world online" below it, Create world's own row stayed a
    desktop row and its third button ran off a phone's screen. */
@@ -657,9 +686,36 @@ hr.ow-divider {
 /* The two copies of a doubled field (ChooseCopyModal): whole, wrapped, scrolled when long, and selectable. */
 .ow-copy-text {
 	white-space: pre-wrap;
+	/* The phone's dialog is a flex column: without this the two copies are squeezed to nothing on a small screen. */
+	flex-shrink: 0;
 	max-height: 20vh;
 	overflow: auto;
 	user-select: text;
+}
+
+/* A phone: tighter, so that the buttons are in view under two copies. */
+.is-phone .ow-mobile-modal .ow-copy-title,
+.is-phone .ow-mobile-modal .ow-copy-head {
+	margin: 0.4em 0 0.2em;
+}
+
+.is-phone .ow-mobile-modal .ow-copy-head {
+	font-size: var(--font-ui-medium);
+}
+
+/* Four lines and a half: the cut line at the bottom says that more follows (a box ending on a whole sentence did not). */
+.is-phone .ow-mobile-modal .ow-copy-text {
+	box-sizing: border-box;
+	line-height: 1.4;
+	padding: 0.5em;
+	border: 1px solid var(--background-modifier-border);
+	max-height: calc(0.5em + 6.3em + 2px);
+	margin: 0 0 0.4em;
+}
+
+/* A key may be 42 characters with no space in it. */
+.ow-copy-title {
+	overflow-wrap: anywhere;
 }
 
 /* The OnlyWorlds mark beside an element note's title (Listeners/WaymarkMark.ts): its span follows the inline title and is
