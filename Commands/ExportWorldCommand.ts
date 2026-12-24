@@ -122,8 +122,21 @@ export class ExportWorldCommand {
             return;
         }
 
+        // A vault whose writable worlds are all kept only in the vault has
+        // nothing online: say how to take one online before any PIN is asked
+        // (such a person has none). A local world picked beside online ones is
+        // answered the same way in runExport.
+        const sources = await Promise.all(writable.map(w => resolveWorldKey(this.app, w, this.plugin?.settings.apiKey)));
+        if (sources.length > 0 && sources.every(r => r.source === 'local-world')) {
+            new Notice(LOCAL_WORLD_SYNC_MESSAGE, 12000);
+            return;
+        }
+
         // If a PIN is cached/persisted AND we have an active world, skip the picker.
-        const cachedPin = this.plugin ? await this.plugin.pinCache.get() : null;
+        // A local-only active world has nothing to upload: the picker, on an
+        // online one, and no PIN asked before it (the picker asks its own).
+        const activeLocal = sources[writable.indexOf(activeWorldName)]?.source === 'local-world';
+        const cachedPin = this.plugin && !activeLocal ? await this.plugin.pinCache.get() : null;
         if (cachedPin && activeWorldName) {
             const pinNum = parseInt(cachedPin, 10);
             if (!isNaN(pinNum)) {
@@ -132,9 +145,13 @@ export class ExportWorldCommand {
             }
         }
 
+        // A world with its own key before one that would borrow the settings key.
+        const own = sources.findIndex(r => r.source === 'world-file');
+        const onlineChoice = writable[own >= 0 ? own : sources.findIndex(r => r.source !== 'local-world')];
+
         const picker = new WorldPinSelectionModal(this.app, async (pin: number, worldFolder: string) => {
             await this.runExport(pin, worldFolder);
-        }, activeWorldName);
+        }, activeLocal ? onlineChoice : activeWorldName);
         picker.worlds = writable;
         picker.readOnlyLeftOut = readOnly.length > 0;
         picker.open();
@@ -168,6 +185,11 @@ export class ExportWorldCommand {
     }
 
     private async runExport(pin: number, worldFolder: string): Promise<void> {
+        // Before the preview, which says it will overwrite a world on onlyworlds.com.
+        if ((await resolveWorldKey(this.app, worldFolder, this.plugin?.settings.apiKey)).source === 'local-world') {
+            new Notice(LOCAL_WORLD_SYNC_MESSAGE, 12000);
+            return;
+        }
         const validator = new ValidateWorldCommand(this.app, this.manifest, this.worldService, false);
         await validator.execute(worldFolder);
 

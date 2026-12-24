@@ -134,11 +134,20 @@
 /* Touch targets: Apple's guidance is 44px, and these are the buttons the user
    could not reach. `flex: 1 1 auto` with wrapping means three buttons share a
    row when they fit and stack when they do not. */
-.ow-mobile-modal .ow-mobile-modal-footer button {
+.ow-mobile-modal .ow-mobile-modal-footer button,
+.ow-mobile-modal .ow-button-row button {
     min-height: 44px;
     flex: 1 1 auto;
     margin-left: 0 !important;
     white-space: normal;
+}
+
+/* A button row that is not the footer: only the last run is lifted, so with
+   "Or take a local world online" below it, Create world's own row stayed a
+   desktop row and its third button ran off a phone's screen. */
+.ow-mobile-modal .ow-button-row {
+    flex-wrap: wrap;
+    gap: 8px;
 }
 
 /* Full-width inputs. 16px is the threshold below which iOS Safari zooms the
