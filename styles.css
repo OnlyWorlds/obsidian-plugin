@@ -693,6 +693,21 @@ hr.ow-divider {
 	user-select: text;
 }
 
+/* A phone: tighter, so that the buttons are in view under two copies. */
+.ow-mobile-modal .ow-copy-title,
+.ow-mobile-modal .ow-copy-head {
+	margin: 0.4em 0 0.2em;
+}
+
+.ow-mobile-modal .ow-copy-head {
+	font-size: var(--font-ui-medium);
+}
+
+.ow-mobile-modal .ow-copy-text {
+	max-height: 14vh;
+	margin: 0 0 0.4em;
+}
+
 /* A key may be 42 characters with no space in it. */
 .ow-copy-title {
 	overflow-wrap: anywhere;
