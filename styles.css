@@ -1159,3 +1159,35 @@ body:not(.show-inline-title) .ow-mark-host {
   }
 }
 /* ---- @onlyworlds/sdk waymark.css: end ---- */
+
+/* Empty fields of an element note behind one line (vault/fold-empty.ts). A row the person is in stays. */
+.metadata-container.ow-fold:not(.ow-show-empty) .metadata-property.ow-folded:not(:focus-within) {
+    display: none;
+}
+
+/* Named under the panel so it outranks Obsidian's own button style. */
+.metadata-container button.ow-fold-toggle {
+    display: flex;
+    justify-content: flex-start;
+    width: fit-content;
+    margin: 4px 0;
+    padding: 4px 6px;
+    background: transparent;
+    box-shadow: none;
+    border: none;
+    color: var(--text-muted);
+    font-size: var(--metadata-label-font-size, var(--font-ui-small));
+    cursor: pointer;
+}
+
+.metadata-container button.ow-fold-toggle:hover {
+    color: var(--text-normal);
+}
+
+.metadata-container button.ow-fold-toggle:focus-visible {
+    box-shadow: 0 0 0 2px var(--background-modifier-border-focus);
+}
+
+.is-mobile .metadata-container button.ow-fold-toggle {
+    min-height: 40px;
+}

@@ -32,6 +32,7 @@ import { AutoSyncEngine } from './sync/auto-sync';
 import { SyncRibbon } from './sync/ribbon';
 import { SyncStatusBar } from './sync/status-bar';
 import { UnitDisplay } from './vault/unit-display';
+import { FoldEmptyProperties } from './vault/fold-empty';
 import { openSignIn, registerAccountCommands } from './account/sign-in';
 import { registerWaymarkCommands } from './Commands/WaymarkCommands';
 import { WaymarkMark } from './Listeners/WaymarkMark';
@@ -50,6 +51,7 @@ export default class OnlyWorldsPlugin extends Plugin {
     statusBar: SyncStatusBar | null = null;
     ribbon: SyncRibbon | null = null;
     autoSync: AutoSyncEngine | null = null;
+    foldEmpty?: FoldEmptyProperties;
     waymarkMark: WaymarkMark | null = null;
       async onload(): Promise<void> {
 
@@ -70,6 +72,9 @@ export default class OnlyWorldsPlugin extends Plugin {
 
         // World units beside unit-bearing numbers in Properties (display only).
         new UnitDisplay(this.app, this).register();
+        // The empty fields of an element note behind one line (display only).
+        this.foldEmpty = new FoldEmptyProperties(this.app, this, () => this.settings.foldEmptyFields);
+        this.foldEmpty.register();
 
         this.worldService = new WorldService(this.app);
         this.registerHandlebarsHelpers();

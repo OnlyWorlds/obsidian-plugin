@@ -127,6 +127,12 @@ export interface OnlyWorldsPluginSettings {
 	 */
 	showWaymark: boolean;
 
+	/**
+	 * An element note's empty properties and its id are folded behind one line in the Properties panel
+	 * (vault/fold-empty.ts). Display only.
+	 */
+	foldEmptyFields: boolean;
+
 }
 
 export const DEFAULT_SETTINGS: OnlyWorldsPluginSettings = {
@@ -159,4 +165,5 @@ export const DEFAULT_SETTINGS: OnlyWorldsPluginSettings = {
 	basesIntroShown: false,
 	canvasIncomingLinks: true,
 	showWaymark: true,
+	foldEmptyFields: true,
 };
