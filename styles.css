@@ -694,17 +694,17 @@ hr.ow-divider {
 }
 
 /* A phone: tighter, so that the buttons are in view under two copies. */
-.ow-mobile-modal .ow-copy-title,
-.ow-mobile-modal .ow-copy-head {
+.is-phone .ow-mobile-modal .ow-copy-title,
+.is-phone .ow-mobile-modal .ow-copy-head {
 	margin: 0.4em 0 0.2em;
 }
 
-.ow-mobile-modal .ow-copy-head {
+.is-phone .ow-mobile-modal .ow-copy-head {
 	font-size: var(--font-ui-medium);
 }
 
 /* Four lines and a half: the cut line at the bottom says that more follows (a box ending on a whole sentence did not). */
-.ow-mobile-modal .ow-copy-text {
+.is-phone .ow-mobile-modal .ow-copy-text {
 	box-sizing: border-box;
 	line-height: 1.4;
 	padding: 0.5em;
