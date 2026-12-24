@@ -2,6 +2,7 @@ import { App, DropdownComponent, Modal, normalizePath, Notice, TFile, TFolder } 
 import { applyMobileModal, suppressAutofocus } from './mobile';
 import { Category } from '../enums';
 import { WorldService } from '../Scripts/WorldService';
+import { submitsOnEnter } from './enter';
 
 export class CreateElementModal extends Modal {
     private onSubmit: (worldName: string, category: string, elementName: string) => void;
@@ -100,7 +101,7 @@ export class CreateElementModal extends Modal {
 
         // Handle Enter key in category input
         categoryInput.addEventListener('keydown', (e: KeyboardEvent) => {
-            if (e.key === 'Enter') {
+            if (submitsOnEnter(e)) {
                 e.preventDefault();
                 const selectedCategory = this.validateCategory(categoryInput.value, categories, dataListEl);
                 if (selectedCategory) {
@@ -120,7 +121,7 @@ export class CreateElementModal extends Modal {
 
         // Handle Enter key in name input
         nameInput.addEventListener('keydown', (e: KeyboardEvent) => {
-            if (e.key === 'Enter') {
+            if (submitsOnEnter(e)) {
                 // Consumed: the modal closes on it, and an unconsumed Enter was typed into the note
                 // behind, above its frontmatter (3.38.1).
                 e.preventDefault();

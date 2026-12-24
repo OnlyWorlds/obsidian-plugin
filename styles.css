@@ -474,6 +474,12 @@ select.ow-field-input.ow-field-tight {
     margin-bottom: 10px;
 }
 
+/* Obsidian measures a dropdown with a hidden copy laid beside it. Beside a full-width one the copy sits past the
+   dialog's edge and the dialog scrolls sideways. */
+select.ow-field-input ~ select.is-measuring {
+    left: 0;
+}
+
 .ow-full-width {
     width: 100%;
 }

@@ -2,6 +2,7 @@ import { App, Modal, Notice, TFolder, normalizePath } from 'obsidian';
 import { applyMobileModal, suppressAutofocus } from './mobile';
 import { classifyWorldKey, worldFileApiKey } from '../vault/world-key';
 import { CREATE_SIGN_IN_BELOW, CREATE_SIGN_IN_FIRST, signedInLabel } from '../account/account-api';
+import { submitsOnEnter } from './enter';
 
 export interface WorldCreationData {
     name: string;
@@ -150,14 +151,14 @@ export class CreateWorldModal extends Modal {
 
         // Handle Enter key press
         nameInput.addEventListener('keydown', (e: KeyboardEvent) => {
-            if (e.key === 'Enter') {
+            if (submitsOnEnter(e)) {
                 e.preventDefault();
                 if (this.account) pinInput.focus();
             }
         });
 
         pinInput.addEventListener('keydown', (e: KeyboardEvent) => {
-            if (e.key === 'Enter') {
+            if (submitsOnEnter(e)) {
                 e.preventDefault();
                 this.validateAndSubmit(nameInput.value, pinInput.value);
             }

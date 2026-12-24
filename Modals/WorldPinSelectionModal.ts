@@ -1,6 +1,7 @@
 import { App, DropdownComponent, Modal, normalizePath, Notice, TFile, TFolder } from 'obsidian';
 import { applyMobileModal, suppressAutofocus } from './mobile';
 import { READ_ONLY_WORLDS_NOT_LISTED } from '../vault/world-key';
+import { submitsOnEnter } from './enter';
 
 export class WorldPinSelectionModal extends Modal {
     onChoose: (pin: number, worldFolder: string) => void;
@@ -83,7 +84,7 @@ export class WorldPinSelectionModal extends Modal {
 
         // Handle Enter key
         input.addEventListener('keydown', (e: KeyboardEvent) => {
-            if (e.key === 'Enter') {
+            if (submitsOnEnter(e)) {
                 e.preventDefault();
                 this.validateAndSubmit(input.value, dropdown.getValue());
             }

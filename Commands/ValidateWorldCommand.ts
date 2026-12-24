@@ -2,7 +2,7 @@ import { ValidateResultModal } from '../Modals/ValidateResultModal';
 import { App, normalizePath, Notice, PluginManifest, TFolder } from 'obsidian';
 import { WorldService, sanitizeFileName } from '../Scripts/WorldService';
 import { isSpanFormat, parseRawFrontmatterScalars } from '../vault/element-transform';
-import { elementNoteType, ownFrontmatterId, parseRawFrontmatter, unparsedNoteRefusal } from '../vault/element-file';
+import { damagedFrontmatter, elementNoteType, ownFrontmatterId, parseRawFrontmatter, unparsedNoteRefusal } from '../vault/element-file';
 import { mayBeElementNote, typeOfPlace } from '../vault/category-folder';
 import { isStubNote } from '../sync/hidden-on-server';
 
@@ -41,12 +41,13 @@ export class ValidateWorldCommand {
 
     /** The frontmatter checks: `id` present and UUID-shaped; `name` matching the
      *  file (the name as the writer files it, a numbered twin allowed). */
-    validateFrontmatterElement(category: string, fileName: string, content: string) {
+    validateFrontmatterElement(category: string, fileName: string, content: string, path?: string) {
         this.checkedCount++;
         const displayName = fileName.replace(/\.md$/, '');
         if (unparsedNoteRefusal(displayName, content, 'sent')) {
             // Named only: its id and name cannot be judged from a block that does not parse, and nothing sends it.
-            this.unreadProperties.push(`(${category}) ${displayName}`);
+            // Outside Elements/ by path: it may share its name with a healthy note that is sent.
+            this.unreadProperties.push(`(${category}) ${path && !path.includes('/Elements/') ? path : displayName}`);
             return;
         }
         // Read as the YAML reader reads them (a quoted key, a comment after the value), as Copy and Upload collect.
@@ -98,7 +99,7 @@ export class ValidateWorldCommand {
         for (const file of this.app.vault.getMarkdownFiles()) {
             if (!mayBeElementNote(file.path, worldFolderName)) continue;
             const content = await this.app.vault.read(file);
-            const found = elementNoteType(file.path, parseRawFrontmatter(content.replace(/^\s+/, '')) ?? parseRawFrontmatterScalars(content, ['id', 'type']));
+            const found = elementNoteType(file.path, damagedFrontmatter(content));
             if (!found) continue;
             // In a type folder with no id at all (no front matter id, and not a note in the old span format, whose id is in its text): the person's own note, named and left.
             const framed = /^\s*---/.test(content);
@@ -107,7 +108,7 @@ export class ValidateWorldCommand {
                 continue;
             }
             this.elementCount++;
-            this.validateElement(found.category, file.name, content);
+            this.validateElement(found.category, file.name, content, file.path);
         }
         if (this.manualTrigger && this.unreadProperties.length > 0) {
             const shown = this.unreadProperties.slice(0, 5).join(', ');
@@ -123,7 +124,7 @@ export class ValidateWorldCommand {
 
 
         if (this.manualTrigger) {
-            new ValidateResultModal(this.app, this.errors, this.elementCount, this.errorCount, worldFolderName, this.checkedCount).open();
+            new ValidateResultModal(this.app, this.errors, this.elementCount, this.errorCount, worldFolderName, this.checkedCount, this.unreadProperties).open();
         }
     }
     
@@ -140,14 +141,14 @@ export class ValidateWorldCommand {
         return true;
     }
     
-    validateElement(category: string, fileName: string, content: string) {
+    validateElement(category: string, fileName: string, content: string, path?: string) {
         // A frontmatter note (every note the plugin writes since 3.0.0) gets the
         // two checks that hold in that format: an id, and a name that matches the
         // file. Number and link rules below read the legacy <span> format only.
         // Until 3.3.2 these notes were skipped and still counted, so "No issues"
         // was said over a world nobody had checked.
         if (/^\s*---/.test(content)) {
-            this.validateFrontmatterElement(category, fileName, content);
+            this.validateFrontmatterElement(category, fileName, content, path);
             return;
         }
         this.checkedCount++;

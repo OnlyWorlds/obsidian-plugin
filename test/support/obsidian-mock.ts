@@ -131,7 +131,7 @@ export class Setting {
 	addText(): this { return this; }
 	addToggle(): this { return this; }
 }
-export const Platform = { isMobile: false, isDesktop: true };
+export const Platform = { isMobile: false, isDesktop: true, isAndroidApp: false };
 /** A dropdown that records its options; its select is a child of the container when the container can make one. */
 export class DropdownComponent {
 	selectEl: { addClass(c: string): void; style: Record<string, string> };

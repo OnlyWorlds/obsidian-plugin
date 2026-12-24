@@ -2,6 +2,7 @@ import { App, Modal, Notice } from 'obsidian';
 import { applyMobileModal, suppressAutofocus } from './mobile';
 import { tokenStorageNote, signIn, signedInLabel } from '../account/account-api';
 import { SIGN_IN_WAITING, beginBrowserSignIn, completeFromUrl, waitForSchemeReturn, type BrowserSignInEnv } from '../account/browser-sign-in';
+import { submitsOnEnter } from './enter';
 
 /** Account settings on onlyworlds.com; a signed-out visitor goes through the login page and back. */
 export const ACCOUNT_SETTINGS_URL = 'https://www.onlyworlds.com/account/settings';
@@ -91,7 +92,7 @@ export class SignInModal extends Modal {
         };
         submit.addEventListener('click', go);
         tokenInput.addEventListener('keydown', (evt: KeyboardEvent) => {
-            if (evt.key === 'Enter') {
+            if (submitsOnEnter(evt)) {
                 evt.preventDefault();
                 go();
             }

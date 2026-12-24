@@ -81,3 +81,22 @@ test("past three, the rest are counted", async () => {
 	});
 	assert.match(said(r), /This key may not change 4 elements, not updated: [A-Za-z]+, [A-Za-z]+, [A-Za-z]+ \+1 more/, said(r));
 });
+
+test("★ an edited note is among the three names, first, and the console gives each its type", async () => {
+	const ids = [A, B, P, Q];
+	const names = ["Akragas", "Gela", "Himera", "Selinus"];
+	const notes = Object.fromEntries(ids.map((id, i) => [`Location/${names[i]}.md`, note(id, names[i])]));
+	// Selinus was pulled with more than it holds now; the others are as pulled.
+	const seqs = Object.fromEntries(ids.flatMap((id, i) => [[id, 4], [markKey(id), noteMark(i === 3 ? note(id, names[i], "", "A city.\n\nMy own words.") : note(id, names[i]))]]));
+	const warned: string[] = [];
+	const warn = console.warn;
+	console.warn = (...a: unknown[]) => { warned.push(a.map(String).join(" ")); };
+	let r: { notices: string[] };
+	try {
+		r = await harnessUpload({ notes, changes: ids.map((id, i) => up(id, names[i])), seqs, notAuthor: ids });
+	} finally {
+		console.warn = warn;
+	}
+	assert.match(said(r), /not updated: Selinus, [A-Za-z]+, [A-Za-z]+ \+1 more/, said(r));
+	assert.match(warned.join("\n"), /\nlocation "Selinus" \(changed since the last pull or save\)\nlocation "[A-Za-z]+"\n/);
+});

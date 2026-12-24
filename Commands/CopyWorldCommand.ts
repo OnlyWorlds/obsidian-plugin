@@ -52,7 +52,7 @@ export class CopyWorldCommand {
         const validator = new ValidateWorldCommand(this.app, this.manifest, this.worldService, false);
         await validator.execute(worldFolder); 
 
-        const validationModal = new ValidateCopyResultModal(this.app, validator.errors, validator.elementCount, validator.errorCount, worldFolder);
+        const validationModal = new ValidateCopyResultModal(this.app, validator.errors, validator.elementCount, validator.errorCount, worldFolder, validator.unreadProperties);
         validationModal.setExportCallback(async () => {
             if (validator.errorCount === 0) {
                 await this.copyWorldData(worldFolder); // Only copy data if there are no errors
@@ -172,12 +172,19 @@ export class CopyWorldCommand {
         // profile); every other note is the person's own and is not copied.
         // Each note is read once, and everything below is decided from those
         // bytes: never the metadata cache, never a second read.
-        const { notes: elementNotes, unreadable } = await worldElementNotesFromBytes(this.app, worldName);
+        const { notes: elementNotes, unreadable, damaged } = await worldElementNotesFromBytes(this.app, worldName);
         // A note that could not be read stops the copy: its id is unknown, so no
         // duplicate count over the rest can be shown whole. Nothing is copied.
         if (unreadable.length > 0) {
             new Notice(unreadableStopMessage(unreadable, 'nothing was copied'), 15000);
             return null;
+        }
+
+        for (const { file, category, content } of damaged) {
+            // A known-of note is copied as its stub, so a damaged one is missed and is named.
+            if (isStubNote(content)) continue;
+            const refusal = unparsedNoteRefusal(`${category} "${file.path}"`, content, 'copied');
+            if (refusal) refused.push(refusal);
         }
 
         // Hidden by the world's owner: a stub, or an id on a hidden list, is

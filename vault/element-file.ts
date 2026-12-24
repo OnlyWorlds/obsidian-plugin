@@ -1424,9 +1424,11 @@ export async function worldElementNotes(app: App, worldName: string): Promise<Ar
 export async function worldElementNotesFromBytes(app: App, worldName: string): Promise<{
 	notes: Array<{ file: TFile; category: string; content: string; id: string | null }>;
 	unreadable: TFile[];
+	damaged: Array<{ file: TFile; category: string; content: string }>;
 }> {
 	const notes: Array<{ file: TFile; category: string; content: string; id: string | null }> = [];
 	const unreadable: TFile[] = [];
+	const damaged: Array<{ file: TFile; category: string; content: string }> = [];
 	for (const file of app.vault.getMarkdownFiles()) {
 		if (!mayBeElementNote(file.path, worldName)) continue;
 		let content: string;
@@ -1438,10 +1440,22 @@ export async function worldElementNotesFromBytes(app: App, worldName: string): P
 		}
 		const fm = parseRawFrontmatter(content) ?? undefined;
 		const found = elementNoteType(file.path, fm);
-		if (!found) continue;
+		if (!found) {
+			// A damaged note that no folder types still says its type under the damage. It is only named: in
+			// the listing, a damaged copy would speak for its id and hold back the healthy note or its links.
+			const under = unparsedNoteRefusal(file.path, content, "sent") === null ? null : elementNoteType(file.path, damagedFrontmatter(content));
+			if (under) damaged.push({ file, category: under.category, content });
+			continue;
+		}
 		notes.push({ file, category: found.category, content, id: typeof fm?.id === "string" ? fm.id : null });
 	}
-	return { notes, unreadable };
+	return { notes, unreadable, damaged };
+}
+
+/** The `id` and `type` of front matter that does not parse as a whole. */
+export function damagedFrontmatter(content: string): Record<string, unknown> {
+	const from = content.replace(/^\s+/, "");
+	return parseRawFrontmatter(from) ?? parseRawFrontmatterScalars(from, ["id", "type"]);
 }
 
 /**

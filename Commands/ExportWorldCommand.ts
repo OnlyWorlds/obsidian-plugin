@@ -60,6 +60,8 @@ export class UploadRun {
     unparsedIds = new Set<string>();
     /** Each note left out because it is still in the old layout: its id (when one reads) and `Type "note name"`. */
     oldLayoutNotes: { id: string | null; label: string }[] = [];
+    /** Damaged notes that no folder types, by path: said by their own notice, outside the failed count. */
+    damagedNotes: string[] = [];
     /** Every id written anywhere in a left-out old note: the deleted list keeps what such a note links, as it did while the note was read. */
     heldInOldNotes = new Set<string>();
     /** The exact refusal line of each old note left out (the failures notice leaves these to their own notice). */
@@ -144,7 +146,7 @@ export class ExportWorldCommand {
         const validator = new ValidateWorldCommand(this.app, this.manifest, this.worldService, false);
         await validator.execute(worldFolder);
         if (validator.errorCount > 0) {
-            new ValidateExportResultModal(this.app, validator.errors, validator.elementCount, validator.errorCount, worldFolder).open();
+            new ValidateExportResultModal(this.app, validator.errors, validator.elementCount, validator.errorCount, worldFolder, validator.unreadProperties).open();
             return false;
         }
         return true;
@@ -169,7 +171,7 @@ export class ExportWorldCommand {
         const validator = new ValidateWorldCommand(this.app, this.manifest, this.worldService, false);
         await validator.execute(worldFolder);
 
-        const validationModal = new ValidateExportResultModal(this.app, validator.errors, validator.elementCount, validator.errorCount, worldFolder);
+        const validationModal = new ValidateExportResultModal(this.app, validator.errors, validator.elementCount, validator.errorCount, worldFolder, validator.unreadProperties);
 
         validationModal.setExportCallback(async () => {
             if (validator.errorCount === 0) {
@@ -520,7 +522,13 @@ export class ExportWorldCommand {
                 return held !== undefined
                     && Object.keys(keepServerEscapes(diffPayload(withGroupCleared(item.unstripped ?? item.payload, true), held), held)).length === 0;
             };
-            const notUpdated: string[] = [];
+            const notUpdated: Array<{ name: string; type: string; rank: number }> = [];
+            // 2: the note's bytes differ from what the last pull or save left. 1: no mark, so it cannot be told. 0: untouched.
+            const editRank = (id: string): number => {
+                const bytes = run.sentBytes.get(id);
+                const held = knownSeqs[markKey(id)];
+                return bytes === undefined || typeof held !== 'number' ? 1 : holdsUnsavedEdits(bytes, held) ? 2 : 0;
+            };
             for (const item of toUpdate) {
                 const name = item.payload.name ? String(item.payload.name) : item.id;
                 try {
@@ -548,7 +556,7 @@ export class ExportWorldCommand {
                         continue;
                     }
                     if (e instanceof V2ApiError && e.status === 403 && e.code === 'not_author' && wouldChangeNothing(item)) {
-                        notUpdated.push(name);
+                        notUpdated.push({ name, type: item.type, rank: editRank(item.id) });
                         continue;
                     }
                     failures.push(`${item.type} "${name}": ${e instanceof Error ? e.message : String(e)}`);
@@ -582,8 +590,9 @@ export class ExportWorldCommand {
             let summary = `Upload complete: ${created} created, ${updated + replaced} updated${failedNote}.${unitsNote}`;
             if (notUpdated.length > 0) {
                 const n = notUpdated.length;
-                summary += ` This key may not change ${n} element${n === 1 ? '' : 's'}, not updated: ${notUpdated.slice(0, 3).join(', ')}${n > 3 ? ` +${n - 3} more (all named in the console)` : ''}.`;
-                console.warn('[OnlyWorlds] Upload, not updated (this key may not change them):\n' + notUpdated.join('\n'));
+                notUpdated.sort((a, b) => b.rank - a.rank);
+                summary += ` This key may not change ${n} element${n === 1 ? '' : 's'}, not updated: ${notUpdated.slice(0, 3).map(e => e.name).join(', ')}${n > 3 ? ` +${n - 3} more (all named in the console)` : ''}.`;
+                console.warn('[OnlyWorlds] Upload, not updated (this key may not change them):\n' + notUpdated.map(e => `${e.type} "${e.name}"${e.rank === 2 ? ' (changed since the last pull or save)' : ''}`).join('\n'));
             }
             if (serverOnly > 0) {
                 summary += ` ${serverOnly} element${serverOnly === 1 ? '' : 's'} exist only on the server (not deleted).`;
@@ -628,6 +637,11 @@ export class ExportWorldCommand {
                 const shown = run.oldLayoutNotes.slice(0, 5).map(n => n.label).join(', ');
                 const more = run.oldLayoutNotes.length - 5;
                 new Notice(`${run.oldLayoutNotes.length} note${run.oldLayoutNotes.length === 1 ? ' is' : 's are'} still in the old layout and not sent: ${shown}${more > 0 ? ` and ${more} more (named in the console)` : ''}. Run Migrate world first, then upload again.`, 15000);
+            }
+            if (run.damagedNotes.length > 0) {
+                const n = run.damagedNotes.length;
+                if (n > 3) console.warn('[OnlyWorlds] Upload, notes not read:\n' + run.damagedNotes.join('\n'));
+                new Notice(`${n} note${n === 1 ? '' : 's'} could not be read and ${n === 1 ? 'was' : 'were'} not sent: ${run.damagedNotes.slice(0, 3).join(', ')}${n > 3 ? ` and ${n - 3} more (all named in the console)` : ''}. Fix the lines between the two ---, and leave nothing above the first one. Delete a spare copy instead.`, 15000);
             }
             if (failures.length > 0) {
                 console.error('Upload failures:', failures);
@@ -698,13 +712,21 @@ export class ExportWorldCommand {
         // Each note counts by the id Upload sends for it, as readElement reads it from the same bytes; an old span
         // note is never sent, so it counts for nothing here (it is named and left out below).
         // The listing is this run's own, passed to every reader of it: two uploads on this one command never share it.
-        const { notes: listedNotes, unreadable } = await worldElementNotesFromBytes(this.app, worldFolder);
+        const { notes: listedNotes, unreadable, damaged } = await worldElementNotesFromBytes(this.app, worldFolder);
         const listing: ListedNote[] = listedNotes.map(({ file, category, content, id }) => ({ file, type: category.toLowerCase(), content, id }));
         // A note that could not be read stops the upload before any request: its id is unknown, so no duplicate
         // count over the rest can be shown whole. Named by its path; the caller sends nothing for an empty result.
         if (unreadable.length > 0) {
             new Notice(unreadableStopMessage(unreadable, 'nothing was sent'), 15000);
             return {};
+        }
+        // Named by path (it may share its name with a healthy note) and left out; it decides nothing about other notes.
+        for (const { file, content } of damaged) {
+            // Its id is held here either way, so its element is not counted as only on the server.
+            run.unparsedIds.add(String(ownFrontmatterId(content)).replace(/^["']|["']$/g, ''));
+            // A hidden element's stub and a known-of note are never sent, damaged or not: nothing to ask for.
+            if (isStubNote(content) || isKnownOfNote(content)) continue;
+            run.damagedNotes.push(file.path);
         }
         const counted = listing.filter((n) => !isKnownOfNote(n.content) && !isStubNote(n.content));
         // An old-layout note is refused whole below, but its id still counts: a front-matter note that holds the same id
