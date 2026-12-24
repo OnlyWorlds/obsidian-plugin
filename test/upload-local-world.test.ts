@@ -5,7 +5,7 @@
 import "./support/obsidian-shim"; // MUST stay first: routes `obsidian` to the mock
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { makeApp, __notices } from "./support/obsidian-mock";
+import { makeApp, __modals, __notices } from "./support/obsidian-mock";
 import { ExportWorldCommand } from "../Commands/ExportWorldCommand";
 import { LOCAL_WORLD_SYNC_MESSAGE } from "../vault/world-key";
 
@@ -45,8 +45,12 @@ test("a vault with an online world still goes on to the PIN", async () => {
 	assert.ok(!__notices.includes(LOCAL_WORLD_SYNC_MESSAGE));
 });
 
-test("★ with a PIN kept and a local-only world active beside an online one, the upload is not started on the local one", async () => {
+test("★ with a local-only world active beside an online one, the picker opens on the online one and no PIN is asked first", async () => {
 	const t = await vaultOf({ Mine: "local", Online: "ow_w_0123456789" }, "Mine", "1234");
-	await t.command.execute().catch(() => {}); // the picker may need a real DOM
-	assert.ok(!__notices.includes(LOCAL_WORLD_SYNC_MESSAGE), "it went straight to the local world");
+	__modals.length = 0;
+	await t.command.execute();
+	assert.equal(t.asked(), 0, "a PIN was asked before the picker, which asks its own");
+	assert.equal(__modals.length, 1);
+	assert.equal((__modals[0] as unknown as { activeWorldName: string }).activeWorldName, "Online");
+	assert.deepEqual([...__notices], []);
 });
