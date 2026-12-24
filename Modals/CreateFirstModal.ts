@@ -39,7 +39,6 @@ export class CreateFirstModal extends Modal {
     }
 
     onOpen() {
-        applyMobileModal(this);
         const { contentEl } = this;
         contentEl.empty();
         contentEl.createEl('h2', { text: 'Create linked elements first?' });
@@ -54,6 +53,7 @@ export class CreateFirstModal extends Modal {
         new Setting(contentEl)
             .addButton((b) => b.setButtonText('Create').setCta().onClick(() => this.choose(true)))
             .addButton((b) => b.setButtonText('Cancel').onClick(() => this.choose(false)));
+        applyMobileModal(this); // after the content: the button row has to exist to be lifted
     }
 
     /** Settle the choice once, and close. */

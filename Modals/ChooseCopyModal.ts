@@ -50,7 +50,7 @@ export class ChooseCopyModal extends Modal {
         });
         // Obsidian focuses the first button of an opened dialog, so a stray Enter (the one that ran the command, a person
         // still typing) would pick a copy: the focus goes to Cancel, after Obsidian's own.
-        if (typeof window !== 'undefined') window.setTimeout(() => cancel?.focus(), 0);
+        if (typeof window !== 'undefined') window.setTimeout(() => cancel?.focus({ preventScroll: true }), 0);
         applyMobileModal(this);
     }
 

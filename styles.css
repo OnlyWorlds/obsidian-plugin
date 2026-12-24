@@ -149,6 +149,12 @@
     padding: 0;
 }
 
+/* Obsidian makes a phone's Setting buttons full width; here they share a row when they fit. */
+.is-phone .ow-mobile-modal .ow-button-setting .setting-item-control button:not(.clickable-icon) {
+    width: auto;
+    flex: 1 1 auto;
+}
+
 .ow-mobile-modal .ow-button-setting .setting-item-info {
     display: none;
 }
@@ -158,6 +164,11 @@
     flex: 1 1 auto;
     flex-wrap: wrap;
     gap: 8px;
+}
+
+/* Manage fields: its two notes were squeezed to nothing by the phone's column layout. */
+.ow-mobile-modal .modal-content > p {
+    flex-shrink: 0;
 }
 
 /* A button row that is not the footer: only the last run is lifted, so with
