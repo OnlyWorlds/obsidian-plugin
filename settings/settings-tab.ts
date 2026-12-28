@@ -21,7 +21,7 @@ export class OnlyWorldsSettingTab extends PluginSettingTab {
 		this.displayAccount(containerEl);
 
 		const keyWords = () =>
-			"A write key or a read key from the world's Access page on onlyworlds.com, under Keys, or a classic 10-digit key. " +
+			"A write key or a read key from the world's Members and keys page on onlyworlds.com, under Keys, or a classic 10-digit key. " +
 			keptWhere(this.plugin, "apiKey");
 		const keySetting = new Setting(containerEl).setName("API key").setDesc(keyWords());
 		keySetting

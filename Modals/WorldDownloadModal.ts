@@ -84,7 +84,7 @@ export class WorldDownloadModal extends Modal {
 
         // Add description text
         contentEl.createEl('p', {
-            text: "Paste a write key or a read key from the world's Access page. A read key needs no PIN.",
+            text: "Paste a write key or a read key from the world's Members and keys page. A read key needs no PIN.",
             cls: 'ow-dialog-desc',
         });
 

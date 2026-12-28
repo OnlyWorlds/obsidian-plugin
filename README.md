@@ -33,7 +33,7 @@ A local-only world's `World.md` reads `API Key: local`. Nothing is sent anywhere
 3. Run **Create world** and choose **Create with account** (your account PIN; an account without one yet takes the one you type). The plugin creates the world on your account and writes its key, named for this vault, into `World.md`.
 4. Push edits with **Save element**, **Upload world**, or auto-sync (below).
 
-**A world you already have online:** run **Download world** and paste a write key or a read key from the world's Access page on onlyworlds.com, under Keys, with your PIN. A read key needs no PIN, which suits a world someone shared with you. Classic 10-digit keys work too.
+**A world you already have online:** run **Download world** and paste a write key or a read key from the world's Members and keys page on onlyworlds.com, under Keys, with your PIN. A read key needs no PIN, which suits a world someone shared with you. Classic 10-digit keys work too.
 
 **Taking a local world online:** signed in, run **Create world**, enter your PIN, pick the world under **Or take a local world online**, and press **Take online**. The plugin creates the world on your account, writes the key into `World.md`, and uploads the elements, keeping their ids and links. (By hand: replace `local` in `World.md` with the key of a world you made on the site, then run **Upload world**.)
 
