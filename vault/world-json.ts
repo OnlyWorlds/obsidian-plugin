@@ -97,7 +97,8 @@ export const WORLD_MD_LINES: readonly WorldLine[] = [
 // element as last given, one id under two types is written under none, and a collision group names at least its first two
 // by code point. This plugin's export refuses two notes of one id before it plans a path (ExportFolderCommand.ts), so it is
 // not a writer handed elements for those two rules; the stamp moves with the replay of the three files.
-export const FOLDER_FORMAT_VERSION = "0.3.34";
+// 0.3.35 since schema-dist serial 181 (handing a world on: a share carries no tool's dot-folder); this plugin writes no share, so the number alone moves.
+export const FOLDER_FORMAT_VERSION = "0.3.35";
 
 /**
  * The `exported_as` line (spec §4.2, v0.3.9): which slice of the world this
