@@ -113,6 +113,7 @@ test("command ids are unchanged (hotkeys bind to them)", () => {
 		"migrate-world-frontmatter",
 		"update-world-format",
 		"export-onlyworlds-folder",
+		"see-on-web",
 		"import-onlyworlds-folder",
 		"import-onlyworlds-world-file",
 		"link-elements",

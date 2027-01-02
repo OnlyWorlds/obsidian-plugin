@@ -14,6 +14,7 @@ import { DeleteElementCommand } from './Commands/DeleteElementCommand';
 import { MigrateWorldCommand } from './Commands/MigrateWorldCommand';
 import { ExportFolderCommand } from './Commands/ExportFolderCommand';
 import { ImportFolderCommand } from './Commands/ImportFolderCommand';
+import { SeeOnWebCommand } from './Commands/SeeOnWebCommand';
 import { ValidateWorldCommand } from 'Commands/ValidateWorldCommand';
 import { WriteBasesFileCommand } from './Commands/WriteBasesFileCommand';
 import { DrawRelationshipsCommand } from './Commands/DrawRelationshipsCommand';
@@ -304,6 +305,15 @@ export default class OnlyWorldsPlugin extends Plugin {
       id: 'export-onlyworlds-folder',
       name: 'Export as OnlyWorlds folder',
       callback: () => exportFolderCommand.execute(),
+  });
+
+    // Hands the world to bring.onlyworlds.com from one browser tab to another. Not offered on mobile.
+    const seeOnWebCommand = new SeeOnWebCommand(this.app, exportFolderCommand);
+    this.register(() => seeOnWebCommand.stop());
+    this.addCommand({
+      id: 'see-on-web',
+      name: 'See it on the web',
+      checkCallback: (checking: boolean) => seeOnWebCommand.check(checking),
   });
 
     const importFolderCommand = new ImportFolderCommand(this.app, (p) => this.autoSync?.markSelfWrite(p));

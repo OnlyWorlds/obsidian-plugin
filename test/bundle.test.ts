@@ -38,6 +38,8 @@ test("★ the bundle is one CommonJS main.js with the ESM SDK inside: it loads w
 	assert.equal(typeof Plugin, "function", "main.js exports no plugin class");
 	assert.equal(typeof Plugin!.prototype.onload, "function");
 	assert.ok(asked.includes("obsidian"));
+	// Node's http and net are for the desktop listeners alone: a phone has neither, so loading the plugin never asks for them.
+	assert.deepEqual(asked.filter((id) => /^(node:)?(http|net|crypto)$/.test(id)), []);
 });
 
 test("★ the bundle carries the 4.x table, tree-shaken: Zone's `shape`, `integer` for whole numbers, none of the SDK's zip code", () => {

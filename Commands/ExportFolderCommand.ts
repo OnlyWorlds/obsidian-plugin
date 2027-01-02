@@ -1,5 +1,6 @@
 import { App, Modal, Notice, Platform, Setting, TFile, TFolder, normalizePath } from "obsidian";
 import { v7 as uuidv7 } from "uuid";
+import { writeWorldFile } from "@onlyworlds/sdk";
 import { applyMobileModal } from "../Modals/mobile";
 import { droppedLinksLine, droppedLinksOf, droppedLinksTrailer, ownConflictMessage, readElement, readRefusal } from "../vault/element-file";
 import { bodyFieldForCategory, getCategorySchema, isOldSpanNote, parseRawFrontmatterScalars, withEmptyPair } from "../vault/element-transform";
@@ -113,6 +114,18 @@ export interface ExportOptions {
 	 * marks private, or, when RECORDS.json cannot be read, every producer.
 	 */
 	includePrivateRecords?: boolean;
+	/** Ask the server nothing: `exported_as` (the slice a key reads) stays out, as it does when the server does not answer. */
+	offline?: boolean;
+}
+
+/** A world packed as one world file, with what the export left out on the way. */
+export interface PackedWorld {
+	bytes: Uint8Array;
+	failed: { path: string; reason: string }[];
+	hidden: number;
+	idNote: string | null;
+	records: RecordsPlan | null;
+	linkLines: string[];
 }
 
 export class ExportFolderCommand {
@@ -148,7 +161,7 @@ export class ExportFolderCommand {
 		}).open();
 	}
 
-	private getWorldFolders(): string[] {
+	getWorldFolders(): string[] {
 		const root = this.app.vault.getAbstractFileByPath(normalizePath("OnlyWorlds/Worlds"));
 		if (!(root instanceof TFolder)) return [];
 		return root.children.filter((c): c is TFolder => c instanceof TFolder).map((f) => f.name);
@@ -177,7 +190,8 @@ export class ExportFolderCommand {
 	private async buildWorldJson(
 		world: string,
 		worldId: string,
-		characterName: (id: string) => string | null = () => null
+		characterName: (id: string) => string | null = () => null,
+		offline = false
 	): Promise<Record<string, unknown>> {
 		let worldMd: string | null = null;
 		const file = this.app.vault.getAbstractFileByPath(
@@ -199,7 +213,7 @@ export class ExportFolderCommand {
 			server: sidecar.server ?? null,
 			producer: pluginProducer(this.host?.manifest),
 			exportedAt: new Date().toISOString(),
-			exportedAs: await this.exportedAs(world, sidecar.server ?? null, characterName),
+			exportedAs: offline ? null : await this.exportedAs(world, sidecar.server ?? null, characterName),
 		});
 	}
 
@@ -414,7 +428,7 @@ export class ExportFolderCommand {
 		for (const el of elements) {
 			if (el.type.toLowerCase() === "character" && typeof el.payload.name === "string") characters.set(String(el.payload.id), el.payload.name);
 		}
-		const worldJson = await this.buildWorldJson(world, worldId, (id) => characters.get(id) ?? null);
+		const worldJson = await this.buildWorldJson(world, worldId, (id) => characters.get(id) ?? null, opts.offline === true);
 		const planned: PlannedFile[] = [
 			{ rel: "world.json", content: JSON.stringify(worldJson, null, 2) + "\n" },
 		];
@@ -485,6 +499,30 @@ export class ExportFolderCommand {
 		const linkLines = elements.filter((el) => droppedLinks.has(el.path)).map((el) => droppedLinks.get(el.path)!);
 		if (linkLines.length > 0) console.warn("[OnlyWorlds] Export as folder, links left out:\n" + linkLines.join("\n"));
 		return { files: planned, failed, hidden, records, linkLines };
+	}
+
+	/**
+	 * The same export as one world file (`.owworld`, spec §4.7) in memory, packed by the SDK's writer: the files of
+	 * planFiles, with the same refusals, and nothing asked of the server. A hidden element travels with its mark, as in
+	 * the folder (the file is the person's own copy); private records stay out. Null, with a Notice, when there is
+	 * nothing to pack or it cannot be packed.
+	 */
+	async worldFile(world: string): Promise<PackedWorld | null> {
+		try {
+			const { worldId, idNote } = await this.worldIdFor(world);
+			const plan = await this.planFiles(world, worldId, { offline: true });
+			if (!plan) return null;
+			const { files, ...left } = plan;
+			const encoder = new TextEncoder();
+			const bytes = writeWorldFile(
+				files.map((f) => ({ path: f.rel, data: "data" in f ? f.data : encoder.encode(f.content) })),
+				worldFolderName(world, worldId)
+			);
+			return { bytes, ...left, idNote };
+		} catch (e) {
+			new Notice(`${world} was not packed into a world file: ${e instanceof Error ? e.message : String(e)}`, 10000);
+			return null;
+		}
 	}
 
 	private async exportWorld(world: string, dest: ExportDestination, opts: ExportOptions = {}): Promise<void> {
@@ -715,23 +753,32 @@ function tryRequire(id: string): any {
 }
 
 /** World picker (export copy). */
-class WorldPickModal extends Modal {
-	constructor(app: App, private worlds: string[], private onPick: (world: string) => void) {
+export class WorldPickModal extends Modal {
+	constructor(
+		app: App,
+		private worlds: string[],
+		private onPick: (world: string) => void,
+		private words = {
+			title: "Export as OnlyWorlds folder",
+			text: "Pick a world to export as a conformant OnlyWorlds folder.",
+			button: "Export",
+		}
+	) {
 		super(app);
 	}
 
 	onOpen() {
 		const { contentEl } = this;
 		contentEl.empty();
-		contentEl.createEl("h2", { text: "Export as OnlyWorlds folder" });
+		contentEl.createEl("h2", { text: this.words.title });
 		contentEl.createEl("p", {
-			text: "Pick a world to export as a conformant OnlyWorlds folder.",
+			text: this.words.text,
 			cls: "ow-dialog-small",
 		});
 		for (const world of this.worlds) {
 			new Setting(contentEl).setName(world).addButton((b) =>
 				b
-					.setButtonText("Export")
+					.setButtonText(this.words.button)
 					.setCta()
 					.onClick(() => {
 						this.close();
@@ -877,11 +924,11 @@ class PastePathModal extends Modal {
 }
 
 /** End-of-run report. */
-class ExportReportModal extends Modal {
+export class ExportReportModal extends Modal {
 	constructor(
 		app: App,
 		private world: string,
-		private dest: { kind: "vault" | "external"; display: string },
+		private dest: { kind: "vault" | "external" | "web"; display: string },
 		private writtenCount: number,
 		private failed: { path: string; reason: string }[],
 		private hidden = 0,
@@ -895,13 +942,21 @@ class ExportReportModal extends Modal {
 		super(app);
 	}
 
+	/** The report of a world handed to the browser (Commands/SeeOnWebCommand.ts): no folder was written, so it names none. */
+	static forWeb(app: App, world: string, packed: PackedWorld): ExportReportModal {
+		const records = packed.records?.leftOut ?? [];
+		const recordsLines = records.length > 0 ? [`Records left out: ${records.join(", ")}. Export as OnlyWorlds folder can carry them.`] : [];
+		return new ExportReportModal(app, world, { kind: "web", display: "" }, 0, packed.failed, packed.hidden, packed.idNote, recordsLines, packed.linkLines);
+	}
+
 	onOpen() {
 		const { contentEl } = this;
+		const web = this.dest.kind === "web";
 		contentEl.empty();
-		contentEl.createEl("h2", { text: `Exported — ${this.world}` });
+		contentEl.createEl("h2", { text: web ? `Left out — ${this.world}` : `Exported — ${this.world}` });
 
 		const summary = contentEl.createEl("ul");
-		summary.createEl("li", { text: `${this.writtenCount} files written (incl. world.json)` });
+		if (!web) summary.createEl("li", { text: `${this.writtenCount} files written (incl. world.json)` });
 		summary.createEl("li", { text: `${this.failed.length} notes or links skipped (each with its reason below)` });
 		if (this.hidden > 0) {
 			summary.createEl("li", { text: `${this.hidden} note${this.hidden === 1 ? "" : "s"} hidden by the world's owner, not exported` });
@@ -909,12 +964,16 @@ class ExportReportModal extends Modal {
 		if (this.idNote) summary.createEl("li", { text: this.idNote });
 		for (const line of this.recordsLines) summary.createEl("li", { text: line });
 
-		const where = contentEl.createEl("p");
-		where.createEl("strong", { text: "Folder: " });
-		where.appendText(this.dest.display);
+		if (!web) {
+			const where = contentEl.createEl("p");
+			where.createEl("strong", { text: "Folder: " });
+			where.appendText(this.dest.display);
+		}
 
 		const next = contentEl.createEl("p", { cls: "ow-dialog-small" });
-		if (this.dest.kind === "external") {
+		if (web) {
+			next.appendText("The rest of the world is ready in your browser. Mend these notes and run See it on the web again to take them along.");
+		} else if (this.dest.kind === "external") {
 			next.appendText("Open Atlas to see it — if you wrote into your Atlas root, it appears on next open.");
 		} else {
 			next.appendText(
@@ -932,7 +991,12 @@ class ExportReportModal extends Modal {
 
 		if (this.linkLines.length > 0) {
 			contentEl.createEl("h3", { text: "Links left out" });
-			contentEl.createEl("p", { text: droppedLinksTrailer("export"), cls: "ow-dialog-small" });
+			contentEl.createEl("p", {
+				text: web
+					? "These notes went along without those fields. Your notes keep the links: create the note, correct the link or rename one of the notes, then run See it on the web again."
+					: droppedLinksTrailer("export"),
+				cls: "ow-dialog-small",
+			});
 			const list = contentEl.createEl("ul");
 			for (const line of this.linkLines.slice(0, 20)) list.createEl("li", { text: line });
 			if (this.linkLines.length > 20) list.createEl("li", { text: `and ${this.linkLines.length - 20} more notes (all named in the developer console)` });
