@@ -97,6 +97,7 @@ export const PAGE_WORDS = {
 	reading: "Reading your world from Obsidian.",
 	unread: "Your world could not be read here. Run See it on the web in Obsidian again.",
 	opening: "Opening bring.onlyworlds.com.",
+	handing: "bring.onlyworlds.com has answered. Handing your world over.",
 	arrived: "Your world is in the other tab. You can close this one.",
 	slow: "bring.onlyworlds.com did not take your world. Save the file, then drop it on that page.",
 	blocked: "Your browser did not open the new tab. Allow pop-ups for this page and press the button again, or save the file and drop it on bring.onlyworlds.com.",
@@ -136,7 +137,8 @@ p:empty, [hidden] { display: none; }
 /**
  * The page's script. It takes the file once when it loads and keeps it, so the hand-over works after the listener has
  * closed. A message counts only from Bring's origin and only from the tab this page opened; the file goes to that
- * origin and no other, once. When Bring stays silent the same file is offered to save.
+ * origin and no other, once. When Bring stays silent the same file is offered to save; an answer after that still gets
+ * the file, and the page says so.
  */
 export const PAGE_SCRIPT = `(() => {
 "use strict";
@@ -165,6 +167,8 @@ addEventListener("message", (e) => {
 	if (e.data.ow === "bring-ready" && sent === false) {
 		sent = true;
 		go.hidden = true;
+		save.hidden = true;
+		say(WORDS.handing);
 		tab.postMessage({ ow: "bring-world", file, name }, BRING);
 		wait();
 	} else if (e.data.ow === "bring-got" && sent) {

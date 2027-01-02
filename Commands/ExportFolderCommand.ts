@@ -116,6 +116,8 @@ export interface ExportOptions {
 	includePrivateRecords?: boolean;
 	/** Ask the server nothing: `exported_as` (the slice a key reads) stays out, as it does when the server does not answer. */
 	offline?: boolean;
+	/** The files are packed as one world file: an element it would not hold (a file name that starts with a dot) is refused by name. */
+	packed?: boolean;
 }
 
 /** A world packed as one world file, with what the export left out on the way. */
@@ -440,7 +442,10 @@ export class ExportFolderCommand {
 		const failedBefore = failed.length;
 		const unwritable = refuseFileNames(elements.map((el) => ({ type: el.type, id: String(el.payload.id) })), paths);
 		for (const el of [...elements]) {
-			const why = unwritable.get(String(el.payload.id));
+			const id = String(el.payload.id);
+			const file = (paths.get(id) as string).split("/").pop() as string;
+			// The SDK's world file writer leaves out a name that starts with a dot and says nothing (an id such as `.abc`, under a name that gives no slug).
+			const why = unwritable.get(id) ?? (opts.packed && file.startsWith(".") ? `its file name ${JSON.stringify(file)} starts with a dot, and a world file holds no such element, so it is not exported (its id starts with the dot, and its name has no letter a to z and no number to put before it)` : undefined);
 			if (why === undefined) continue;
 			failed.push({ path: el.path, reason: why });
 			refusedPaths.add(el.path);
@@ -505,13 +510,18 @@ export class ExportFolderCommand {
 	 * The same export as one world file (`.owworld`, spec §4.7) in memory, packed by the SDK's writer: the files of
 	 * planFiles, with the same refusals, and nothing asked of the server. A hidden element travels with its mark, as in
 	 * the folder (the file is the person's own copy); private records stay out. Null, with a Notice, when there is
-	 * nothing to pack or it cannot be packed.
+	 * nothing to pack, when RECORDS.json does not say which records are private, or when it cannot be packed.
 	 */
 	async worldFile(world: string): Promise<PackedWorld | null> {
 		try {
 			const { worldId, idNote } = await this.worldIdFor(world);
-			const plan = await this.planFiles(world, worldId, { offline: true });
+			const plan = await this.planFiles(world, worldId, { offline: true, packed: true });
 			if (!plan) return null;
+			if (plan.records?.manifest === "unreadable") {
+				// Never advise removing RECORDS.json alone: without one every record travels, the private ones too.
+				new Notice(`${world} was not opened in your browser: its records/RECORDS.json cannot be read, so which records are private is not known. Correct that file, or move the whole records folder out of the world's folder, then run See it on the web again.`, 15000);
+				return null;
+			}
 			const { files, ...left } = plan;
 			const encoder = new TextEncoder();
 			const bytes = writeWorldFile(

@@ -182,11 +182,13 @@ export function serverWorldId(server: ServerWorld | null | undefined): string | 
 
 /**
  * The world.json keys the plugin never keeps: `api` holds a folder's sync
- * credential. Dropped at import (World.md gets `local`, not this key), so the
- * world is local here and its export is a local world (no `api` = do not sync,
- * spec §4.1). An export never carries any credential.
+ * credential, and a top-level `api_key` can only be one too. Dropped at
+ * import (World.md gets `local`, not this key), so the world is local here and
+ * its export is a local world (no `api` = do not sync, spec §4.1). Dropped
+ * again at export (buildWorldJson): an import before this rule may have kept
+ * one in the sidecar. An export never carries any credential.
  */
-export const WORLD_KEYS_NOT_KEPT = ["api"] as const;
+export const WORLD_KEYS_NOT_KEPT = ["api", "api_key"] as const;
 
 function escapeRe(s: string): string {
 	return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -239,7 +241,7 @@ export function coerceWorldLine(text: string, kind: LineKind): unknown {
 	return t;
 }
 
-/** The world.json an import keeps in the sidecar: everything but `api`. */
+/** A world.json without the keys the plugin never keeps: what an import keeps in the sidecar, and what an export starts from. */
 export function worldJsonToKeep(worldJson: Record<string, unknown>): Record<string, unknown> {
 	const out: Record<string, unknown> = {};
 	for (const [k, v] of Object.entries(worldJson)) {
@@ -309,7 +311,7 @@ export function buildWorldJson(opts: {
 	if (server) {
 		kept = {};
 		for (const [k, v] of Object.entries(server.world)) {
-			if ((WORLD_KEYS_NOT_KEPT as readonly string[]).includes(k) || k === "api_key" || PROVENANCE_KEYS.includes(k)) continue;
+			if ((WORLD_KEYS_NOT_KEPT as readonly string[]).includes(k) || PROVENANCE_KEYS.includes(k)) continue;
 			kept[k] = v;
 		}
 	}
@@ -327,7 +329,7 @@ export function buildWorldJson(opts: {
 		return out;
 	}
 
-	const out: Record<string, unknown> = { ...kept };
+	const out = worldJsonToKeep(kept);
 	out.id = worldId;
 	// The folder is the name's safe form (world-name.ts), so a kept name
 	// whose safe form is this folder is still the world's own name.

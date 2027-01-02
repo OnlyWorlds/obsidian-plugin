@@ -10,8 +10,9 @@ import * as vm from "node:vm";
 import { readWorldFile } from "@onlyworlds/sdk";
 import { Platform, __modals, __notices, __requests, makeApp, setRequestUrl } from "./support/obsidian-mock";
 import { ExportFolderCommand } from "../Commands/ExportFolderCommand";
+import { ImportFolderCommand } from "../Commands/ImportFolderCommand";
 import { SeeOnWebCommand, openInSystemBrowser } from "../Commands/SeeOnWebCommand";
-import { writeFolderSidecar } from "../vault/folder-sidecar";
+import { readFolderSidecar, writeFolderSidecar } from "../vault/folder-sidecar";
 import { BRING_ORIGIN, BRING_WAIT_MS, COMMON_HEADERS, PAGE_HTML, PAGE_SCRIPT, PAGE_WORDS, answerFor, worldFileName } from "../web/see-on-web-core";
 import { serveWorld, type WorldToHandOver } from "../web/see-on-web-server";
 
@@ -156,7 +157,7 @@ test("★ a message from another origin is ignored, and so is one from a tab thi
 	assert.deepEqual(p.fetched, ["world"], "a got before the hand-over closes nothing");
 });
 
-test("★ Bring silent for ten seconds: the file is offered to save, and a late answer still gets it", async () => {
+test("★ Bring silent for ten seconds: the file is offered to save, and a late answer still gets it and the page says so", async () => {
 	const p = await openPage({ world: { name: "Zürich & <b>.owworld" } });
 	p.press();
 	assert.deepEqual(p.timers(), [10_000]);
@@ -169,8 +170,14 @@ test("★ Bring silent for ten seconds: the file is offered to save, and a late 
 	assert.equal(p.els.go.hidden, true);
 	p.message({ ow: "bring-ready" });
 	assert.equal(p.posted.length, 1);
+	assert.equal(p.els.say.textContent, PAGE_WORDS.handing, "no longer that the world was not taken");
+	assert.equal(p.els.save.hidden, true);
 	assert.deepEqual(p.timers(), [10_000], "ready but never got: it waits again");
+	p.tick();
+	assert.equal(p.els.say.textContent, PAGE_WORDS.slow, "and says so again, with the file to save");
+	assert.equal(p.els.save.hidden, false);
 	p.message({ ow: "bring-got" });
+	assert.equal(p.els.say.textContent, PAGE_WORDS.arrived);
 	assert.equal(p.els.save.hidden, true);
 });
 
@@ -322,6 +329,70 @@ test("★ a downloaded world with a key is packed without asking the server anyt
 	assert.equal((world.producer as { input: string }).input, "obsidian-vault", "from Obsidian, a downloaded world too");
 	await (exporter as unknown as { exportWorld(w: string, d: { kind: "vault" }): Promise<void> }).exportWorld("W", { kind: "vault" });
 	assert.equal(__requests.length, 1, "this world is one the folder export asks about");
+});
+
+/** The world.json of the folder export's one folder in the vault, as text. */
+async function exportedWorldJson(app: any, exporter: ExportFolderCommand, world: string): Promise<string> {
+	await (exporter as unknown as { exportWorld(w: string, d: { kind: "vault" }): Promise<void> }).exportWorld(world, { kind: "vault" });
+	const paths = [...app.vault.files.keys()].filter((p: string) => /^OW-folder-export\/[^/]+\/world\.json$/.test(p));
+	assert.equal(paths.length, 1);
+	return app.vault.adapter.read(paths[0]);
+}
+
+test("★ a key an imported world.json carried reaches neither the world file nor the folder export, from a new import or from what an older one kept", async () => {
+	const secrets = { api: { key: "ow_w_importedsecret" }, api_key: "ow_w_importedsecret" };
+	const { app, exporter } = await vaultWith({});
+	await (app.vault as any).seed("in/w/world.json", JSON.stringify({ id: ID(8), name: "W", ...secrets, x_mood: "kept" }));
+	await (app.vault as any).seed("in/w/elements/character/ada--00000001.json", JSON.stringify({ id: ID(1), type: "character", name: "Ada" }));
+	await (new ImportFolderCommand(app) as unknown as { importFolder(d: string): Promise<void> }).importFolder("in/w");
+	const sidecar = await readFolderSidecar(app, "W");
+	assert.equal(sidecar.world?.x_mood, "kept");
+	assert.ok(!JSON.stringify(sidecar).includes("importedsecret"), "the import keeps no key");
+	// What an import before this one left in the vault.
+	const older = await vaultWith({ W: { "Character/Ada": note("Ada", ID(1)) } });
+	await writeFolderSidecar(older.app, "W", { world: { id: ID(8), name: "W", ...secrets, x_mood: "kept" } });
+	for (const at of [{ app, exporter }, older]) {
+		const packed = await at.exporter.worldFile("W");
+		assert.ok(packed);
+		for (const text of [JSON.stringify(textOf(readWorldFile(packed.bytes).files, /^world\.json$/)), await exportedWorldJson(at.app, at.exporter, "W")]) {
+			assert.ok(!text.includes("importedsecret"), text);
+			const world = JSON.parse(text);
+			assert.equal(world.x_mood, "kept", "the rest of what it carried goes out");
+			assert.ok(!("api" in world) && !("api_key" in world));
+		}
+	}
+});
+
+test("★ an element whose file name would start with a dot, which a world file never holds, is named as left out; every other planned element is in the file", async () => {
+	const { exporter } = await vaultWith({ W: {
+		"Character/Ada": note("Ada", ID(1), "", "met [[東京]]."),
+		"Character/東京": note("東京", ".abc"),
+		"Character/Bob": note("Bob", ".def"),
+	} });
+	const packed = await exporter.worldFile("W");
+	assert.ok(packed);
+	assert.deepEqual(readWorldFile(packed.bytes).files.map((f) => f.path), ["elements/character/ada--00000001.json", "elements/character/bob--.def.json", "world.json"]);
+	assert.deepEqual(packed.failed.map((f) => f.path), ["OnlyWorlds/Worlds/W/Elements/Character/東京.md"]);
+	assert.match(packed.failed[0].reason, /"\.abc\.json" starts with a dot/);
+	assert.match(textOf(readWorldFile(packed.bytes).files, /ada/).description, /\[\[東京\]\]/, "no link to an element that is not there");
+	// Nothing but such an element: no empty world is handed over.
+	const alone = await vaultWith({ W: { "Character/東京": note("東京", ".abc") } });
+	assert.equal(await alone.exporter.worldFile("W"), null);
+	assert.match(String(__notices[__notices.length - 1]), /starts with a dot/);
+});
+
+test("★ a RECORDS.json that cannot be read: nothing is handed over, and the notice says what to do in plain words", async () => {
+	for (const manifest of ["{", "{}", '[{"private":true}]']) {
+		const { app, cmd, opened } = await vaultWith({ W: { "Character/Ada": note("Ada", ID(1)) } });
+		await (app.vault as any).seedBinary("OnlyWorlds/Worlds/W/records/RECORDS.json", new TextEncoder().encode(manifest));
+		await (app.vault as any).seedBinary("OnlyWorlds/Worlds/W/records/lab/diary.txt", new TextEncoder().encode("private"));
+		await cmd.show("W");
+		assert.deepEqual(opened, [], manifest);
+		const said = String(__notices[__notices.length - 1]);
+		assert.match(said, /^W was not opened in your browser: its records\/RECORDS\.json cannot be read/);
+		assert.match(said, /Correct that file, or move the whole records folder out of the world's folder/);
+		assert.ok(!/includePrivateRecords|writeWorldFile|OW-8|§/.test(said), said);
+	}
 });
 
 test("★ the command serves the one world and opens its address; a second run closes the first, and stop closes the last", async () => {
